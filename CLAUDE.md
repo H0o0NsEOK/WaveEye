@@ -39,7 +39,8 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 - **업로드 흐름**: 백엔드는 업로드 경로만 발급하고, 앱이 **사용자 본인 토큰으로 Supabase Storage에 직접 업로드**한다(Storage 정책 `video_insert_own`이 본인 폴더만 허용). 서명 URL·service_role 키는 쓰지 않는다. 업로드 확인은 백엔드가 DB 직접 연결로 `storage.objects`(크기·mimetype·`owner_id`)를 조회해 검증한다. 영상 디코딩 가능 여부는 분석 작업자가 확인한다.
 - **오류 응답**: 서비스에서 `ApiException`(`Errors/`)을 던지면 `ApiExceptionHandler`가 ProblemDetails `{ status, title, detail, code }`로 바꾼다. `code`는 앱이 분기하는 고정 문자열(예: `CONSENT_REQUIRED`, `VIDEO_NOT_UPLOADED`).
 - **측정 한도·영상 검증 기준**은 `appsettings.json`의 `Measurement` 섹션(`MeasurementOptions`). 영상 길이 55~65초는 요구사항(촬영 60초) 기준, 나머지(동시 3건, 하루 20건, FPS 15~60, 짧은 변 480px)는 요구사항에 수치가 없어 임시값이다.
-- **미구현**: 업로드 확인 시 분석 작업(`analysis_jobs`) 등록(`MeasurementService.CompleteUploadAsync`의 TODO — 활성 `model_versions` 필요), 측정 목록·삭제, DEV_RETENTION 철회 시 보관 영상 삭제(`ConsentService.WithdrawAsync`의 TODO), 오래된 미완료 업로드 정리.
+- **분석 작업 등록**: `upload-complete`가 측정을 UPLOADED로 바꾸면서 **같은 트랜잭션**으로 SERVICE 작업(QUEUED)을 넣는다(`MeasurementRepository.MarkUploadedAndEnqueueAsync`). 모델은 활성 `HR`/`RR` 전용 모델 우선, 없으면 `HR_RR`(`ModelVersionRepository`). 활성 모델이 없으면 상태를 바꾸지 않고 503 `ANALYSIS_UNAVAILABLE`. 이미 UPLOADED인데 작업이 없으면 재호출 시 채워 넣는다. 측정을 ANALYZING으로 바꾸는 것은 작업자가 작업을 가져갈 때(작업자 방식은 AI 담당과 미정). 개발용 임시 모델은 `backend/sql/dev_seed_model_versions.sql`(SQL Editor에서 실행, 2026-11-06 실행됨).
+- **미구현**: 작업자 쪽(작업 가져가기·결과 저장·실패 처리), 측정 목록·삭제·결과 조회, DEV_RETENTION 철회 시 보관 영상 삭제(`ConsentService.WithdrawAsync`의 TODO), 오래된 미완료 업로드 정리.
 - 서버가 켜져 있으면 `bin/`의 exe가 잠겨 `dotnet build`가 MSB3027로 실패한다. 서버를 끄고 빌드하거나, 검증용이면 `-o <다른 폴더>`로 빌드한다.
 - `Supabase:Url`은 공개 정보라 `appsettings.json`에 있다. `.http` 로그인 테스트용 publishable key·테스트 계정은 `WaveEye.Api/.env`(gitignore됨, 양식은 `.env.example`)에 둔다.
 

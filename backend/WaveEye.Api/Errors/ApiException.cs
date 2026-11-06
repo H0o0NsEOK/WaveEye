@@ -15,4 +15,6 @@ public class ApiException(int statusCode, string code, string message) : Excepti
     public static ApiException NotFound(string code, string message) => new(StatusCodes.Status404NotFound, code, message);
     public static ApiException Conflict(string code, string message) => new(StatusCodes.Status409Conflict, code, message);
     public static ApiException TooManyRequests(string code, string message) => new(StatusCodes.Status429TooManyRequests, code, message);
+    // 사용자 잘못이 아니라 서버 쪽 준비가 안 된 경우(예: 활성 모델 없음). 잠시 후 다시 시도할 수 있다.
+    public static ApiException ServiceUnavailable(string code, string message) => new(StatusCodes.Status503ServiceUnavailable, code, message);
 }

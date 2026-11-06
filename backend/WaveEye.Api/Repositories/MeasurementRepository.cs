@@ -111,14 +111,37 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     }
 
     /// <summary>
-    /// 업로드 확인 결과를 저장하고 상태를 UPLOADED / STORED로 바꾼다.
+    /// 서비스용(SERVICE) 분석 작업 1건을 등록한다. 본인의 UPLOADED 측정일 때만 들어간다.
+    /// ON CONFLICT DO NOTHING: 이미 서비스 작업이 있으면(uq_analysis_jobs_1) 아무것도 하지 않는다
+    /// → 재시도해도 작업이 두 개 생기지 않는다.
+    /// status·attempt_count 등은 DB 기본값(QUEUED, 0)을 쓴다.
+    /// </summary>
+    private const string EnqueueServiceJobSql = $"""
+        INSERT INTO public.analysis_jobs (measurement_id, hr_model_id, rr_model_id, purpose)
+        SELECT m.measurement_id, @HrModelId, @RrModelId, 'SERVICE'
+          FROM public.measurements m
+         WHERE m.user_id = @UserId
+           AND m.measurement_id = @MeasurementId
+           AND m.status = '{MeasurementStatuses.Uploaded}'
+           AND m.deleted_at IS NULL
+        ON CONFLICT DO NOTHING
+        """;
+
+    /// <summary>
+    /// 업로드 확인 결과를 저장해 상태를 UPLOADED / STORED로 바꾸고, 같은 트랜잭션에서 분석 작업을 등록한다.
+    ///
+    /// 트랜잭션: 여러 SQL을 "전부 성공(COMMIT)하거나 전부 취소(ROLLBACK)"로 묶는 것.
+    /// 묶지 않으면 "상태는 UPLOADED인데 분석 작업이 없는" 어중간한 상태가 생길 수 있고,
+    /// 그런 측정은 영원히 분석되지 않는다.
+    ///
     /// WHERE status = 'CREATED' 조건 덕분에 동시에 두 번 호출돼도 한 번만 바뀐다. 바뀌지 않았으면 null.
     /// </summary>
-    public async Task<Measurement?> MarkUploadedAsync(
+    public async Task<Measurement?> MarkUploadedAndEnqueueAsync(
         Guid userId, Guid measurementId, long fileSizeBytes,
-        decimal durationSec, decimal fps, short width, short height, CancellationToken ct)
+        decimal durationSec, decimal fps, short width, short height,
+        Guid hrModelId, Guid rrModelId, CancellationToken ct)
     {
-        const string sql = $"""
+        const string updateSql = $"""
             UPDATE public.measurements
                SET status = '{MeasurementStatuses.Uploaded}',
                    video_status = '{VideoStatuses.Stored}',
@@ -135,7 +158,13 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
             """;
 
         await using var connection = await dataSource.OpenConnectionAsync(ct);
-        return await connection.QuerySingleOrDefaultAsync<Measurement>(new CommandDefinition(sql, new
+
+        // 트랜잭션 시작. 같은 connection + 같은 transaction으로 보낸 SQL만 한 묶음이 된다.
+        // `await using`: COMMIT하지 않고 이 메서드를 빠져나가면(예외 포함) 자동으로 ROLLBACK된다.
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        // 1) 측정 상태 변경
+        var updated = await connection.QuerySingleOrDefaultAsync<Measurement>(new CommandDefinition(updateSql, new
         {
             UserId = userId,
             MeasurementId = measurementId,
@@ -144,6 +173,45 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
             Fps = fps,
             Width = width,
             Height = height,
+        }, transaction, cancellationToken: ct));
+
+        if (updated is null)
+        {
+            // 다른 요청이 먼저 처리했다 → 할 일 없음. 바꾼 것이 없으니 그냥 취소한다.
+            await transaction.RollbackAsync(ct);
+            return null;
+        }
+
+        // 2) 분석 작업 등록 (1번과 같은 트랜잭션)
+        await connection.ExecuteAsync(new CommandDefinition(EnqueueServiceJobSql, new
+        {
+            UserId = userId,
+            MeasurementId = measurementId,
+            HrModelId = hrModelId,
+            RrModelId = rrModelId,
+        }, transaction, cancellationToken: ct));
+
+        // 3) 둘 다 성공했을 때만 확정
+        await transaction.CommitAsync(ct);
+        return updated;
+    }
+
+    /// <summary>
+    /// 이미 UPLOADED인 측정에 서비스 작업이 없으면 등록한다(있으면 아무것도 안 함).
+    /// 이 기능을 넣기 전에 업로드 확인된 측정이나, 작업 등록이 실패했던 측정을 재시도로 복구하기 위한 용도.
+    /// 새로 등록했으면 true.
+    /// </summary>
+    public async Task<bool> EnqueueServiceJobIfMissingAsync(
+        Guid userId, Guid measurementId, Guid hrModelId, Guid rrModelId, CancellationToken ct)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        var inserted = await connection.ExecuteAsync(new CommandDefinition(EnqueueServiceJobSql, new
+        {
+            UserId = userId,
+            MeasurementId = measurementId,
+            HrModelId = hrModelId,
+            RrModelId = rrModelId,
         }, cancellationToken: ct));
+        return inserted > 0;
     }
 }

@@ -14,8 +14,10 @@ namespace WaveEye.Api.Services;
 /// </summary>
 public class MeasurementService(
     MeasurementRepository measurementRepository,
+    ModelVersionRepository modelVersionRepository,
     ConsentService consentService,
-    IOptions<MeasurementOptions> options)
+    IOptions<MeasurementOptions> options,
+    ILogger<MeasurementService> logger)
 {
     private const int MaxCaptureInfoLength = 4000;
     private readonly MeasurementOptions _options = options.Value;
@@ -91,8 +93,10 @@ public class MeasurementService(
 
     /// <summary>
     /// 앱이 업로드를 마쳤다고 알리면, Storage에 파일이 실제로 있는지와 크기·형식·메타데이터를 검증하고
-    /// 상태를 UPLOADED로 바꾼다. 이미 확인된 측정이면 그대로 돌려준다(재시도해도 안전).
+    /// 상태를 UPLOADED로 바꾸면서 분석 작업(analysis_jobs)을 같은 트랜잭션으로 등록한다.
+    /// 이미 확인된 측정이면 그대로 돌려준다(재시도해도 안전).
     /// 영상 디코딩 가능 여부는 분석 작업자가 영상을 열 때 확인한다.
+    /// 측정 상태는 UPLOADED로 두고, 작업자가 작업을 가져가 분석을 시작할 때 ANALYZING으로 바꾼다.
     /// </summary>
     public async Task<Measurement> CompleteUploadAsync(
         Guid userId, Guid measurementId, CompleteUploadRequest request, CancellationToken ct)
@@ -103,9 +107,19 @@ public class MeasurementService(
         {
             throw ApiException.Conflict("MEASUREMENT_FAILED", "실패한 측정입니다. 새 측정을 시작하세요.");
         }
+        if (measurement.Status == MeasurementStatuses.Uploaded)
+        {
+            // 이미 업로드 확인됨. 혹시 분석 작업이 빠져 있으면 이번 재시도에서 채워 넣는다.
+            var (hr, rr) = await GetServiceModelIdsAsync(ct);
+            if (await measurementRepository.EnqueueServiceJobIfMissingAsync(userId, measurementId, hr, rr, ct))
+            {
+                logger.LogInformation("누락된 분석 작업을 등록했습니다. MeasurementId={MeasurementId}", measurementId);
+            }
+            return measurement;
+        }
         if (measurement.Status != MeasurementStatuses.Created)
         {
-            return measurement; // 이미 업로드 확인이 끝남
+            return measurement; // 이미 분석 중이거나 끝남
         }
 
         var durationSec = request.DurationSec!.Value;
@@ -129,13 +143,36 @@ public class MeasurementService(
             throw ApiException.BadRequest("INVALID_VIDEO_TYPE", "mp4 또는 mov 영상만 업로드할 수 있습니다.");
         }
 
-        var updated = await measurementRepository.MarkUploadedAsync(
-            userId, measurementId, stored.Size, durationSec, fps, (short)width, (short)height, ct);
+        // 활성 모델이 없으면 분석할 수 없으므로 상태를 바꾸지 않고 멈춘다(CREATED 유지 → 나중에 재시도 가능).
+        var (hrModelId, rrModelId) = await GetServiceModelIdsAsync(ct);
 
-        // TODO(다음 단계): 여기서 같은 트랜잭션으로 분석 작업(analysis_jobs)을 등록한다.
+        var updated = await measurementRepository.MarkUploadedAndEnqueueAsync(
+            userId, measurementId, stored.Size, durationSec, fps, (short)width, (short)height,
+            hrModelId, rrModelId, ct);
+
+        if (updated is not null)
+        {
+            logger.LogInformation("업로드 확인 및 분석 작업 등록. MeasurementId={MeasurementId}", measurementId);
+        }
 
         // null이면 동시에 들어온 다른 요청이 먼저 처리한 것 → 최신 상태를 돌려준다.
         return updated ?? await GetAsync(userId, measurementId, ct);
+    }
+
+    /// <summary>
+    /// 서비스 분석에 쓸 HR·RR 모델 ID. 활성 모델이 없으면 503(서버 준비 안 됨).
+    /// 사용자 잘못이 아니므로 자세한 원인은 로그에만 남긴다.
+    /// </summary>
+    private async Task<(Guid HrModelId, Guid RrModelId)> GetServiceModelIdsAsync(CancellationToken ct)
+    {
+        var (hr, rr) = await modelVersionRepository.GetActiveModelIdsAsync(ct);
+        if (hr is null || rr is null)
+        {
+            logger.LogError("활성 모델이 없습니다. HR={HrModelId}, RR={RrModelId}. model_versions의 is_active를 확인하세요.", hr, rr);
+            throw ApiException.ServiceUnavailable("ANALYSIS_UNAVAILABLE",
+                "지금은 분석을 시작할 수 없습니다. 잠시 후 다시 시도하세요.");
+        }
+        return (hr.Value, rr.Value);
     }
 
     private void ValidateMetadata(decimal durationSec, decimal fps, int width, int height)
