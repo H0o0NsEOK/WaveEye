@@ -43,12 +43,13 @@ public class MeasurementsController(MeasurementService measurementService) : Con
         return Ok(MeasurementResponse.From(measurement));
     }
 
-    // POST /measurements/{id}/upload-complete → 업로드 검증
+    // POST /measurements/{id}/upload-complete → 업로드 검증 + 분석 작업 등록
     [HttpPost("{id:guid}/upload-complete")]
     [ProducesResponseType<MeasurementResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<MeasurementResponse>> CompleteUpload(
         Guid id, CompleteUploadRequest request, CancellationToken ct)
     {

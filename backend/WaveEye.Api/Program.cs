@@ -76,6 +76,7 @@ builder.Services.AddScoped<HealthRepository>();
 builder.Services.AddScoped<ConsentRepository>();
 builder.Services.AddScoped<ConsentService>();
 builder.Services.AddScoped<MeasurementRepository>();
+builder.Services.AddScoped<ModelVersionRepository>();
 builder.Services.AddScoped<MeasurementService>();
 
 // 오류 응답을 표준 형식(ProblemDetails)으로 통일하고, 서비스에서 던진 ApiException을 응답으로 바꾼다.
