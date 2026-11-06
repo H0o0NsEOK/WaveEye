@@ -35,6 +35,8 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 - DB 오류 상세는 로그에만 남기고 응답에는 넣지 않는다.
 - **인증**: 앱이 Supabase Auth로 로그인해 받은 access token을 `Authorization: Bearer`로 보내면, 백엔드가 JwtBearer로 검증한다. 이 프로젝트는 비대칭 키(ES256)로 서명하므로 비밀 키 없이 `Authority = {Supabase:Url}/auth/v1`의 OIDC discovery → JWKS로 검증한다(issuer = 같은 주소, audience = `authenticated`). `MapInboundClaims = false`라 claim 이름은 `sub`·`email`·`role` 그대로다.
 - **기본 정책은 "로그인 필수"**(FallbackPolicy). 공개 API에만 `[AllowAnonymous]`를 붙인다(현재 `/health`, OpenAPI 문서). 사용자 ID는 `User.GetUserId()`(`Auth/ClaimsPrincipalExtensions.cs`, `sub` = `auth.users.id` = DB `user_id`)로 얻고, 소유권 검사는 항상 이 값으로 한다. 요청 본문으로 받은 user_id는 신뢰하지 않는다.
+- **구현된 API**: `/health`, `/me`, 동의(`GET /consents`, `POST /consents`, `POST /consents/{purpose}/withdraw`). 측정 생성 시 `ConsentService.HasRequiredAsync(userId)`로 필수 동의를 확인한다. 미구현: DEV_RETENTION 철회 시 보관 영상 삭제(`ConsentService.WithdrawAsync`의 TODO, Storage 단계에서).
+- 서버가 켜져 있으면 `bin/`의 exe가 잠겨 `dotnet build`가 MSB3027로 실패한다. 서버를 끄고 빌드하거나, 검증용이면 `-o <다른 폴더>`로 빌드한다.
 - `Supabase:Url`은 공개 정보라 `appsettings.json`에 있다. `.http` 로그인 테스트용 publishable key·테스트 계정은 `WaveEye.Api/.env`(gitignore됨, 양식은 `.env.example`)에 둔다.
 
 **알려진 문제**: 개발 PC에 Windows 스마트 앱 컨트롤이 켜져 있으면, 빌드는 되지만 `dotnet run`은 "애플리케이션 제어 정책에서 이 파일을 차단했습니다"(0x800711C7) 오류로 실패한다. 직접 빌드한 서명 없는 dll이 차단되기 때문이며 코드 문제가 아니다. 해결하려면 스마트 앱 컨트롤을 끈다(사용자 PC는 2026-11-05에 끔).

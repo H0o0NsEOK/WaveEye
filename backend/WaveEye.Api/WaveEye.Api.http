@@ -25,3 +25,55 @@ Content-Type: application/json
 GET {{host}}/me
 Accept: application/json
 Authorization: Bearer {{login.response.body.access_token}}
+
+
+######## 동의 API (먼저 위의 "1) Supabase 로그인" 실행) ########
+
+### 동의 상태 조회 → requiredSatisfied: 필수 동의 2개가 모두 있으면 true
+GET {{host}}/consents
+Accept: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 동의 기록: 영상 업로드 (필수) → 처음이면 201, 같은 버전으로 다시 보내면 200
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "VIDEO_UPLOAD",
+  "textVersion": "2026-11-04"
+}
+
+### 동의 기록: 건강정보 처리 (필수)
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "HEALTH_DATA",
+  "textVersion": "2026-11-04"
+}
+
+### 동의 기록: 개발용 영상 보관 (선택)
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "DEV_RETENTION",
+  "textVersion": "2026-11-04"
+}
+
+### 잘못된 purpose → 400
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "MARKETING",
+  "textVersion": "2026-11-04"
+}
+
+### 동의 철회: 개발용 영상 보관 → 204 (다시 보내면 철회할 게 없어서 404)
+POST {{host}}/consents/DEV_RETENTION/withdraw
+Authorization: Bearer {{login.response.body.access_token}}

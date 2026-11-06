@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using WaveEye.Api.Options;
 using WaveEye.Api.Repositories;
+using WaveEye.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -67,7 +68,10 @@ builder.Services.AddAuthorization(options =>
 });
 
 // ── 우리 코드 등록 ───────────────────────────────────────
+// AddScoped: HTTP 요청 1건마다 새 객체를 만들어 쓰고 버린다.
 builder.Services.AddScoped<HealthRepository>();
+builder.Services.AddScoped<ConsentRepository>();
+builder.Services.AddScoped<ConsentService>();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
