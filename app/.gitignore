@@ -1,0 +1,34 @@
+# Build output
+**/bin/
+**/obj/
+.vs/
+.vscode/.ropeproject/
+
+# User/IDE state
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.sln.iml
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local secrets/config
+.env
+.env.*
+appsettings.Local.json
+
+# Android signing files and keys
+*.keystore
+*.jks
+*.p12
+*.pfx
+
+# Generated packages
+*.apk
+*.aab
+*.msix
+*.ipa
