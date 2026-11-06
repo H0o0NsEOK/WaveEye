@@ -33,6 +33,36 @@ public class MeasurementsController(MeasurementService measurementService) : Con
             : Ok(response);
     }
 
+    // GET /measurements?limit=20&before=2026-11-06T06:12:39.10183Z → 내 측정 목록(최신순)
+    // before: 이전 응답의 nextBefore 값. 첫 페이지는 생략
+    [HttpGet]
+    [ProducesResponseType<MeasurementListResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<MeasurementListResponse>> List(
+        [FromQuery] DateTimeOffset? before, CancellationToken ct, [FromQuery] int limit = 20)
+    {
+        return Ok(await measurementService.ListAsync(User.GetUserId(), before, limit, ct));
+    }
+
+    // GET /measurements/{id}/result → 분석 결과 (끝나지 않았으면 status만)
+    [HttpGet("{id:guid}/result")]
+    [ProducesResponseType<MeasurementResultResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MeasurementResultResponse>> GetResult(Guid id, CancellationToken ct)
+    {
+        return Ok(await measurementService.GetResultAsync(User.GetUserId(), id, ct));
+    }
+
+    // DELETE /measurements/{id} → 204. 이미 삭제됐거나 남의 측정이면 404
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await measurementService.DeleteAsync(User.GetUserId(), id, ct);
+        return NoContent();
+    }
+
     // GET /measurements/{id} → 측정 상태 조회 (본인 것이 아니면 404)
     [HttpGet("{id:guid}")]
     [ProducesResponseType<MeasurementResponse>(StatusCodes.Status200OK)]

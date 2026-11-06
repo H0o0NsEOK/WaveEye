@@ -15,6 +15,7 @@ namespace WaveEye.Api.Services;
 public class MeasurementService(
     MeasurementRepository measurementRepository,
     ModelVersionRepository modelVersionRepository,
+    AnalysisResultRepository analysisResultRepository,
     ConsentService consentService,
     IOptions<MeasurementOptions> options,
     ILogger<MeasurementService> logger)
@@ -90,6 +91,85 @@ public class MeasurementService(
     public async Task<Measurement> GetAsync(Guid userId, Guid measurementId, CancellationToken ct) =>
         await measurementRepository.GetAsync(userId, measurementId, ct)
         ?? throw ApiException.NotFound("MEASUREMENT_NOT_FOUND", "측정을 찾을 수 없습니다.");
+
+    public const int MaxListLimit = 50;
+
+    /// <summary>내 측정 목록(최신순). before가 있으면 그보다 오래된 것부터.</summary>
+    public async Task<MeasurementListResponse> ListAsync(
+        Guid userId, DateTimeOffset? before, int limit, CancellationToken ct)
+    {
+        if (limit < 1 || limit > MaxListLimit)
+        {
+            throw ApiException.BadRequest("INVALID_LIMIT", $"limit은 1~{MaxListLimit} 사이여야 합니다.");
+        }
+
+        // DB 컬럼은 timestamptz(UTC). Npgsql은 UTC로 표시된 DateTime만 받으므로 UTC로 바꿔 넘긴다.
+        var rows = await measurementRepository.ListAsync(userId, before?.UtcDateTime, limit + 1, ct);
+
+        // limit + 1개를 읽었으니, 넘치는 1개가 있으면 "다음 페이지 있음"
+        var hasMore = rows.Count > limit;
+        var page = rows.Take(limit).Select(MeasurementListItemResponse.From).ToList();
+        var nextBefore = hasMore ? page[^1].CreatedAt : (DateTime?)null; // [^1] = 마지막 요소
+
+        return new MeasurementListResponse(page, nextBefore);
+    }
+
+    /// <summary>
+    /// 측정 결과. 분석이 끝나지 않았으면 status만 채워 돌려준다(오류가 아님).
+    /// 앱에 보여주는 결과는 SERVICE 작업의 결과뿐이다(COMPARISON은 모델 비교용).
+    /// </summary>
+    public async Task<MeasurementResultResponse> GetResultAsync(Guid userId, Guid measurementId, CancellationToken ct)
+    {
+        var measurement = await GetAsync(userId, measurementId, ct); // 본인 것이 아니면 404
+        var job = await analysisResultRepository.GetServiceJobAsync(userId, measurementId, ct);
+
+        var failureCode = measurement.Status == MeasurementStatuses.Failed ? job?.ErrorCode : null;
+
+        // 결과는 측정이 COMPLETED이고 작업이 SUCCEEDED일 때만 의미가 있다.
+        if (measurement.Status != MeasurementStatuses.Completed || job is null || job.Status != JobStatuses.Succeeded)
+        {
+            return new MeasurementResultResponse(measurementId, measurement.Status, failureCode, null, null, null);
+        }
+
+        var (summaries, segments) = await analysisResultRepository.GetResultAsync(job.JobId, ct);
+
+        return new MeasurementResultResponse(
+            measurementId,
+            measurement.Status,
+            null,
+            job.FinishedAt,
+            BuildSignal("HR", summaries, segments),
+            BuildSignal("RR", summaries, segments));
+    }
+
+    /// <summary>측정 삭제 요청. 본인 것이 아니거나 이미 삭제됐으면 404.</summary>
+    public async Task DeleteAsync(Guid userId, Guid measurementId, CancellationToken ct)
+    {
+        if (!await measurementRepository.SoftDeleteAsync(userId, measurementId, ct))
+        {
+            throw ApiException.NotFound("MEASUREMENT_NOT_FOUND", "측정을 찾을 수 없습니다.");
+        }
+        logger.LogInformation("측정 삭제 요청. MeasurementId={MeasurementId}", measurementId);
+    }
+
+    /// <summary>신호 하나(HR 또는 RR)의 요약과 구간을 응답 형태로 묶는다. 요약이 없으면 null.</summary>
+    private static SignalResultResponse? BuildSignal(
+        string signalType, IReadOnlyList<MeasurementSummary> summaries, IReadOnlyList<AnalysisSegment> segments)
+    {
+        var summary = summaries.FirstOrDefault(s => s.SignalType == signalType);
+        if (summary is null)
+        {
+            return null;
+        }
+
+        var signalSegments = segments
+            .Where(s => s.SignalType == signalType)
+            .Select(SegmentResponse.From)
+            .ToList();
+
+        return new SignalResultResponse(
+            summary.MeanValue, summary.ValidCount, summary.TotalCount, summary.ValidRatio, signalSegments);
+    }
 
     /// <summary>
     /// 앱이 업로드를 마쳤다고 알리면, Storage에 파일이 실제로 있는지와 크기·형식·메타데이터를 검증하고

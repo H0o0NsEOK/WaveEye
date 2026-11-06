@@ -61,3 +61,61 @@ public record MeasurementResponse(
         MeasurementOptions.Bucket, m.VideoPath,
         m.FileSizeBytes, m.DurationSec, m.Fps, m.Width, m.Height, m.CreatedAt);
 }
+
+// ── GET /measurements (목록) ───────────────────────────────
+
+/// <summary>목록의 측정 1건. 분석이 끝나지 않았으면 hrMean·rrMean은 null.</summary>
+public record MeasurementListItemResponse(
+    Guid MeasurementId,
+    string Status,
+    decimal? DurationSec,
+    decimal? HrMean,
+    decimal? RrMean,
+    DateTime CreatedAt)
+{
+    public static MeasurementListItemResponse From(MeasurementListRow r) =>
+        new(r.MeasurementId, r.Status, r.DurationSec, r.HrMean, r.RrMean, r.CreatedAt);
+}
+
+/// <summary>
+/// 목록 응답. 다음 페이지가 있으면 nextBefore에 값이 있고,
+/// 앱은 GET /measurements?before={nextBefore} 로 그다음(더 오래된) 목록을 받는다. 마지막 페이지면 null.
+/// </summary>
+public record MeasurementListResponse(
+    IReadOnlyList<MeasurementListItemResponse> Items,
+    DateTime? NextBefore);
+
+// ── GET /measurements/{id}/result (결과) ──────────────────
+
+/// <summary>
+/// 측정 결과. status가 COMPLETED일 때만 hr·rr이 채워진다.
+/// - CREATED / UPLOADED / ANALYZING: 아직 결과 없음(앱은 잠시 후 다시 조회)
+/// - FAILED: failureCode에 실패 이유(예: 작업자가 기록한 오류 코드)
+/// </summary>
+public record MeasurementResultResponse(
+    Guid MeasurementId,
+    string Status,
+    string? FailureCode,
+    DateTime? AnalyzedAt,
+    SignalResultResponse? Hr,
+    SignalResultResponse? Rr);
+
+/// <summary>신호(HR 또는 RR) 하나의 요약 + 구간별 결과</summary>
+public record SignalResultResponse(
+    decimal? MeanValue,   // 유효(VALID) 구간 평균. 유효 구간이 없으면 null
+    int ValidCount,
+    int TotalCount,
+    decimal ValidRatio,   // 유효 구간 비율 0~1
+    IReadOnlyList<SegmentResponse> Segments);
+
+public record SegmentResponse(
+    int StartMs,
+    int EndMs,
+    decimal? Value,
+    string Status,        // VALID / HOLD
+    decimal? SignalQuality,
+    string? HoldReason)
+{
+    public static SegmentResponse From(AnalysisSegment s) =>
+        new(s.StartMs, s.EndMs, s.Value, s.Status, s.SignalQuality, s.HoldReason);
+}

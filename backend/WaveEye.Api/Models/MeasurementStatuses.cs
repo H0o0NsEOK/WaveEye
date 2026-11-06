@@ -13,6 +13,15 @@ public static class MeasurementStatuses
     public static readonly IReadOnlyList<string> InProgress = [Created, Uploaded, Analyzing];
 }
 
+/// <summary>analysis_jobs.status 값. DB CHECK 제약(ck_analysis_jobs_1)과 같아야 한다.</summary>
+public static class JobStatuses
+{
+    public const string Queued = "QUEUED";       // 대기 중
+    public const string Running = "RUNNING";     // 작업자가 처리 중
+    public const string Succeeded = "SUCCEEDED"; // 결과 저장 완료
+    public const string Failed = "FAILED";       // 실패(재시도 3회 초과 또는 취소)
+}
+
 /// <summary>measurements.video_status 값 (영상 보관 상태). 분석 상태와 따로 관리한다.</summary>
 public static class VideoStatuses
 {
