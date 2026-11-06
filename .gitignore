@@ -426,3 +426,14 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# WaveEye: 얼굴 영상·정답 데이터·외부 코드 제외
+*.mp4
+*.avi
+*.mov
+*.mkv
+videos/
+groundtruth/
+results/
+external/
+.ipynb_checkpoints/
