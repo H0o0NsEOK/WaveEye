@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using WaveEye.Api.Auth;
+using WaveEye.Api.Errors;
 using WaveEye.Api.Models;
 using WaveEye.Api.Models.Dtos;
 using WaveEye.Api.Services;
@@ -51,13 +52,13 @@ public class ConsentsController(ConsentService consentService) : ControllerBase
     {
         if (!ConsentPurposes.IsValid(purpose))
         {
-            return Problem(statusCode: StatusCodes.Status400BadRequest,
-                detail: "purpose는 VIDEO_UPLOAD, HEALTH_DATA, DEV_RETENTION 중 하나여야 합니다.");
+            throw ApiException.BadRequest("INVALID_PURPOSE",
+                "purpose는 VIDEO_UPLOAD, HEALTH_DATA, DEV_RETENTION 중 하나여야 합니다.");
         }
 
         var withdrawn = await consentService.WithdrawAsync(User.GetUserId(), purpose, ct);
         return withdrawn
             ? NoContent()
-            : Problem(statusCode: StatusCodes.Status404NotFound, detail: "철회할 유효한 동의가 없습니다.");
+            : throw ApiException.NotFound("CONSENT_NOT_FOUND", "철회할 유효한 동의가 없습니다.");
     }
 }

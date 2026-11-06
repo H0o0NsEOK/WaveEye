@@ -2,6 +2,8 @@ using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using WaveEye.Api.Background;
+using WaveEye.Api.Clients;
 using WaveEye.Api.Errors;
 using WaveEye.Api.Options;
 using WaveEye.Api.Repositories;
@@ -30,6 +32,8 @@ builder.Services.Configure<SupabaseOptions>(
     builder.Configuration.GetSection(SupabaseOptions.SectionName));
 builder.Services.Configure<MeasurementOptions>(
     builder.Configuration.GetSection(MeasurementOptions.SectionName));
+builder.Services.Configure<CleanupOptions>(
+    builder.Configuration.GetSection(CleanupOptions.SectionName));
 
 var supabaseUrl = builder.Configuration[$"{SupabaseOptions.SectionName}:Url"];
 if (string.IsNullOrWhiteSpace(supabaseUrl))
@@ -78,6 +82,16 @@ builder.Services.AddScoped<ConsentService>();
 builder.Services.AddScoped<MeasurementRepository>();
 builder.Services.AddScoped<ModelVersionRepository>();
 builder.Services.AddScoped<AnalysisResultRepository>();
+builder.Services.AddScoped<VideoCleanupRepository>();
+builder.Services.AddScoped<AccountRepository>();
+builder.Services.AddScoped<AccountService>();
+
+// Supabase 관리 API(Storage·Auth) 호출용 HttpClient (AddHttpClient: 연결을 재사용하도록 HttpClient를 관리해 준다)
+builder.Services.AddHttpClient<SupabaseStorageClient>();
+builder.Services.AddHttpClient<SupabaseAuthAdminClient>();
+
+// 영상 삭제·정리 백그라운드 작업 (서버가 켜져 있는 동안 주기적으로 실행)
+builder.Services.AddHostedService<VideoCleanupWorker>();
 builder.Services.AddScoped<MeasurementService>();
 
 // 오류 응답을 표준 형식(ProblemDetails)으로 통일하고, 서비스에서 던진 ApiException을 응답으로 바꾼다.

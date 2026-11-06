@@ -155,5 +155,14 @@ GET {{host}}/measurements?limit=0
 Authorization: Bearer {{login.response.body.access_token}}
 
 ### 측정 삭제 → 204 (다시 보내면 404). 대기 중(QUEUED) 분석 작업은 함께 취소된다
+# 영상 파일은 영상 정리 작업(VideoCleanupWorker)이 1분 안에 지운다 → 이후 GET은 404이므로 DB에서 video_status = DELETED 확인
 DELETE {{host}}/measurements/{{createMeasurement.response.body.measurementId}}
 Authorization: Bearer {{login.response.body.access_token}}
+
+
+######## 회원 탈퇴 (⚠️ 실행하면 로그인한 계정이 영구 삭제됨. .env의 테스트 계정으로는 실행하지 말 것) ########
+
+### 회원 탈퇴 → 204. 영상 파일 삭제 → Auth 사용자 삭제 → DB 데이터 CASCADE 삭제
+# 탈퇴 후 옛 토큰으로 다른 API를 부르면 401 ACCOUNT_NOT_FOUND
+# DELETE {{host}}/me
+# Authorization: Bearer {{login.response.body.access_token}}
