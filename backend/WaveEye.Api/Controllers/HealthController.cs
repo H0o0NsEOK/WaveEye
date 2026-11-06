@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WaveEye.Api.Models.Dtos;
 using WaveEye.Api.Repositories;
@@ -7,6 +8,7 @@ namespace WaveEye.Api.Controllers;
 /// <summary>서버와 DB가 정상인지 확인하는 API. 로그인 없이 호출할 수 있다.</summary>
 [ApiController]
 [Route("health")]
+[AllowAnonymous] // 기본 정책이 "로그인 필수"이므로 명시적으로 열어 둔다.
 public class HealthController(HealthRepository healthRepository, ILogger<HealthController> logger)
     : ControllerBase
 {

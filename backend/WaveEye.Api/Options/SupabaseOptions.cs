@@ -8,7 +8,7 @@ public class SupabaseOptions
 {
     public const string SectionName = "Supabase";
 
-    /// <summary>예: https://&lt;프로젝트 ref&gt;.supabase.co</summary>
+    /// <summary>예: https://&lt;프로젝트 ref&gt;.supabase.co (공개 정보라 appsettings.json에 둔다)</summary>
     public string Url { get; set; } = string.Empty;
 
     /// <summary>RLS를 우회하는 관리자 키. 로그·응답에 절대 남기지 않는다.</summary>

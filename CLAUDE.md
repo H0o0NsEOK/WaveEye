@@ -24,16 +24,18 @@ dotnet run --project WaveEye.Api --launch-profile http         # 실행 → http
 # 개발 환경에서 OpenAPI 문서: http://localhost:5268/openapi/v1.json
 ```
 
-API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴다(`GET /health`: DB 정상 200 / 실패 503). 테스트 프로젝트는 아직 없다.
+API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴다(`GET /health`: DB 정상 200 / 실패 503, `GET /me`: 토큰 검증 확인용). 테스트 프로젝트는 아직 없다.
 
 ## 백엔드 구조와 결정 사항
 
 - **DB 접근은 Npgsql + Dapper**(직접 SQL). EF Core는 쓰지 않는다. SQL 파일이 스키마 정본이고, 트랜잭션·`claim_next_job`·`FOR UPDATE SKIP LOCKED`를 SQL로 직접 다루기 위해서다. `NpgsqlDataSource`는 `Program.cs`에서 `AddNpgsqlDataSource`로 싱글턴 등록. `DefaultTypeMap.MatchNamesWithUnderscores = true`로 snake_case 컬럼 ↔ PascalCase 속성을 매핑한다.
 - **DB 연결은 Supabase Session pooler(포트 5432)로 `postgres` 계정에 직접 접속**한다(테이블 소유자라 RLS 우회). Direct connection은 IPv6 전용이라 쓰지 않고, Transaction pooler(6543)는 prepared statement 제약으로 쓰지 않는다. `service_role` 키(`Supabase:ServiceRoleKey`)는 DB가 아니라 Storage·Auth 관리 HTTP API용이다.
 - **비밀값은 user-secrets**(개발) / 환경 변수(배포, 예: `ConnectionStrings__Supabase`)로만 넣는다. `appsettings.json`에는 빈 자리만 둔다. 키: `ConnectionStrings:Supabase`, `Supabase:Url`, `Supabase:ServiceRoleKey`. 연결 문자열이 비어 있으면 앱이 시작 시 예외로 멈춘다.
-- **폴더 구조**(`WaveEye.Api/`): `Controllers/`(HTTP만) → `Services/`(업무 규칙: 동의 확인, 한도 검사 등) → `Repositories/`(Dapper SQL, 트랜잭션). `Models/Dtos/`(요청·응답), `Models/Entities/`(테이블 행), `Options/`(설정 클래스). 업무 규칙이 없는 기능(예: health)은 Service를 건너뛴다. 빈 폴더는 필요할 때 만든다.
+- **폴더 구조**(`WaveEye.Api/`): `Controllers/`(HTTP만) → `Services/`(업무 규칙: 동의 확인, 한도 검사 등) → `Repositories/`(Dapper SQL, 트랜잭션). `Models/Dtos/`(요청·응답), `Models/Entities/`(테이블 행), `Options/`(설정 클래스), `Auth/`(인증 도우미). 업무 규칙이 없는 기능(예: health)은 Service를 건너뛴다. 빈 폴더는 필요할 때 만든다.
 - DB 오류 상세는 로그에만 남기고 응답에는 넣지 않는다.
-- 사용자 인증(Supabase JWT 검증)은 아직 구현되지 않았다.
+- **인증**: 앱이 Supabase Auth로 로그인해 받은 access token을 `Authorization: Bearer`로 보내면, 백엔드가 JwtBearer로 검증한다. 이 프로젝트는 비대칭 키(ES256)로 서명하므로 비밀 키 없이 `Authority = {Supabase:Url}/auth/v1`의 OIDC discovery → JWKS로 검증한다(issuer = 같은 주소, audience = `authenticated`). `MapInboundClaims = false`라 claim 이름은 `sub`·`email`·`role` 그대로다.
+- **기본 정책은 "로그인 필수"**(FallbackPolicy). 공개 API에만 `[AllowAnonymous]`를 붙인다(현재 `/health`, OpenAPI 문서). 사용자 ID는 `User.GetUserId()`(`Auth/ClaimsPrincipalExtensions.cs`, `sub` = `auth.users.id` = DB `user_id`)로 얻고, 소유권 검사는 항상 이 값으로 한다. 요청 본문으로 받은 user_id는 신뢰하지 않는다.
+- `Supabase:Url`은 공개 정보라 `appsettings.json`에 있다. `.http` 로그인 테스트용 publishable key·테스트 계정은 `WaveEye.Api/.env`(gitignore됨, 양식은 `.env.example`)에 둔다.
 
 **알려진 문제**: 개발 PC에 Windows 스마트 앱 컨트롤이 켜져 있으면, 빌드는 되지만 `dotnet run`은 "애플리케이션 제어 정책에서 이 파일을 차단했습니다"(0x800711C7) 오류로 실패한다. 직접 빌드한 서명 없는 dll이 차단되기 때문이며 코드 문제가 아니다. 해결하려면 스마트 앱 컨트롤을 끈다(사용자 PC는 2026-11-05에 끔).
 

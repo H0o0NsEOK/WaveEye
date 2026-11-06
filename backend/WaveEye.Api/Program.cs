@@ -1,4 +1,7 @@
 using Dapper;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
 using WaveEye.Api.Options;
 using WaveEye.Api.Repositories;
 
@@ -21,9 +24,47 @@ builder.Services.AddNpgsqlDataSource(connectionString);
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 
 // ── 설정값 ──────────────────────────────────────────────
-// Storage·Auth 관리 API용 (다음 단계에서 사용)
 builder.Services.Configure<SupabaseOptions>(
     builder.Configuration.GetSection(SupabaseOptions.SectionName));
+
+var supabaseUrl = builder.Configuration[$"{SupabaseOptions.SectionName}:Url"];
+if (string.IsNullOrWhiteSpace(supabaseUrl))
+{
+    throw new InvalidOperationException("Supabase:Url 설정이 비어 있습니다. appsettings.json에 프로젝트 URL을 넣으세요.");
+}
+
+// ── 인증: Supabase Auth가 발급한 JWT(access token) 검증 ─────────
+// Supabase Auth 주소. 토큰의 iss(발급자) 값과 같아야 한다.
+var supabaseAuthUrl = $"{supabaseUrl.TrimEnd('/')}/auth/v1";
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        // Authority를 지정하면 {Authority}/.well-known/openid-configuration에서
+        // 공개 키(JWKS) 주소를 찾아 자동으로 받아오고, 키가 바뀌면 다시 받아온다.
+        options.Authority = supabaseAuthUrl;
+
+        // 토큰의 claim 이름("sub", "role" 등)을 .NET 고유 이름으로 바꾸지 않고 그대로 쓴다.
+        options.MapInboundClaims = false;
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = supabaseAuthUrl,
+            ValidAudience = "authenticated", // 로그인한 사용자 토큰의 aud 값
+            NameClaimType = "sub",
+            RoleClaimType = "role",
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    // 기본값을 "로그인 필수"로 둔다. 로그인 없이 열어야 하는 API에만 [AllowAnonymous]를 붙인다.
+    // (반대로 하면 [Authorize]를 깜빡한 API가 그대로 공개된다.)
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 
 // ── 우리 코드 등록 ───────────────────────────────────────
 builder.Services.AddScoped<HealthRepository>();
@@ -35,12 +76,13 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 app.UseHttpsRedirection();
 
-app.UseAuthorization();
+app.UseAuthentication(); // 요청의 토큰을 읽어 "누구인지" 확인
+app.UseAuthorization();  // 그 사람이 이 API를 써도 되는지 확인
 
 app.MapControllers();
 

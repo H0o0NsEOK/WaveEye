@@ -1,5 +1,27 @@
 @host = http://localhost:5268
+@supabaseUrl = https://zmxggaqtbqensvzjoflm.supabase.co
 
-### DB 연결 상태 확인 (정상: 200 Healthy / DB 문제: 503 Unhealthy)
+### DB 연결 상태 확인 (로그인 불필요. 정상: 200 Healthy / DB 문제: 503 Unhealthy)
 GET {{host}}/health
 Accept: application/json
+
+### 토큰 없이 /me 호출 → 401이 나와야 정상
+GET {{host}}/me
+Accept: application/json
+
+### 1) Supabase 로그인 → access_token 발급
+# 값은 이 파일과 같은 폴더의 .env에서 읽는다(.env는 Git에 올라가지 않음).
+# @name login
+POST {{supabaseUrl}}/auth/v1/token?grant_type=password
+apikey: {{$dotenv SUPABASE_PUBLISHABLE_KEY}}
+Content-Type: application/json
+
+{
+  "email": "{{$dotenv TEST_USER_EMAIL}}",
+  "password": "{{$dotenv TEST_USER_PASSWORD}}"
+}
+
+### 2) 발급받은 토큰으로 /me 호출 → 200과 내 사용자 ID가 나와야 정상 (먼저 1번 실행)
+GET {{host}}/me
+Accept: application/json
+Authorization: Bearer {{login.response.body.access_token}}
