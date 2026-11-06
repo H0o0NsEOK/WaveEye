@@ -45,7 +45,8 @@ public class ConsentService(ConsentRepository consentRepository)
     {
         var withdrawn = await consentRepository.WithdrawAsync(userId, purpose, ct);
 
-        // TODO(Storage 단계): DEV_RETENTION 철회 시 개발용으로 보관 중인 영상을 삭제해야 한다(설계 규칙).
+        // DEV_RETENTION 철회 시 보관 중인 영상 삭제(설계 규칙)는 VideoCleanupWorker가 맡는다.
+        // 철회된 동의에 연결된 영상(consent_records.withdrawn_at IS NOT NULL)을 다음 주기(기본 1분 안)에 찾아 지운다.
 
         return withdrawn > 0;
     }

@@ -1,0 +1,162 @@
+# WaveEye 백엔드 API 명세
+
+앱(MAUI) 개발용 문서입니다. 요청·응답 예시는 `backend/WaveEye.Api/WaveEye.Api.http`에서 직접 실행해 볼 수 있습니다.
+
+- 개발 서버: `http://<백엔드 PC IP>:5268` (배포 후 주소는 별도 공지)
+- 모든 요청·응답은 JSON, 시각은 UTC(ISO 8601, 예: `2026-11-06T06:12:39.10183Z`)
+- JSON 속성 이름은 camelCase
+
+## 1. 인증
+
+1. 앱이 **Supabase Auth SDK**로 로그인해 `access_token`을 받습니다. 앱에 넣는 값은 아래 두 개뿐입니다.
+   - Supabase URL: `https://zmxggaqtbqensvzjoflm.supabase.co`
+   - Publishable key: 백엔드 담당에게 받기 (공개해도 되는 키)
+2. 백엔드 API를 부를 때 헤더에 토큰을 붙입니다: `Authorization: Bearer <access_token>`
+3. 토큰이 없거나 만료되면 **401** → 토큰을 새로 고치거나(refresh) 다시 로그인합니다.
+
+> ⚠️ service_role / secret 키와 DB 비밀번호는 **절대 앱에 넣지 않습니다.**
+
+## 2. 오류 응답 형식
+
+모든 오류는 같은 형식이고, 앱은 **`code`로 분기**합니다(`detail`은 사람이 읽는 설명이라 바뀔 수 있음).
+
+```json
+{ "status": 403, "title": "CONSENT_REQUIRED", "code": "CONSENT_REQUIRED",
+  "detail": "영상 업로드와 건강정보 처리에 모두 동의해야 측정할 수 있습니다." }
+```
+
+요청 본문 형식이 틀리면(필수 값 누락 등) `code` 없이 `errors` 필드가 있는 400이 옵니다.
+
+| code | 상태 | 언제 | 앱 처리 예시 |
+|---|---|---|---|
+| `CONSENT_REQUIRED` | 403 | 필수 동의 없이 측정 생성 | 동의 화면으로 |
+| `INVALID_PURPOSE` | 400 | 철회할 동의 종류가 잘못됨 | 버그 |
+| `CONSENT_NOT_FOUND` | 404 | 철회할 유효한 동의가 없음 | 이미 철회됨으로 처리 |
+| `INVALID_CLIENT_REQUEST_ID` | 400 | clientRequestId가 빈 UUID | 버그 |
+| `INVALID_CAPTURE_INFO` | 400 | captureInfo가 객체가 아니거나 4000자 초과 | 버그 |
+| `TOO_MANY_IN_PROGRESS` | 429 | 진행 중인 측정이 3개 이상 | "이전 측정이 끝난 뒤 다시" |
+| `DAILY_LIMIT_EXCEEDED` | 429 | 24시간 측정 20회 초과 | "내일 다시" |
+| `MEASUREMENT_NOT_FOUND` | 404 | 없거나, 남의 것이거나, 삭제된 측정 | 목록 새로고침 |
+| `VIDEO_NOT_UPLOADED` | 409 | 업로드 전에 upload-complete 호출 | 업로드 후 재시도 |
+| `INVALID_VIDEO_METADATA` | 400 | 길이 55~65초, FPS 15~60, 짧은 변 480px 미만 | 다시 촬영 |
+| `INVALID_VIDEO_SIZE` | 400 | 파일이 0바이트이거나 100MB 초과 | 다시 촬영 |
+| `INVALID_VIDEO_TYPE` | 400 | mp4/mov가 아님 | 다시 촬영 |
+| `MEASUREMENT_FAILED` | 409 | 실패한 측정에 upload-complete | 새 측정 시작 |
+| `ANALYSIS_UNAVAILABLE` | 503 | 서버 분석 준비 안 됨 | 잠시 후 같은 요청 재시도 |
+| `INVALID_LIMIT` | 400 | 목록 limit이 1~50 밖 | 버그 |
+| `ACCOUNT_NOT_FOUND` | 401 | 탈퇴한 계정의 토큰 | 로그아웃 |
+| `ACCOUNT_DELETION_UNAVAILABLE`, `ACCOUNT_DELETION_FAILED` | 503 | 탈퇴 처리 실패 | 잠시 후 재시도 |
+
+> 길이·FPS·해상도·횟수 한도는 **임시값**이며 팀 합의 후 바뀔 수 있습니다.
+
+## 3. 측정 전체 흐름
+
+```
+① GET  /consents                       requiredSatisfied가 false면 동의 화면
+   POST /consents (VIDEO_UPLOAD, HEALTH_DATA, 선택: DEV_RETENTION)
+② POST /measurements                   → measurementId, uploadBucket, videoPath
+③ Supabase Storage에 직접 업로드          (Supabase SDK, 사용자 본인 토큰)
+④ POST /measurements/{id}/upload-complete
+⑤ GET  /measurements/{id}/result 를 몇 초 간격으로 조회
+     status: UPLOADED / ANALYZING → 계속 대기
+             COMPLETED → hr, rr 표시
+             FAILED    → failureCode에 따라 안내
+```
+
+## 4. API 목록
+
+### 상태 확인
+| | |
+|---|---|
+| `GET /health` | 로그인 불필요. 200 `{status:"Healthy"}` / DB 문제 503 |
+| `GET /me` | 200 `{ userId, email }` |
+
+### 동의
+**`GET /consents`** → 200
+```json
+{ "requiredSatisfied": true,
+  "active": [ { "consentId": "…", "purpose": "VIDEO_UPLOAD", "textVersion": "2026-11-04", "consentedAt": "…" } ] }
+```
+
+**`POST /consents`** → 처음이면 201, 같은 종류·같은 버전이 이미 있으면 200 (같은 형식)
+```json
+{ "purpose": "VIDEO_UPLOAD", "textVersion": "2026-11-04" }
+```
+- `purpose`: `VIDEO_UPLOAD`(필수), `HEALTH_DATA`(필수), `DEV_RETENTION`(선택: 개발용 영상 보관)
+- `textVersion`: 사용자가 본 약관 문구의 버전(최대 20자). 약관이 바뀌면 새 버전으로 다시 동의받습니다.
+
+**`POST /consents/{purpose}/withdraw`** → 204 / 404 `CONSENT_NOT_FOUND`
+- `DEV_RETENTION`을 철회하면 보관 중이던 영상이 서버에서 자동 삭제됩니다.
+
+### 측정
+**`POST /measurements`** → 201 (같은 clientRequestId로 다시 보내면 200 + 기존 측정)
+```json
+{ "clientRequestId": "앱이 측정 시작마다 새로 만든 UUID",
+  "captureInfo": { "appVersion": "0.1.0", "device": "SM-S921N" } }
+```
+- **clientRequestId**: 네트워크 오류로 재전송해도 측정이 하나만 생기게 하는 값입니다. **재시도할 때는 같은 값**, 새 측정이면 새 값을 씁니다.
+- `captureInfo`는 선택이며 자유 형식 JSON 객체입니다(4000자 이하).
+
+응답 (`MeasurementResponse`)
+```json
+{ "measurementId": "…", "clientRequestId": "…",
+  "status": "CREATED", "videoStatus": "PENDING",
+  "uploadBucket": "measurement-videos", "videoPath": "{userId}/{measurementId}.mp4",
+  "fileSizeBytes": null, "durationSec": null, "fps": null, "width": null, "height": null,
+  "createdAt": "…" }
+```
+
+**영상 업로드 (Supabase Storage, 백엔드 아님)**
+- 버킷 `uploadBucket`, 경로 `videoPath`에 사용자 본인 토큰으로 업로드합니다.
+- `video/mp4` 또는 `video/quicktime`, 100MB 이하. 본인 폴더(`{userId}/`) 밖에는 올릴 수 없습니다.
+
+**`POST /measurements/{id}/upload-complete`** → 200 (`MeasurementResponse`, `status: UPLOADED`)
+```json
+{ "durationSec": 60.0, "fps": 30, "width": 720, "height": 1280 }
+```
+- 서버가 업로드된 파일(크기·형식)과 값을 검증한 뒤 분석 대기열에 넣습니다.
+- 이미 확인된 측정에 다시 보내도 200입니다(재시도해도 안전).
+
+**`GET /measurements/{id}`** → 200 `MeasurementResponse`
+
+**`GET /measurements/{id}/result`** → 200 (분석이 끝나지 않아도 200)
+```json
+{ "measurementId": "…", "status": "COMPLETED", "failureCode": null,
+  "analyzedAt": "2026-11-06T07:45:02Z",
+  "hr": { "meanValue": 72.60, "validCount": 10, "totalCount": 11, "validRatio": 0.909,
+          "segments": [
+            { "startMs": 0, "endMs": 10000, "value": 70.00, "status": "VALID", "signalQuality": 0.85, "holdReason": null },
+            { "startMs": 25000, "endMs": 35000, "value": null, "status": "HOLD", "signalQuality": 0.20, "holdReason": "LOW_SIGNAL_QUALITY" } ] },
+  "rr": { "meanValue": 14.75, "validCount": 4, "totalCount": 4, "validRatio": 1.000, "segments": [ … ] } }
+```
+- `hr`·`rr`는 `status`가 `COMPLETED`일 때만 채워집니다. 그 외에는 `null`입니다.
+- HR 단위는 bpm, RR 단위는 회/분입니다. `meanValue`는 **VALID 구간만의 평균**이고, 유효 구간이 없으면 `null`입니다.
+- `HOLD` 구간은 신호 품질이 낮아 값을 내지 않은 구간이며, `holdReason`에 이유가 있습니다.
+- `status: FAILED`면 `failureCode`에 실패 이유가 옵니다(목록은 AI 담당과 확정 예정. 예: `VIDEO_UNREADABLE`).
+
+**`GET /measurements?limit=20&before=…`** → 200 (최신순)
+```json
+{ "items": [ { "measurementId": "…", "status": "COMPLETED", "durationSec": 60.00,
+               "hrMean": 72.60, "rrMean": 14.75, "createdAt": "…" } ],
+  "nextBefore": "2026-11-06T06:03:57.744663Z" }
+```
+- 첫 페이지는 `before`를 생략합니다. 다음 페이지는 응답의 `nextBefore` 값을 **그대로** `before`에 넣습니다.
+- `nextBefore`가 `null`이면 마지막 페이지입니다. `limit`은 1~50이고 기본값은 20입니다.
+
+**`DELETE /measurements/{id}`** → 204 / 404
+- 목록·조회에서 바로 사라지고, 영상 파일은 서버가 1분 안에 삭제합니다.
+
+### 회원 탈퇴
+**`DELETE /me`** → 204
+- 영상, 동의 기록, 측정, 분석 결과, 계정이 **모두 영구 삭제**됩니다. 반드시 확인 화면을 거친 뒤 호출하세요.
+- 성공하면 앱에서 로그아웃합니다. 옛 토큰으로 다른 API를 부르면 401 `ACCOUNT_NOT_FOUND`가 옵니다.
+
+## 5. 영상은 언제 지워지나 (개인정보 안내 문구 작성용)
+
+| 상황 | 영상 |
+|---|---|
+| 분석 완료 또는 최종 실패 | 서버가 1분 안에 삭제 |
+| 개발용 보관(DEV_RETENTION)에 동의한 상태로 측정 | 분석 후에도 보관 → 동의를 철회하면 1분 안에 삭제 |
+| 사용자가 측정 삭제 | 1분 안에 삭제 (보관 동의와 상관없음) |
+| 업로드 후 확인 요청 없이 24시간 경과 | 측정을 실패 처리하고 삭제 |
+| 회원 탈퇴 | 즉시 삭제 |
