@@ -35,12 +35,14 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 - DB 오류 상세는 로그에만 남기고 응답에는 넣지 않는다.
 - **인증**: 앱이 Supabase Auth로 로그인해 받은 access token을 `Authorization: Bearer`로 보내면, 백엔드가 JwtBearer로 검증한다. 이 프로젝트는 비대칭 키(ES256)로 서명하므로 비밀 키 없이 `Authority = {Supabase:Url}/auth/v1`의 OIDC discovery → JWKS로 검증한다(issuer = 같은 주소, audience = `authenticated`). `MapInboundClaims = false`라 claim 이름은 `sub`·`email`·`role` 그대로다.
 - **기본 정책은 "로그인 필수"**(FallbackPolicy). 공개 API에만 `[AllowAnonymous]`를 붙인다(현재 `/health`, OpenAPI 문서). 사용자 ID는 `User.GetUserId()`(`Auth/ClaimsPrincipalExtensions.cs`, `sub` = `auth.users.id` = DB `user_id`)로 얻고, 소유권 검사는 항상 이 값으로 한다. 요청 본문으로 받은 user_id는 신뢰하지 않는다.
-- **구현된 API**: `/health`, `/me`, 동의(`GET /consents`, `POST /consents`, `POST /consents/{purpose}/withdraw`), 측정(`POST /measurements`, `GET /measurements/{id}`, `POST /measurements/{id}/upload-complete`).
+- **구현된 API**: `/health`, `/me`, 동의(`GET /consents`, `POST /consents`, `POST /consents/{purpose}/withdraw`), 측정(`POST /measurements`, `GET /measurements`, `GET /measurements/{id}`, `GET /measurements/{id}/result`, `POST /measurements/{id}/upload-complete`, `DELETE /measurements/{id}`).
+- **목록**은 커서 방식(`?limit=1~50&before=<이전 응답의 nextBefore>`, `created_at DESC`, limit+1개를 읽어 다음 페이지 판단). HR·RR 평균은 SUCCEEDED인 SERVICE 작업의 요약에서 LEFT JOIN. **결과 조회**는 항상 200이고 `status`가 COMPLETED이며 SERVICE 작업이 SUCCEEDED일 때만 `hr`·`rr`(요약 + 구간)을 채운다. FAILED면 작업의 `error_code`를 `failureCode`로 준다. **삭제**는 소프트 삭제(`deleted_at`)이며 같은 트랜잭션에서 QUEUED 작업을 FAILED(`MEASUREMENT_DELETED`)로 바꾼다. 영상 파일 삭제는 아직 안 함(다음 단계의 정리 작업이 맡을 예정).
+- 개발용 SQL(`backend/sql/`, SQL Editor 새 창에서 실행): `dev_seed_model_versions.sql`(임시 활성 모델), `dev_fake_result.sql`(가장 최근 QUEUED 작업에 가짜 결과를 넣고 COMPLETED로 만듦, 작업자 흉내).
 - **업로드 흐름**: 백엔드는 업로드 경로만 발급하고, 앱이 **사용자 본인 토큰으로 Supabase Storage에 직접 업로드**한다(Storage 정책 `video_insert_own`이 본인 폴더만 허용). 서명 URL·service_role 키는 쓰지 않는다. 업로드 확인은 백엔드가 DB 직접 연결로 `storage.objects`(크기·mimetype·`owner_id`)를 조회해 검증한다. 영상 디코딩 가능 여부는 분석 작업자가 확인한다.
 - **오류 응답**: 서비스에서 `ApiException`(`Errors/`)을 던지면 `ApiExceptionHandler`가 ProblemDetails `{ status, title, detail, code }`로 바꾼다. `code`는 앱이 분기하는 고정 문자열(예: `CONSENT_REQUIRED`, `VIDEO_NOT_UPLOADED`).
 - **측정 한도·영상 검증 기준**은 `appsettings.json`의 `Measurement` 섹션(`MeasurementOptions`). 영상 길이 55~65초는 요구사항(촬영 60초) 기준, 나머지(동시 3건, 하루 20건, FPS 15~60, 짧은 변 480px)는 요구사항에 수치가 없어 임시값이다.
 - **분석 작업 등록**: `upload-complete`가 측정을 UPLOADED로 바꾸면서 **같은 트랜잭션**으로 SERVICE 작업(QUEUED)을 넣는다(`MeasurementRepository.MarkUploadedAndEnqueueAsync`). 모델은 활성 `HR`/`RR` 전용 모델 우선, 없으면 `HR_RR`(`ModelVersionRepository`). 활성 모델이 없으면 상태를 바꾸지 않고 503 `ANALYSIS_UNAVAILABLE`. 이미 UPLOADED인데 작업이 없으면 재호출 시 채워 넣는다. 측정을 ANALYZING으로 바꾸는 것은 작업자가 작업을 가져갈 때(작업자 방식은 AI 담당과 미정). 개발용 임시 모델은 `backend/sql/dev_seed_model_versions.sql`(SQL Editor에서 실행, 2026-11-06 실행됨).
-- **미구현**: 작업자 쪽(작업 가져가기·결과 저장·실패 처리), 측정 목록·삭제·결과 조회, DEV_RETENTION 철회 시 보관 영상 삭제(`ConsentService.WithdrawAsync`의 TODO), 오래된 미완료 업로드 정리.
+- **미구현**: 작업자 쪽(작업 가져가기·결과 저장·실패 처리), 삭제된 측정·분석 끝난 측정의 영상 파일 삭제, DEV_RETENTION 철회 시 보관 영상 삭제(`ConsentService.WithdrawAsync`의 TODO), 오래된 미완료 업로드 정리.
 - 서버가 켜져 있으면 `bin/`의 exe가 잠겨 `dotnet build`가 MSB3027로 실패한다. 서버를 끄고 빌드하거나, 검증용이면 `-o <다른 폴더>`로 빌드한다.
 - `Supabase:Url`은 공개 정보라 `appsettings.json`에 있다. `.http` 로그인 테스트용 publishable key·테스트 계정은 `WaveEye.Api/.env`(gitignore됨, 양식은 `.env.example`)에 둔다.
 

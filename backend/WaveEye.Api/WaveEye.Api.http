@@ -132,3 +132,28 @@ Authorization: Bearer {{login.response.body.access_token}}
 ### ④ 측정 상태 조회
 GET {{host}}/measurements/{{createMeasurement.response.body.measurementId}}
 Authorization: Bearer {{login.response.body.access_token}}
+
+### ⑤ 분석 결과 조회 → 분석 전이면 status만(hr·rr = null), COMPLETED면 요약 + 구간별 결과
+# AI 작업자가 없을 때는 backend/sql/dev_fake_result.sql을 실행하면 가장 최근 대기 작업에 가짜 결과가 들어간다.
+GET {{host}}/measurements/{{createMeasurement.response.body.measurementId}}/result
+Authorization: Bearer {{login.response.body.access_token}}
+
+
+######## 측정 목록·삭제 ########
+
+### 측정 목록 (최신순). 응답의 nextBefore가 null이 아니면 다음 페이지가 있음
+# @name listMeasurements
+GET {{host}}/measurements?limit=2
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 다음 페이지 (위 요청을 먼저 실행. nextBefore가 null이면 이 요청은 첫 페이지와 같아짐)
+GET {{host}}/measurements?limit=2&before={{listMeasurements.response.body.nextBefore}}
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 잘못된 limit → 400 INVALID_LIMIT (1~50)
+GET {{host}}/measurements?limit=0
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 측정 삭제 → 204 (다시 보내면 404). 대기 중(QUEUED) 분석 작업은 함께 취소된다
+DELETE {{host}}/measurements/{{createMeasurement.response.body.measurementId}}
+Authorization: Bearer {{login.response.body.access_token}}

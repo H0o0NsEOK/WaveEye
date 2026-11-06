@@ -197,6 +197,82 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     }
 
     /// <summary>
+    /// 본인 측정 목록(최신순). before가 있으면 그 시각보다 오래된 것만.
+    /// 다음 페이지가 있는지 알기 위해 limit + 1개를 읽는다(서비스에서 잘라냄).
+    ///
+    /// 커서(before) 방식: "몇 번째 페이지"가 아니라 "마지막으로 본 시각 이전"을 묻는다.
+    /// 스크롤 중에 새 측정이 추가돼도 목록이 밀리거나 중복되지 않고,
+    /// 인덱스 ix_measurements_1 (user_id, created_at DESC)을 그대로 타서 빠르다.
+    /// HR·RR 평균은 서비스 작업(SERVICE)이 성공했을 때만 붙는다(LEFT JOIN → 없으면 NULL).
+    /// </summary>
+    public async Task<IReadOnlyList<MeasurementListRow>> ListAsync(
+        Guid userId, DateTime? before, int take, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT m.measurement_id, m.status, m.duration_sec, m.created_at,
+                   hr.mean_value AS hr_mean,
+                   rr.mean_value AS rr_mean
+              FROM public.measurements m
+              LEFT JOIN public.analysis_jobs j
+                     ON j.measurement_id = m.measurement_id
+                    AND j.purpose = 'SERVICE'
+                    AND j.status = 'SUCCEEDED'
+              LEFT JOIN public.measurement_summaries hr ON hr.job_id = j.job_id AND hr.signal_type = 'HR'
+              LEFT JOIN public.measurement_summaries rr ON rr.job_id = j.job_id AND rr.signal_type = 'RR'
+             WHERE m.user_id = @UserId
+               AND m.deleted_at IS NULL
+               AND (CAST(@Before AS timestamptz) IS NULL OR m.created_at < @Before)
+             ORDER BY m.created_at DESC
+             LIMIT @Take
+            """;
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        var rows = await connection.QueryAsync<MeasurementListRow>(new CommandDefinition(sql,
+            new { UserId = userId, Before = before, Take = take }, cancellationToken: ct));
+        return rows.AsList();
+    }
+
+    /// <summary>
+    /// 측정을 삭제 요청 상태로 만든다(deleted_at 기록 = 소프트 삭제). 본인 것이 아니거나 이미 삭제됐으면 false.
+    /// 같은 트랜잭션에서, 아직 시작 안 한(QUEUED) 분석 작업은 FAILED(MEASUREMENT_DELETED)로 바꿔 작업자가 가져가지 않게 한다.
+    /// 이미 실행 중(RUNNING)인 작업은 작업자가 결과 저장 전에 deleted_at을 확인해 저장하지 않는다(설계 규칙).
+    /// 영상 파일 삭제는 별도 정리 작업이 deleted_at이 있는 측정을 찾아 처리한다(다음 단계).
+    /// </summary>
+    public async Task<bool> SoftDeleteAsync(Guid userId, Guid measurementId, CancellationToken ct)
+    {
+        const string deleteSql = """
+            UPDATE public.measurements
+               SET deleted_at = now()
+             WHERE user_id = @UserId
+               AND measurement_id = @MeasurementId
+               AND deleted_at IS NULL
+            """;
+        const string cancelJobsSql = """
+            UPDATE public.analysis_jobs
+               SET status = 'FAILED',
+                   error_code = 'MEASUREMENT_DELETED',
+                   finished_at = now()
+             WHERE measurement_id = @MeasurementId
+               AND status = 'QUEUED'
+            """;
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        var parameters = new { UserId = userId, MeasurementId = measurementId };
+        var deleted = await connection.ExecuteAsync(new CommandDefinition(deleteSql, parameters, transaction, cancellationToken: ct));
+        if (deleted == 0)
+        {
+            await transaction.RollbackAsync(ct);
+            return false;
+        }
+
+        await connection.ExecuteAsync(new CommandDefinition(cancelJobsSql, parameters, transaction, cancellationToken: ct));
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>
     /// 이미 UPLOADED인 측정에 서비스 작업이 없으면 등록한다(있으면 아무것도 안 함).
     /// 이 기능을 넣기 전에 업로드 확인된 측정이나, 작업 등록이 실패했던 측정을 재시도로 복구하기 위한 용도.
     /// 새로 등록했으면 true.
