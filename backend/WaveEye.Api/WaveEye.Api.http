@@ -1,0 +1,5 @@
+@host = http://localhost:5268
+
+### DB 연결 상태 확인 (정상: 200 Healthy / DB 문제: 503 Unhealthy)
+GET {{host}}/health
+Accept: application/json

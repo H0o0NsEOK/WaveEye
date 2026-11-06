@@ -1,0 +1,16 @@
+namespace WaveEye.Api.Options;
+
+/// <summary>
+/// appsettings.json / user-secrets의 "Supabase" 섹션과 연결되는 설정 클래스.
+/// ServiceRoleKey는 비밀값이므로 user-secrets 또는 환경 변수로만 넣는다.
+/// </summary>
+public class SupabaseOptions
+{
+    public const string SectionName = "Supabase";
+
+    /// <summary>예: https://&lt;프로젝트 ref&gt;.supabase.co</summary>
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>RLS를 우회하는 관리자 키. 로그·응답에 절대 남기지 않는다.</summary>
+    public string ServiceRoleKey { get; set; } = string.Empty;
+}

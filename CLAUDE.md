@@ -1,0 +1,77 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 프로젝트 개요
+
+WaveEye는 스마트폰 RGB 영상으로 심박수(HR)와 호흡수(RR)를 추정하는 앱이다(rPPG). 모노레포 구성:
+
+- `app/` — .NET MAUI (Android) 클라이언트
+- `backend/` — ASP.NET Core Web API (**사용자 담당 영역**)
+- `ai/` — Python 분석 엔진 (rPPG, 호흡 추정)
+- `docs/` — 기획서, 요구사항 정의서, DB 설계
+
+현재(2026-11) `backend/`에만 템플릿 프로젝트가 있고, `app/`·`ai/`에는 아직 코드가 없다.
+
+## 백엔드 명령
+
+.NET 10 SDK(LTS) 사용. 솔루션은 `backend/WaveEye.Backend.slnx`, API 프로젝트는 `backend/WaveEye.Api/`(컨트롤러 방식, `--use-controllers`로 생성).
+
+```powershell
+cd backend
+dotnet build WaveEye.Backend.slnx                              # 빌드
+dotnet run --project WaveEye.Api --launch-profile http         # 실행 → http://localhost:5268
+# 개발 환경에서 OpenAPI 문서: http://localhost:5268/openapi/v1.json
+```
+
+API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴다(`GET /health`: DB 정상 200 / 실패 503). 테스트 프로젝트는 아직 없다.
+
+## 백엔드 구조와 결정 사항
+
+- **DB 접근은 Npgsql + Dapper**(직접 SQL). EF Core는 쓰지 않는다. SQL 파일이 스키마 정본이고, 트랜잭션·`claim_next_job`·`FOR UPDATE SKIP LOCKED`를 SQL로 직접 다루기 위해서다. `NpgsqlDataSource`는 `Program.cs`에서 `AddNpgsqlDataSource`로 싱글턴 등록. `DefaultTypeMap.MatchNamesWithUnderscores = true`로 snake_case 컬럼 ↔ PascalCase 속성을 매핑한다.
+- **DB 연결은 Supabase Session pooler(포트 5432)로 `postgres` 계정에 직접 접속**한다(테이블 소유자라 RLS 우회). Direct connection은 IPv6 전용이라 쓰지 않고, Transaction pooler(6543)는 prepared statement 제약으로 쓰지 않는다. `service_role` 키(`Supabase:ServiceRoleKey`)는 DB가 아니라 Storage·Auth 관리 HTTP API용이다.
+- **비밀값은 user-secrets**(개발) / 환경 변수(배포, 예: `ConnectionStrings__Supabase`)로만 넣는다. `appsettings.json`에는 빈 자리만 둔다. 키: `ConnectionStrings:Supabase`, `Supabase:Url`, `Supabase:ServiceRoleKey`. 연결 문자열이 비어 있으면 앱이 시작 시 예외로 멈춘다.
+- **폴더 구조**(`WaveEye.Api/`): `Controllers/`(HTTP만) → `Services/`(업무 규칙: 동의 확인, 한도 검사 등) → `Repositories/`(Dapper SQL, 트랜잭션). `Models/Dtos/`(요청·응답), `Models/Entities/`(테이블 행), `Options/`(설정 클래스). 업무 규칙이 없는 기능(예: health)은 Service를 건너뛴다. 빈 폴더는 필요할 때 만든다.
+- DB 오류 상세는 로그에만 남기고 응답에는 넣지 않는다.
+- 사용자 인증(Supabase JWT 검증)은 아직 구현되지 않았다.
+
+**알려진 문제**: 개발 PC에 Windows 스마트 앱 컨트롤이 켜져 있으면, 빌드는 되지만 `dotnet run`은 "애플리케이션 제어 정책에서 이 파일을 차단했습니다"(0x800711C7) 오류로 실패한다. 직접 빌드한 서명 없는 dll이 차단되기 때문이며 코드 문제가 아니다. 해결하려면 스마트 앱 컨트롤을 끈다(사용자 PC는 2026-11-05에 끔).
+
+## 작업 방식
+
+- 사용자는 백엔드 담당이며 **초보자**다. 한국어로 답하고, 코드를 작성할 때는 왜 그렇게 하는지(ASP.NET Core, Supabase, PostgreSQL 개념 포함)를 단계별로 자세히 설명한다.
+- 백엔드 스택: ASP.NET Core Web API + Supabase (PostgreSQL, Auth, Storage).
+
+## DB 설계 (기준 문서)
+
+정본은 `docs/DB설계_v2/Supabase/`이다. `docs/DB설계_v2/MySQL/`은 이전 대안 설계이므로 백엔드 구현에 쓰지 않는다.
+
+- `WaveEye_DB_v2_Supabase.sql` — 테이블·RLS·함수·Storage 정책 전체 DDL (스키마 변경 시 여기와 docx/xlsx 명세서를 함께 맞춘다)
+- `WaveEye_DB_요구사항정의서_v2_Supabase.docx` — 컬럼별 존재 이유, FR/NFR 추적, 설계 규칙
+- 공통 규칙: PK는 `uuid`(`gen_random_uuid()`), 시각은 `timestamptz`(UTC), 상태값은 `varchar` + CHECK 제약
+
+### 데이터 흐름
+
+측정 1회는 `measurements` → `analysis_jobs` → `analysis_segments`(구간별 VALID/HOLD) → `measurement_summaries` 순으로 이어진다. 측정 흐름의 FK는 CASCADE, `model_versions`·`eval_datasets` 참조는 과거 결과 추적을 위해 RESTRICT다. `eval_datasets`·`eval_results`는 모델 비교 평가용(개발팀 전용)이다.
+
+### 권한 모델 (중요)
+
+- 사용자(`authenticated`)는 RLS로 **본인 데이터 조회만** 가능하다. INSERT/UPDATE/DELETE 권한은 회수되어 있다.
+- **모든 쓰기는 백엔드가 `service_role` 키로 수행**한다(service_role은 RLS를 우회). 따라서 백엔드 코드에서 user_id 소유권 검사를 직접 해야 한다.
+- 사용자 식별은 Supabase Auth의 `auth.users(id)`를 쓴다. 이름·전화번호 등 식별 정보는 DB에 저장하지 않는다(이메일은 Auth에만).
+- 토큰·서명 URL은 DB와 로그 어디에도 남기지 않는다.
+
+### 구현 시 지켜야 할 설계 규칙
+
+- **동의**: `consent_records`는 수정하지 않고 행을 추가하며, 철회 시에만 `withdrawn_at`을 채운다. 측정 생성 전 `VIDEO_UPLOAD`·`HEALTH_DATA` 동의가 모두 유효한지 API가 확인한다. `DEV_RETENTION`은 선택.
+- **업로드**: 영상은 비공개 버킷 `measurement-videos`의 `{user_id}/{measurement_id}.mp4` 경로(최대 100MB, mp4/quicktime). Storage 정책상 사용자는 본인 폴더에만 업로드 가능. 서명 URL은 짧은 유효기간.
+- **중복 요청 방지**: `measurements`의 `(user_id, client_request_id)` UNIQUE로 같은 요청의 재전송을 막는다.
+- **상태 분리**: 분석 진행은 `measurements.status`, 영상 삭제 진행은 `video_status`로 따로 관리한다. 영상 삭제 실패(`DELETE_FAILED`)는 분석 상태에 영향을 주지 않고 재처리 대상이 된다.
+- **비동기 분석 작업**: 작업자는 `claim_next_job(p_lease_seconds)` 함수(`FOR UPDATE SKIP LOCKED`, service_role 전용)로 작업을 원자적으로 확보한다. 실행 중에는 `lease_expires_at`을 주기적으로 연장하고, 만료된 RUNNING 작업은 회수되어 재시도된다(최대 3회, `attempt_count < 3`).
+- **결과 저장**: 저장 전 `measurements.deleted_at`을 확인해 삭제 요청된 측정에는 저장하지 않는다. 구간 결과·요약 저장과 작업 `SUCCEEDED` 갱신은 **한 트랜잭션**으로 처리한다.
+- **서비스 결과 선택**: 한 측정에 여러 모델 작업이 붙을 수 있으며, 앱에 보여줄 결과는 `purpose = 'SERVICE'` 작업(측정당 1개, 부분 UNIQUE 인덱스)이다. `COMPARISON`은 모델 비교용.
+- **모델 버전**: `model_versions`는 불변으로 관리하고, 신호 종류별로 `is_active` 모델은 하나뿐이다(기본값 false — 새 모델은 확인 후 활성화). 구간 길이·이동 간격 등은 `config`(jsonb)에 있다.
+- **영상 삭제**: 결과 저장 성공 후 또는 최종 FAILED 확정 즉시 삭제한다. `consent_id`가 있는(개발용 보관 동의) 영상만 예외이며, DEV_RETENTION 철회 시 보관 영상을 삭제한다.
+- **탈퇴**: Storage 영상을 먼저 지운 뒤 Auth 사용자를 삭제하면, `auth.users` FK의 CASCADE로 동의·측정·분석 결과가 함께 삭제된다.
+- **한도 검사**: 사용자별 용량·요청 횟수·동시 실행 한도는 별도 테이블 없이 `measurements`·`analysis_jobs`를 집계해 API에서 검사한다.
+- 범위 밖: 혈압·혈당·산소포화도·HRV, 실시간 스트리밍.
