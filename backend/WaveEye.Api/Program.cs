@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using WaveEye.Api.Errors;
 using WaveEye.Api.Options;
 using WaveEye.Api.Repositories;
 using WaveEye.Api.Services;
@@ -27,6 +28,8 @@ DefaultTypeMap.MatchNamesWithUnderscores = true;
 // ── 설정값 ──────────────────────────────────────────────
 builder.Services.Configure<SupabaseOptions>(
     builder.Configuration.GetSection(SupabaseOptions.SectionName));
+builder.Services.Configure<MeasurementOptions>(
+    builder.Configuration.GetSection(MeasurementOptions.SectionName));
 
 var supabaseUrl = builder.Configuration[$"{SupabaseOptions.SectionName}:Url"];
 if (string.IsNullOrWhiteSpace(supabaseUrl))
@@ -72,11 +75,20 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddScoped<HealthRepository>();
 builder.Services.AddScoped<ConsentRepository>();
 builder.Services.AddScoped<ConsentService>();
+builder.Services.AddScoped<MeasurementRepository>();
+builder.Services.AddScoped<MeasurementService>();
+
+// 오류 응답을 표준 형식(ProblemDetails)으로 통일하고, 서비스에서 던진 ApiException을 응답으로 바꾼다.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// 가장 먼저 등록해야 뒤쪽(컨트롤러 등)에서 난 예외를 모두 잡을 수 있다.
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {

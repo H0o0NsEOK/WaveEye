@@ -35,7 +35,11 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 - DB 오류 상세는 로그에만 남기고 응답에는 넣지 않는다.
 - **인증**: 앱이 Supabase Auth로 로그인해 받은 access token을 `Authorization: Bearer`로 보내면, 백엔드가 JwtBearer로 검증한다. 이 프로젝트는 비대칭 키(ES256)로 서명하므로 비밀 키 없이 `Authority = {Supabase:Url}/auth/v1`의 OIDC discovery → JWKS로 검증한다(issuer = 같은 주소, audience = `authenticated`). `MapInboundClaims = false`라 claim 이름은 `sub`·`email`·`role` 그대로다.
 - **기본 정책은 "로그인 필수"**(FallbackPolicy). 공개 API에만 `[AllowAnonymous]`를 붙인다(현재 `/health`, OpenAPI 문서). 사용자 ID는 `User.GetUserId()`(`Auth/ClaimsPrincipalExtensions.cs`, `sub` = `auth.users.id` = DB `user_id`)로 얻고, 소유권 검사는 항상 이 값으로 한다. 요청 본문으로 받은 user_id는 신뢰하지 않는다.
-- **구현된 API**: `/health`, `/me`, 동의(`GET /consents`, `POST /consents`, `POST /consents/{purpose}/withdraw`). 측정 생성 시 `ConsentService.HasRequiredAsync(userId)`로 필수 동의를 확인한다. 미구현: DEV_RETENTION 철회 시 보관 영상 삭제(`ConsentService.WithdrawAsync`의 TODO, Storage 단계에서).
+- **구현된 API**: `/health`, `/me`, 동의(`GET /consents`, `POST /consents`, `POST /consents/{purpose}/withdraw`), 측정(`POST /measurements`, `GET /measurements/{id}`, `POST /measurements/{id}/upload-complete`).
+- **업로드 흐름**: 백엔드는 업로드 경로만 발급하고, 앱이 **사용자 본인 토큰으로 Supabase Storage에 직접 업로드**한다(Storage 정책 `video_insert_own`이 본인 폴더만 허용). 서명 URL·service_role 키는 쓰지 않는다. 업로드 확인은 백엔드가 DB 직접 연결로 `storage.objects`(크기·mimetype·`owner_id`)를 조회해 검증한다. 영상 디코딩 가능 여부는 분석 작업자가 확인한다.
+- **오류 응답**: 서비스에서 `ApiException`(`Errors/`)을 던지면 `ApiExceptionHandler`가 ProblemDetails `{ status, title, detail, code }`로 바꾼다. `code`는 앱이 분기하는 고정 문자열(예: `CONSENT_REQUIRED`, `VIDEO_NOT_UPLOADED`).
+- **측정 한도·영상 검증 기준**은 `appsettings.json`의 `Measurement` 섹션(`MeasurementOptions`). 영상 길이 55~65초는 요구사항(촬영 60초) 기준, 나머지(동시 3건, 하루 20건, FPS 15~60, 짧은 변 480px)는 요구사항에 수치가 없어 임시값이다.
+- **미구현**: 업로드 확인 시 분석 작업(`analysis_jobs`) 등록(`MeasurementService.CompleteUploadAsync`의 TODO — 활성 `model_versions` 필요), 측정 목록·삭제, DEV_RETENTION 철회 시 보관 영상 삭제(`ConsentService.WithdrawAsync`의 TODO), 오래된 미완료 업로드 정리.
 - 서버가 켜져 있으면 `bin/`의 exe가 잠겨 `dotnet build`가 MSB3027로 실패한다. 서버를 끄고 빌드하거나, 검증용이면 `-o <다른 폴더>`로 빌드한다.
 - `Supabase:Url`은 공개 정보라 `appsettings.json`에 있다. `.http` 로그인 테스트용 publishable key·테스트 계정은 `WaveEye.Api/.env`(gitignore됨, 양식은 `.env.example`)에 둔다.
 

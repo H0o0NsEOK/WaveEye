@@ -1,0 +1,58 @@
+using Microsoft.AspNetCore.Mvc;
+using WaveEye.Api.Auth;
+using WaveEye.Api.Models.Dtos;
+using WaveEye.Api.Services;
+
+namespace WaveEye.Api.Controllers;
+
+/// <summary>
+/// 측정 API. 흐름:
+///   1) POST /measurements                       → 측정 생성, 업로드 경로(uploadBucket, videoPath) 발급
+///   2) 앱이 Supabase Storage에 직접 업로드          (사용자 본인 토큰 사용, 백엔드를 거치지 않음)
+///   3) POST /measurements/{id}/upload-complete  → 서버가 파일·메타데이터 검증 후 UPLOADED
+/// 오류는 ApiException → { status, title, detail, code } 형태로 응답된다.
+/// </summary>
+[ApiController]
+[Route("measurements")]
+public class MeasurementsController(MeasurementService measurementService) : ControllerBase
+{
+    // POST /measurements → 새로 만들면 201, 같은 clientRequestId로 이미 있으면 200
+    [HttpPost]
+    [ProducesResponseType<MeasurementResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<MeasurementResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<MeasurementResponse>> Create(CreateMeasurementRequest request, CancellationToken ct)
+    {
+        var (measurement, created) = await measurementService.CreateAsync(User.GetUserId(), request, ct);
+        var response = MeasurementResponse.From(measurement);
+
+        return created
+            ? CreatedAtAction(nameof(Get), new { id = measurement.MeasurementId }, response)
+            : Ok(response);
+    }
+
+    // GET /measurements/{id} → 측정 상태 조회 (본인 것이 아니면 404)
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType<MeasurementResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MeasurementResponse>> Get(Guid id, CancellationToken ct)
+    {
+        var measurement = await measurementService.GetAsync(User.GetUserId(), id, ct);
+        return Ok(MeasurementResponse.From(measurement));
+    }
+
+    // POST /measurements/{id}/upload-complete → 업로드 검증
+    [HttpPost("{id:guid}/upload-complete")]
+    [ProducesResponseType<MeasurementResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<MeasurementResponse>> CompleteUpload(
+        Guid id, CompleteUploadRequest request, CancellationToken ct)
+    {
+        var measurement = await measurementService.CompleteUploadAsync(User.GetUserId(), id, request, ct);
+        return Ok(MeasurementResponse.From(measurement));
+    }
+}
