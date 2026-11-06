@@ -1,0 +1,131 @@
+@host = http://localhost:5268
+@supabaseUrl = https://zmxggaqtbqensvzjoflm.supabase.co
+
+### DB 연결 상태 확인 (로그인 불필요. 정상: 200 Healthy / DB 문제: 503 Unhealthy)
+GET {{host}}/health
+Accept: application/json
+
+### 토큰 없이 /me 호출 → 401이 나와야 정상
+GET {{host}}/me
+Accept: application/json
+
+### 1) Supabase 로그인 → access_token 발급
+# 값은 이 파일과 같은 폴더의 .env에서 읽는다(.env는 Git에 올라가지 않음).
+# @name login
+POST {{supabaseUrl}}/auth/v1/token?grant_type=password
+apikey: {{$dotenv SUPABASE_PUBLISHABLE_KEY}}
+Content-Type: application/json
+
+{
+  "email": "{{$dotenv TEST_USER_EMAIL}}",
+  "password": "{{$dotenv TEST_USER_PASSWORD}}"
+}
+
+### 2) 발급받은 토큰으로 /me 호출 → 200과 내 사용자 ID가 나와야 정상 (먼저 1번 실행)
+GET {{host}}/me
+Accept: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+
+######## 동의 API (먼저 위의 "1) Supabase 로그인" 실행) ########
+
+### 동의 상태 조회 → requiredSatisfied: 필수 동의 2개가 모두 있으면 true
+GET {{host}}/consents
+Accept: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 동의 기록: 영상 업로드 (필수) → 처음이면 201, 같은 버전으로 다시 보내면 200
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "VIDEO_UPLOAD",
+  "textVersion": "2026-11-04"
+}
+
+### 동의 기록: 건강정보 처리 (필수)
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "HEALTH_DATA",
+  "textVersion": "2026-11-04"
+}
+
+### 동의 기록: 개발용 영상 보관 (선택)
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "DEV_RETENTION",
+  "textVersion": "2026-11-04"
+}
+
+### 잘못된 purpose → 400
+POST {{host}}/consents
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "purpose": "MARKETING",
+  "textVersion": "2026-11-04"
+}
+
+### 동의 철회: 개발용 영상 보관 → 204 (다시 보내면 철회할 게 없어서 404)
+POST {{host}}/consents/DEV_RETENTION/withdraw
+Authorization: Bearer {{login.response.body.access_token}}
+
+
+######## 측정 API (로그인 + 필수 동의 2개가 있어야 함) ########
+# 순서: ① 측정 생성 → ② Storage에 영상 업로드 → ③ 업로드 확인 → ④ 상태 조회
+
+### ① 측정 생성 → 201. clientRequestId는 측정마다 새 값({{$guid}}가 자동 생성)
+# @name createMeasurement
+POST {{host}}/measurements
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "clientRequestId": "{{$guid}}",
+  "captureInfo": { "appVersion": "http-test", "device": "VSCode" }
+}
+
+### ② Storage에 영상 업로드 (앱이 할 일을 흉내. 백엔드가 아니라 Supabase로 직접 보냄)
+# 이 폴더에 test-video.mp4 파일을 하나 두고 실행하세요(아무 mp4나 가능, 100MB 이하).
+POST {{supabaseUrl}}/storage/v1/object/measurement-videos/{{createMeasurement.response.body.videoPath}}
+Authorization: Bearer {{login.response.body.access_token}}
+apikey: {{$dotenv SUPABASE_PUBLISHABLE_KEY}}
+Content-Type: video/mp4
+
+< ./test-video.mp4
+
+### ③ 업로드 확인 → 200, status: UPLOADED / videoStatus: STORED (②보다 먼저 보내면 409 VIDEO_NOT_UPLOADED)
+POST {{host}}/measurements/{{createMeasurement.response.body.measurementId}}/upload-complete
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "durationSec": 60.0,
+  "fps": 30,
+  "width": 720,
+  "height": 1280
+}
+
+### ③-1 잘못된 메타데이터 → 400 INVALID_VIDEO_METADATA
+POST {{host}}/measurements/{{createMeasurement.response.body.measurementId}}/upload-complete
+Content-Type: application/json
+Authorization: Bearer {{login.response.body.access_token}}
+
+{
+  "durationSec": 10,
+  "fps": 5,
+  "width": 320,
+  "height": 240
+}
+
+### ④ 측정 상태 조회
+GET {{host}}/measurements/{{createMeasurement.response.body.measurementId}}
+Authorization: Bearer {{login.response.body.access_token}}

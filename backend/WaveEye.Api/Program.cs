@@ -1,0 +1,105 @@
+using Dapper;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using WaveEye.Api.Errors;
+using WaveEye.Api.Options;
+using WaveEye.Api.Repositories;
+using WaveEye.Api.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// ── DB 연결 ──────────────────────────────────────────────
+// 연결 문자열은 비밀값이므로 appsettings.json이 아니라 user-secrets(개발)나 환경 변수(배포)에서 읽는다.
+var connectionString = builder.Configuration.GetConnectionString("Supabase");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "ConnectionStrings:Supabase 설정이 비어 있습니다. backend/WaveEye.Api 폴더에서 " +
+        "dotnet user-secrets set \"ConnectionStrings:Supabase\" \"<연결 문자열>\" 로 입력하세요.");
+}
+
+// NpgsqlDataSource를 앱 전체에서 하나만 만들어 공유한다(연결 풀 관리 포함).
+builder.Services.AddNpgsqlDataSource(connectionString);
+
+// DB 컬럼(snake_case, measurement_id)과 C# 속성(PascalCase, MeasurementId)을 자동으로 짝짓는다.
+DefaultTypeMap.MatchNamesWithUnderscores = true;
+
+// ── 설정값 ──────────────────────────────────────────────
+builder.Services.Configure<SupabaseOptions>(
+    builder.Configuration.GetSection(SupabaseOptions.SectionName));
+builder.Services.Configure<MeasurementOptions>(
+    builder.Configuration.GetSection(MeasurementOptions.SectionName));
+
+var supabaseUrl = builder.Configuration[$"{SupabaseOptions.SectionName}:Url"];
+if (string.IsNullOrWhiteSpace(supabaseUrl))
+{
+    throw new InvalidOperationException("Supabase:Url 설정이 비어 있습니다. appsettings.json에 프로젝트 URL을 넣으세요.");
+}
+
+// ── 인증: Supabase Auth가 발급한 JWT(access token) 검증 ─────────
+// Supabase Auth 주소. 토큰의 iss(발급자) 값과 같아야 한다.
+var supabaseAuthUrl = $"{supabaseUrl.TrimEnd('/')}/auth/v1";
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        // Authority를 지정하면 {Authority}/.well-known/openid-configuration에서
+        // 공개 키(JWKS) 주소를 찾아 자동으로 받아오고, 키가 바뀌면 다시 받아온다.
+        options.Authority = supabaseAuthUrl;
+
+        // 토큰의 claim 이름("sub", "role" 등)을 .NET 고유 이름으로 바꾸지 않고 그대로 쓴다.
+        options.MapInboundClaims = false;
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = supabaseAuthUrl,
+            ValidAudience = "authenticated", // 로그인한 사용자 토큰의 aud 값
+            NameClaimType = "sub",
+            RoleClaimType = "role",
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    // 기본값을 "로그인 필수"로 둔다. 로그인 없이 열어야 하는 API에만 [AllowAnonymous]를 붙인다.
+    // (반대로 하면 [Authorize]를 깜빡한 API가 그대로 공개된다.)
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
+// ── 우리 코드 등록 ───────────────────────────────────────
+// AddScoped: HTTP 요청 1건마다 새 객체를 만들어 쓰고 버린다.
+builder.Services.AddScoped<HealthRepository>();
+builder.Services.AddScoped<ConsentRepository>();
+builder.Services.AddScoped<ConsentService>();
+builder.Services.AddScoped<MeasurementRepository>();
+builder.Services.AddScoped<MeasurementService>();
+
+// 오류 응답을 표준 형식(ProblemDetails)으로 통일하고, 서비스에서 던진 ApiException을 응답으로 바꾼다.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
+builder.Services.AddControllers();
+builder.Services.AddOpenApi();
+
+var app = builder.Build();
+
+// 가장 먼저 등록해야 뒤쪽(컨트롤러 등)에서 난 예외를 모두 잡을 수 있다.
+app.UseExceptionHandler();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi().AllowAnonymous();
+}
+
+app.UseHttpsRedirection();
+
+app.UseAuthentication(); // 요청의 토큰을 읽어 "누구인지" 확인
+app.UseAuthorization();  // 그 사람이 이 API를 써도 되는지 확인
+
+app.MapControllers();
+
+app.Run();
