@@ -34,6 +34,13 @@ dotnet run --project WaveEye.Api --launch-profile http   # http://localhost:5268
 - OpenAPI 문서(개발 환경만): `http://localhost:5268/openapi/v1.json`
 - API 직접 호출: VS Code **REST Client** 확장 설치 → `WaveEye.Api/WaveEye.Api.http`에서 `Send Request`
 
+**전체 흐름 한 번에 점검** (서버를 켠 상태에서 다른 터미널로)
+```powershell
+cd backend
+powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1                   # 18개 항목
+powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -WithFakeResult   # 분석 결과까지 (중간에 SQL 1번 실행)
+```
+
 **자주 나는 문제**
 | 증상 | 원인 / 해결 |
 |---|---|
