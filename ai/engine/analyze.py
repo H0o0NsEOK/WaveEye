@@ -71,9 +71,12 @@ def _scan(path, every):
             H, W = f.shape[:2]
         if idx % every == 0:
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+            # 조명 보정(히스토그램 평탄화)으로 인식률 향상
+            g = cv2.equalizeHist(g)
             s = 640.0 / W if W > 640 else 1.0
             gs = cv2.resize(g, (int(W * s), int(H * s))) if s != 1.0 else g
-            det = cascade.detectMultiScale(gs, scaleFactor=1.1, minNeighbors=3, minSize=(40, 40))
+            # scaleFactor를 1.05로 촘촘하게, minNeighbors를 2로 낮춰 감도 상향
+            det = cascade.detectMultiScale(gs, scaleFactor=1.05, minNeighbors=2, minSize=(30, 30))
             valid_det = []
             for (x, y, w, h) in det:
                 rx, ry, rw, rh = x / s, y / s, w / s, h / s
