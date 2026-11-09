@@ -6,6 +6,12 @@ import sys
 import time
 
 import cv2
+
+def _open(path):
+    cap = cv2.VideoCapture(path)
+    cap.set(cv2.CAP_PROP_ORIENTATION_AUTO, 1)
+    return cap
+
 import numpy as np
 from scipy.signal import butter, filtfilt, periodogram
 
@@ -50,7 +56,7 @@ def _git_hash(path):
 # ---------- 영상 읽기 ----------
 def _scan(path, every):
     """1차 pass: fps, 프레임 수, 얼굴 검출 결과."""
-    cap = cv2.VideoCapture(path)
+    cap = _open(path)
     if not cap.isOpened():
         return None
     fps = cap.get(cv2.CAP_PROP_FPS)
@@ -100,7 +106,7 @@ def _chest_box(face, W, H):
 
 def _extract(path, face_box, chest_box):
     """2차 pass: 얼굴 72x72 RGB, 가슴 96x48 흑백."""
-    cap = cv2.VideoCapture(path)
+    cap = _open(path)
     fx, fy, fw, fh = face_box
     face, chest = [], []
     while True:
