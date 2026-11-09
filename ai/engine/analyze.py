@@ -65,9 +65,9 @@ def _scan(path, every):
             H, W = f.shape[:2]
         if idx % every == 0:
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-            s = 320.0 / W if W > 320 else 1.0
+            s = 640.0 / W if W > 640 else 1.0
             gs = cv2.resize(g, (int(W * s), int(H * s))) if s != 1.0 else g
-            det = cascade.detectMultiScale(gs, 1.1, 5, minSize=(40, 40))
+            det = cascade.detectMultiScale(gs, scaleFactor=1.1, minNeighbors=3, minSize=(40, 40))
             if len(det):
                 x, y, w, h = max(det, key=lambda b: b[2] * b[3])
                 boxes.append([x / s, y / s, w / s, h / s])
