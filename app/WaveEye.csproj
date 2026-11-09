@@ -23,6 +23,10 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
-    <PackageReference Include="CommunityToolkit.Maui.Camera" Version="6.1.0" />
+    <!-- 카메라: CameraX를 직접 사용(녹화 화질 지정). 이전 CommunityToolkit.Maui.Camera는 화질 지정이 안 돼 4K로 녹화됨 -->
+    <PackageReference Include="Xamarin.AndroidX.Camera.Camera2" Version="1.4.2.3" />
+    <PackageReference Include="Xamarin.AndroidX.Camera.Lifecycle" Version="1.4.2.3" />
+    <PackageReference Include="Xamarin.AndroidX.Camera.Video" Version="1.4.2.3" />
+    <PackageReference Include="Xamarin.AndroidX.Camera.View" Version="1.4.2.3" />
   </ItemGroup>
 </Project>
