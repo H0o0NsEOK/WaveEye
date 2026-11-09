@@ -102,7 +102,19 @@ public sealed class MeasuringPage : WePage
         bool cameraOk = await preview.StartAsync();
         SetSignal(cameraOk);
         warning.IsVisible = !cameraOk;
-        if (cameraOk) capture.VideoPath = await preview.StartRecordingAsync();
+        if (cameraOk)
+        {
+            capture.VideoPath = await preview.StartRecordingAsync();
+            if (capture.VideoPath is null)
+            {
+                // 녹화가 안 되면 30초를 기다려도 결과가 없으므로 바로 알리고 준비 화면으로 돌아간다
+                finished = true;
+                preview.Stop();
+                await Notify("녹화를 시작하지 못했어요", preview.LastError ?? "앱을 다시 실행한 뒤 측정해 주세요.");
+                await Nav.Replace(new PrepPage());
+                return;
+            }
+        }
 
         int total = MeasurementConfig.DurationSeconds * 10;
         bool framesThroughout = cameraOk;

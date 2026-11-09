@@ -101,10 +101,21 @@ public sealed class CameraPreview : ContentView
         IsRunning = false;
     }
 
-    /// <summary>측정 영상 녹화를 시작한다(실패해도 프리뷰는 유지).</summary>
+    /// <summary>
+    /// 측정 영상 녹화를 시작한다(실패해도 프리뷰는 유지).
+    /// 녹화 라이브러리가 소리 트랙을 항상 함께 녹음하므로 마이크 권한이 없으면 녹화가 시작되지 않는다
+    /// → 녹화 직전에 마이크 권한을 확인·요청한다. (소리는 분석에 쓰지 않음)
+    /// </summary>
     public async Task<string?> StartRecordingAsync()
     {
         if (camera is null || !IsRunning) return null;
+        var mic = await Permissions.CheckStatusAsync<Permissions.Microphone>();
+        if (mic != PermissionStatus.Granted) mic = await Permissions.RequestAsync<Permissions.Microphone>();
+        if (mic != PermissionStatus.Granted)
+        {
+            LastError = "녹화하려면 마이크 권한이 필요해요. 소리는 분석에 사용하지 않아요. 설정에서 마이크 권한을 허용해 주세요.";
+            return null;
+        }
         try
         {
             var path = System.IO.Path.Combine(FileSystem.CacheDirectory, $"waveeye_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
@@ -115,6 +126,7 @@ public sealed class CameraPreview : ContentView
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[WaveEye] recording start failed: {ex.Message}");
+            LastError = "녹화를 시작하지 못했어요. 앱을 다시 실행한 뒤 측정해 주세요.";
             recording?.Dispose();
             recording = null;
             return null;

@@ -4,6 +4,8 @@
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.CAMERA" />
+  <!-- 녹화 라이브러리(CameraView)가 소리 트랙을 항상 함께 녹음해서 없으면 녹화가 시작되지 않는다(2026-11-09 확인). 소리는 분석에 쓰지 않는다 -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
   <application android:allowBackup="false" android:supportsRtl="true" />
 </manifest>
