@@ -65,7 +65,7 @@ BEGIN
       VALUES (v_mid, v_user, gen_random_uuid(), 'COMPLETED',
               '{"demo": true, "appVersion": "demo-seed"}'::jsonb,
               v_user::text || '/' || v_mid::text || '.mp4', 'DELETED',
-              62914560, 60.00, 60.00, 720, 1280, v_at);
+              31457280, 30.00, 60.00, 720, 1280, v_at);
 
       INSERT INTO public.analysis_jobs
              (measurement_id, hr_model_id, rr_model_id, purpose, status, attempt_count, processing_ms, created_at, finished_at)
@@ -73,23 +73,23 @@ BEGIN
               4000 + (random() * 3000)::int, v_at + interval '5 seconds', v_at + interval '45 seconds')
       RETURNING job_id INTO v_job;
 
-      -- HR: 10초 구간, 5초 간격 → 11개
+      -- HR: 10초 구간, 5초 간격 → 5개 (30초 영상)
       INSERT INTO public.analysis_segments
              (job_id, signal_type, start_ms, end_ms, value, status, signal_quality, hold_reason)
       SELECT v_job, 'HR', s * 1000, s * 1000 + 10000,
-             CASE WHEN v_hold AND s = 25 THEN NULL ELSE round(v_base_hr + (random() * 4 - 2)::numeric, 2) END,
-             CASE WHEN v_hold AND s = 25 THEN 'HOLD' ELSE 'VALID' END,
-             CASE WHEN v_hold AND s = 25 THEN 0.25 ELSE round((0.75 + random() * 0.2)::numeric, 3) END,
-             CASE WHEN v_hold AND s = 25 THEN 'LOW_SIGNAL_QUALITY' ELSE NULL END
-        FROM generate_series(0, 50, 5) AS s;
+             CASE WHEN v_hold AND s = 10 THEN NULL ELSE round(v_base_hr + (random() * 4 - 2)::numeric, 2) END,
+             CASE WHEN v_hold AND s = 10 THEN 'HOLD' ELSE 'VALID' END,
+             CASE WHEN v_hold AND s = 10 THEN 0.25 ELSE round((0.75 + random() * 0.2)::numeric, 3) END,
+             CASE WHEN v_hold AND s = 10 THEN 'LOW_SIGNAL_QUALITY' ELSE NULL END
+        FROM generate_series(0, 20, 5) AS s;
 
-      -- RR: 30초 구간, 10초 간격 → 4개
+      -- RR: 20초 구간, 10초 간격 → 2개 (30초 영상)
       INSERT INTO public.analysis_segments
              (job_id, signal_type, start_ms, end_ms, value, status, signal_quality, hold_reason)
-      SELECT v_job, 'RR', s * 1000, s * 1000 + 30000,
+      SELECT v_job, 'RR', s * 1000, s * 1000 + 20000,
              round(v_base_rr + (random() * 1.6 - 0.8)::numeric, 2), 'VALID',
              round((0.7 + random() * 0.2)::numeric, 3), NULL
-        FROM generate_series(0, 30, 10) AS s;
+        FROM generate_series(0, 10, 10) AS s;
 
       -- 요약 (worker_save_result와 같은 계산: VALID 구간 평균, 개수)
       INSERT INTO public.measurement_summaries (job_id, signal_type, mean_value, valid_count, total_count)

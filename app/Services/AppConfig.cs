@@ -24,6 +24,12 @@ public static class AppConfig
     /// </summary>
     public static readonly bool UseServer = true;
 
+    /// <summary>
+    /// 업로드 가능한 최대 영상 크기. 버킷 설정은 100MB지만 Supabase 무료 플랜의 전체 업로드 한도가 50MB라
+    /// 실제로는 50MB까지만 올라간다(2026-11-09 시험: 40MB 성공, 60MB 거절). 플랜을 올리면 함께 바꾼다.
+    /// </summary>
+    public const long MaxUploadBytes = 50L * 1024 * 1024;
+
     /// <summary>분석 결과를 기다리는 최대 시간. 넘으면 "기록에서 나중에 확인" 안내 후 홈으로 간다.</summary>
     public static readonly TimeSpan AnalysisWaitLimit = TimeSpan.FromMinutes(3);
 }

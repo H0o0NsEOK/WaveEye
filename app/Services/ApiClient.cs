@@ -103,7 +103,7 @@ public static class ApiClient
             var body = await response.Content.ReadAsStringAsync();
             if (body.Contains("Duplicate", StringComparison.OrdinalIgnoreCase) || body.Contains("already exists", StringComparison.OrdinalIgnoreCase)) return;
             if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge || body.Contains("too large", StringComparison.OrdinalIgnoreCase) || body.Contains("maximum allowed size", StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(413, "VIDEO_TOO_LARGE", "영상 파일이 너무 커요(최대 100MB). 다시 측정해 주세요.");
+                throw new ApiException(413, "VIDEO_TOO_LARGE", $"영상 파일이 너무 커요(최대 {AppConfig.MaxUploadBytes / 1024 / 1024}MB). 다시 측정해 주세요.");
             throw new ApiException((int)response.StatusCode, "UPLOAD_FAILED", "영상 업로드에 실패했어요. 잠시 후 다시 시도해 주세요.");
         }
     }

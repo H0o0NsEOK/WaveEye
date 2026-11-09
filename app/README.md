@@ -45,6 +45,6 @@ dotnet build .\WaveEye.csproj -t:Run -f net10.0-android
 
 ## 설정값
 
-- 측정 시간: `Services/Models.cs` → `MeasurementConfig.DurationSeconds` (피그마 기준 30초)
+- 측정 시간: `Services/Models.cs` → `MeasurementConfig.DurationSeconds` (팀 결정 30초, 서버는 25~35초 허용)
 - 고객 지원 이메일: `Pages/My/MyPages.cs` → `SupportPage.SupportEmail` (입력하면 '이메일로 문의하기' 카드 표시)
 - 약관 문구: `Pages/Auth/TermsPage.cs` → `LegalTexts` (법무 검토 후 확정 문구로 교체)

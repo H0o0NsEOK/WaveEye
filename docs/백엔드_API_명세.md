@@ -41,7 +41,7 @@
 | `DAILY_LIMIT_EXCEEDED` | 429 | 24시간 측정 20회 초과 | "내일 다시" |
 | `MEASUREMENT_NOT_FOUND` | 404 | 없거나, 남의 것이거나, 삭제된 측정 | 목록 새로고침 |
 | `VIDEO_NOT_UPLOADED` | 409 | 업로드 전에 upload-complete 호출 | 업로드 후 재시도 |
-| `INVALID_VIDEO_METADATA` | 400 | 길이 55~65초 밖, FPS 24~65 밖, 짧은 변 480px 미만 | 다시 촬영 |
+| `INVALID_VIDEO_METADATA` | 400 | 길이 25~35초 밖, FPS 24~65 밖, 짧은 변 480px 미만 | 다시 촬영 |
 | `INVALID_VIDEO_SIZE` | 400 | 파일이 0바이트이거나 100MB 초과 | 다시 촬영 |
 | `INVALID_VIDEO_TYPE` | 400 | mp4/mov가 아님 | 다시 촬영 |
 | `MEASUREMENT_FAILED` | 409 | 실패한 측정에 upload-complete | 새 측정 시작 |
@@ -52,11 +52,11 @@
 | `ACCOUNT_NOT_FOUND` | 401 | 탈퇴한 계정의 토큰 | 로그아웃 |
 | `ACCOUNT_DELETION_UNAVAILABLE`, `ACCOUNT_DELETION_FAILED` | 503 | 탈퇴 처리 실패 | 잠시 후 재시도 |
 
-> **촬영 기준 (팀 결정 2026-11-09)**: 60초, 60FPS. 기기마다 FPS가 59.94처럼 조금씩 달라 24~65를 허용합니다.
+> **촬영 기준 (팀 결정 2026-11-09)**: 30초(25~35초 허용, 처음 60초에서 업로드 용량 때문에 변경), 60FPS. 기기마다 FPS가 59.94처럼 조금씩 달라 24~65를 허용합니다.
 > 해상도·횟수 한도는 임시값입니다.
 >
-> ⚠️ **파일 크기 주의**: 업로드 한도는 **100MB**입니다. 1080p·60FPS로 60초를 찍으면 기기에 따라 100MB를 넘을 수 있습니다.
-> **720p(1280×720) 이하로 녹화**하거나 비트레이트를 약 10Mbps 이하로 설정하세요(60초 ≈ 75MB). 넘으면 Storage 업로드 자체가 거부됩니다.
+> ⚠️ **파일 크기 주의**: 버킷 설정은 100MB지만 **Supabase 무료 플랜의 업로드 한도가 50MB라 실제로는 50MB까지만** 올라갑니다(2026-11-09 시험: 40MB 성공, 60MB 거절). 앱은 50MB를 넘으면 업로드 전에 안내합니다.
+> 시험 기기(갤럭시)의 기본 녹화는 1분에 100~150MB였으므로 30초면 50~75MB로 **한도 근처**입니다. 넘으면 720p 녹화·비트레이트 약 10Mbps 이하(30초 ≈ 38MB) 또는 Supabase 유료 플랜을 검토하세요.
 
 ## 3. 측정 전체 흐름
 
@@ -121,7 +121,7 @@
 
 **`POST /measurements/{id}/upload-complete`** → 200 (`MeasurementResponse`, `status: UPLOADED`)
 ```json
-{ "durationSec": 60.0, "fps": 30, "width": 720, "height": 1280 }
+{ "durationSec": 30.0, "fps": 30, "width": 720, "height": 1280 }
 ```
 - 서버가 업로드된 파일(크기·형식)과 값을 검증한 뒤 분석 대기열에 넣습니다.
 - 이미 확인된 측정에 다시 보내도 200입니다(재시도해도 안전).
@@ -145,7 +145,7 @@
 
 **`GET /measurements?limit=20&before=…`** → 200 (최신순)
 ```json
-{ "items": [ { "measurementId": "…", "status": "COMPLETED", "durationSec": 60.00,
+{ "items": [ { "measurementId": "…", "status": "COMPLETED", "durationSec": 30.00,
                "hrMean": 72.60, "rrMean": 14.75, "createdAt": "…" } ],
   "nextBefore": "2026-11-06T06:03:57.744663Z" }
 ```
