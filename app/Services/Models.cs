@@ -68,6 +68,6 @@ public static class ProfileOptions
 
 public static class MeasurementConfig
 {
-    /// <summary>촬영 길이. 팀 결정(2026-11-09): 60초. 서버는 55~65초 영상만 받는다.</summary>
-    public const int DurationSeconds = 60;
+    /// <summary>촬영 길이. 팀 결정(2026-11-09): 30초(60초에서 변경, 업로드 용량 때문). 서버는 25~35초 영상만 받는다.</summary>
+    public const int DurationSeconds = 30;
 }

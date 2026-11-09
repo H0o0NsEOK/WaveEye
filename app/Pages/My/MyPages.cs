@@ -157,7 +157,7 @@ public sealed class SupportPage : WePage
         }
         var faq = Ui.Card(Ui.V(22,
                 Faq("camera", "카메라·측정", "기기 설정의 카메라 권한과 조명·구도를 확인해 주세요."),
-                Faq("login", "계정·로그인", "이메일/아이디와 비밀번호 입력값을 다시 확인해 주세요."),
+                Faq("login", "계정·로그인", "가입한 이메일과 비밀번호 입력값을 다시 확인해 주세요."),
                 Faq("chart", "기록·프로필", "저장 상태를 확인하고, 프로필 변경 후 저장을 눌러 주세요.")),
             C.Surface, C.Line, 24, new Thickness(20, 22));
 

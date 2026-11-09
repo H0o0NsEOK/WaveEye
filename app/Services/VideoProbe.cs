@@ -4,7 +4,7 @@ namespace WaveEye.Services;
 
 /// <summary>
 /// 녹화된 mp4 파일에서 길이·FPS·해상도를 읽는다. 백엔드 upload-complete에 그대로 보낸다.
-/// (서버는 길이 55~65초, FPS 24~65, 짧은 변 480px 이상만 받는다)
+/// (서버는 길이 25~35초, FPS 24~65, 짧은 변 480px 이상만 받는다)
 /// </summary>
 public static class VideoProbe
 {

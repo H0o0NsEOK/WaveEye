@@ -98,7 +98,7 @@ $id = $m.measurementId
 $r = Invoke-Api POST "$BaseUrl/measurements" $auth @{ clientRequestId = $clientRequestId }
 Write-Result ($r.Status -eq 200 -and $r.Body.measurementId -eq $id) '같은 clientRequestId 재전송 → 200, 같은 측정 (중복 방지)'
 
-$meta = @{ durationSec = 60.0; fps = 30; width = 720; height = 1280 }
+$meta = @{ durationSec = 30.0; fps = 30; width = 720; height = 1280 }
 $r = Invoke-Api POST "$BaseUrl/measurements/$id/upload-complete" $auth $meta
 Write-Result ($r.Status -eq 409 -and $r.Body.code -eq 'VIDEO_NOT_UPLOADED') '업로드 전 upload-complete → 409 VIDEO_NOT_UPLOADED' "($($r.Status) $($r.Body.code))"
 

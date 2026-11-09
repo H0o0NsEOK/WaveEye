@@ -5,7 +5,7 @@ public sealed class LoginPage : WePage
 {
     readonly Label title = Ui.Title("다시 만나 반가워요", 26);
     readonly View errorBanner;
-    readonly InputField email = new("이메일 또는 아이디 (필수)", "waveeye@example.com", "이메일 또는 가입한 아이디를 입력해 주세요.", false, Keyboard.Email);
+    readonly InputField email = new("이메일 (필수)", "waveeye@example.com", "가입한 이메일을 입력해 주세요.", false, Keyboard.Email);
     readonly InputField password = new("비밀번호 (필수)", "비밀번호", "눈 아이콘으로 비밀번호를 표시할 수 있어요.", true);
     readonly ActionButton submit = new("로그인");
     readonly Label retryHint = Ui.Caption("입력값을 수정한 후 다시 시도해 주세요.");
@@ -13,7 +13,7 @@ public sealed class LoginPage : WePage
 
     public LoginPage()
     {
-        errorBanner = Ui.AmberCard("alert", "로그인하지 못했어요", "이메일/아이디 또는 비밀번호를 확인해 주세요.");
+        errorBanner = Ui.AmberCard("alert", "로그인하지 못했어요", "이메일 또는 비밀번호를 확인해 주세요.");
         errorBanner.IsVisible = false;
         retryHint.IsVisible = false;
 
