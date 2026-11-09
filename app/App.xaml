@@ -4,10 +4,8 @@
              x:Class="WaveEye.App">
   <Application.Resources>
     <ResourceDictionary>
-      <Color x:Key="Ink">#163B46</Color>
-      <Color x:Key="Teal">#39B8B0</Color>
-      <Color x:Key="Pale">#F5FAFA</Color>
-      <Color x:Key="Muted">#71858B</Color>
+      <!-- 색상은 Design/Theme.cs(C 클래스)에서 관리합니다. -->
+      <Color x:Key="PageBackground">#F5F8FA</Color>
     </ResourceDictionary>
   </Application.Resources>
 </Application>

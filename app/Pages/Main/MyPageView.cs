@@ -1,0 +1,66 @@
+namespace WaveEye.Pages;
+
+/// <summary>[피그마 28·35] 마이페이지 + 로그아웃 확인 시트.</summary>
+public sealed class MyPageView : ContentView
+{
+    readonly MainTabsPage host;
+    readonly Label email = Ui.Text("", 13, C.Body);
+
+    public MyPageView(MainTabsPage host)
+    {
+        this.host = host;
+        var avatar = Ui.IconBadge("user", 64, 30, C.Teal, C.Mint, 32);
+        var who = Ui.V(4, Ui.Text("WaveEye 사용자", 19, C.Ink, true), email);
+        who.VerticalOptions = LayoutOptions.Center;
+        var top = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 16 };
+        top.Add(avatar, 0, 0);
+        top.Add(who, 1, 0);
+        var profileCard = Ui.Card(Ui.V(6, top, Widgets.MenuRow("user-edit", "프로필 조회 및 수정", "선택 정보를 확인하고 변경해요", () => _ = Nav.Push(new ProfileEditPage()))),
+                                  C.Surface, C.Line, 24, new Thickness(18, 18, 18, 6));
+
+        var service = Ui.Card(Ui.V(0,
+                Widgets.MenuRow("book", "앱 사용 가이드", null, () => _ = Nav.Push(new GuidePage())),
+                Widgets.MenuRow("shield", "개인정보 및 데이터 보호", "영상과 측정 데이터 처리 방식 안내", () => _ = Nav.Push(new PrivacyPage()))),
+            C.Surface, C.Line, 24, new Thickness(18, 6));
+        var support = Ui.Card(Ui.V(0,
+                Widgets.MenuRow("message", "고객 지원", null, () => _ = Nav.Push(new SupportPage())),
+                Widgets.MenuRow("megaphone", "공지사항", null, () => _ = Nav.Push(new NoticePage()))),
+            C.Surface, C.Line, 24, new Thickness(18, 6));
+
+        var stack = Ui.V(0,
+            Ui.Text("마이페이지", 17, C.Ink, true, 1.2, TextAlignment.Center),
+            Ui.Gap(22), profileCard,
+            Ui.Gap(26), Ui.Text("서비스 안내", 12, C.Body, true), Ui.Gap(10), service,
+            Ui.Gap(26), Ui.Text("소식과 지원", 12, C.Body, true), Ui.Gap(10), support,
+            Ui.Gap(18), Ui.Link("로그아웃", ShowLogoutSheet), Ui.Gap(12));
+        stack.Padding = new Thickness(Space.Side, 18, Space.Side, 0);
+        Content = new ScrollView { Content = stack };
+    }
+
+    public void Bind() => email.Text = AppServices.UserEmail;
+
+    void ShowLogoutSheet()
+    {
+        var sheet = new Border
+        {
+            BackgroundColor = C.Surface,
+            StrokeThickness = 0,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(28, 28, 0, 0) },
+            Padding = new Thickness(Space.Side, 12, Space.Side, 24),
+            Content = Ui.V(0,
+                new BoxView { WidthRequest = 36, HeightRequest = 4, CornerRadius = 2, Color = C.Line, HorizontalOptions = LayoutOptions.Center },
+                Ui.Gap(18),
+                Ui.IconBadge("logout", 48, 24, C.Teal, C.Mint, 14),
+                Ui.Gap(18),
+                Ui.Title("로그아웃할까요?", 24),
+                Ui.Gap(10),
+                Ui.Body("현재 계정에서 로그아웃해요.\n계속 이용하려면 다시 로그인해 주세요."),
+                Ui.Gap(22),
+                new ActionButton("로그아웃").OnClick(() => { AppServices.Auth.SignOut(); Nav.SetRoot(new IntroPage()); }),
+                Ui.Gap(10),
+                new ActionButton("취소 · 계속 이용하기", false).OnClick(host.HideOverlay)),
+        };
+        ((View)((VerticalStackLayout)sheet.Content).Children[2]).HorizontalOptions = LayoutOptions.Start;
+        host.ShowOverlay(sheet);
+    }
+}

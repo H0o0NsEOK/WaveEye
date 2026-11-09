@@ -1,0 +1,71 @@
+namespace WaveEye.Services;
+
+/// <summary>
+/// 측정 1회의 요약. DB 요구사항 정의서의 measurement_sessions + measurement_summaries에 대응한다.
+/// - MeasuredAt        ↔ measurement_sessions.measured_at
+/// - HrBpm / RrPerMin  ↔ measurement_summaries.mean_value (signal_type = HR / RR). 판단 보류면 null
+/// - HrValidRatio 등    ↔ measurement_summaries.valid_ratio
+/// - HrHoldReason 등    ↔ analysis_segments.hold_reason (대표 사유)
+/// </summary>
+public sealed class MeasurementRecord
+{
+    public Guid SessionId { get; set; } = Guid.NewGuid();
+    public DateTime MeasuredAt { get; set; }
+    public double? HrBpm { get; set; }
+    public double? RrPerMin { get; set; }
+    public double HrValidRatio { get; set; }
+    public double RrValidRatio { get; set; }
+    public string? HrHoldReason { get; set; }
+    public string? RrHoldReason { get; set; }
+
+    public bool IsValid => HrBpm.HasValue || RrPerMin.HasValue;
+    public bool QualityGood => HrBpm.HasValue && RrPerMin.HasValue;
+}
+
+/// <summary>판단 보류 사유 코드(DB: analysis_segments.hold_reason).</summary>
+public static class HoldReason
+{
+    public const string FaceNotDetected = "FACE_NOT_DETECTED";
+    public const string ExcessiveMotion = "EXCESSIVE_MOTION";
+    public const string LowLight = "LOW_LIGHT";
+    public const string LowSnr = "LOW_SNR";
+    public const string FrameDrop = "FRAME_DROP";
+}
+
+/// <summary>촬영 단계에서 앱이 수집하는 정보(분석 서버로 전달할 입력).</summary>
+public sealed class MeasurementCapture
+{
+    public Guid ClientRequestId { get; } = Guid.NewGuid();   // measurement_sessions.client_request_id
+    public DateTime StartedAt { get; set; }
+    public int PlannedDurationSec { get; set; }
+    public bool PreviewRunning { get; set; }                  // 촬영 내내 카메라 프레임이 들어왔는지
+    public string? VideoPath { get; set; }                    // 업로드할 임시 영상(분석 후 삭제)
+}
+
+public sealed class AnalysisOutcome
+{
+    public MeasurementRecord? Record { get; init; }
+    public string? HoldReason { get; init; }
+    public bool IsHold => Record is null || !Record.IsValid;
+}
+
+public enum LightingLevel { Unknown, Low, Ok, High }
+
+public sealed class UserProfile
+{
+    public string Email { get; set; } = string.Empty;
+    public string? AgeBand { get; set; }
+    public string? Gender { get; set; }
+}
+
+public static class ProfileOptions
+{
+    public static readonly string[] AgeBands = { "19세 이하", "20대", "30대", "40대", "50대", "60세 이상" };
+    public static readonly string[] Genders = { "여성", "남성", "답변하지 않음" };
+}
+
+public static class MeasurementConfig
+{
+    /// <summary>피그마 기준 30초. 팀 합의(DB 정의서 planned_duration_sec 초기안 60초)에 따라 조정.</summary>
+    public const int DurationSeconds = 30;
+}

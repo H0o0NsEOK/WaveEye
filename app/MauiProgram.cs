@@ -1,6 +1,4 @@
 using CommunityToolkit.Maui;
-using Microsoft.Maui;
-using Microsoft.Maui.Hosting;
 
 namespace WaveEye;
 

@@ -1,0 +1,151 @@
+namespace WaveEye.Pages;
+
+/// <summary>[피그마 17] 측정 결과(저장 전).</summary>
+public sealed class ResultPage : WePage
+{
+    readonly MeasurementRecord record;
+    readonly ActionButton save = new("결과 저장하기");
+    bool saved;
+
+    public ResultPage(MeasurementRecord record)
+    {
+        this.record = record;
+        var signal = Ui.Card(Ui.V(10,
+                Ui.Text("측정 구간 신호", 15, C.Ink, true),
+                new WaveView(),
+                Ui.Text("카메라 기반 신호 변화의 개념도예요. 실제 원시 데이터나 심전도(ECG)가 아니에요.", 12, C.Body, false, 1.5)),
+            C.Surface, C.Line, 24, new Thickness(20, 18));
+
+        var content = Ui.V(0,
+            Ui.Gap(8), Ui.Eyebrow("03 / 측정 완료"), Ui.Gap(8), Ui.Title("오늘의 리듬을 확인해 보세요", 24), Ui.Gap(14),
+            Ui.Text(Widgets.DateLong(record.MeasuredAt), 14, C.Body), Ui.Gap(14),
+            Widgets.MetricPair(record, true, "BPM", "품질 양호"), Ui.Gap(16),
+            signal, Ui.Gap(18),
+            Ui.Body("이 결과는 카메라 기반 웰니스 추정값이에요. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
+
+        save.Clicked += async (_, _) => await SaveAsync();
+        var bottom = Ui.V(10, save, new ActionButton("다시 측정하기", false).OnClick(() => _ = Nav.Replace(new PrepPage())));
+        Content = Ui.Screen(Ui.TopBar("측정 결과", () => _ = LeaveAsync()), content, bottom);
+    }
+
+    async Task SaveAsync()
+    {
+        save.Enabled = false;
+        try
+        {
+            await AppServices.Records.SaveAsync(AppServices.UserEmail, record);
+            saved = true;
+            await Nav.Replace(new SavedPage(record));
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[WaveEye] save failed: {ex}");
+            save.Enabled = true;
+            // 핵심 측정 플로우: 저장 실패 시 결과를 유지하고 재시도
+            await Notify("저장하지 못했어요", "측정 결과는 그대로 있어요. 잠시 후 다시 저장해 주세요.");
+        }
+    }
+
+    /// <summary>미저장 상태로 나가려 하면 반드시 확인한다.</summary>
+    async Task LeaveAsync()
+    {
+        if (saved) { await MainTabsPage.GoHomeAsync(); return; }
+        bool leave = await DisplayAlertAsync("결과를 저장하지 않고 나가시겠어요?", "저장하지 않으면 이번 측정 결과는 기록에 남지 않아요.", "저장하지 않고 나가기", "돌아가기");
+        if (leave) await MainTabsPage.GoHomeAsync();
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        _ = LeaveAsync();
+        return true;
+    }
+}
+
+/// <summary>[피그마 18] 저장 완료.</summary>
+public sealed class SavedPage : WePage
+{
+    public SavedPage(MeasurementRecord record)
+    {
+        var check = Ui.IconBadge("check", 76, 36, C.Teal, C.Mint, 38);
+        check.HorizontalOptions = LayoutOptions.Center;
+        var info = Ui.Card(Ui.V(8,
+                Ui.H(10, Icons.Get("bookmark-check", 22, C.RrBlue), Ui.Text("오늘의 측정이 기록에 추가됐어요", 15, C.Ink, true)),
+                Ui.Text("카메라 기반 웰니스 추정값으로, 의료 진단이나 치료 판단에 사용할 수 없어요.", 12, C.Body, false, 1.5)),
+            C.InfoBg, Colors.Transparent, 18, new Thickness(18, 16));
+
+        var content = Ui.V(0,
+            Ui.Gap(28), check, Ui.Gap(24),
+            Ui.Text("나의 리듬을 기록했어요", 27, C.Ink, true, 1.3, TextAlignment.Center), Ui.Gap(10),
+            Ui.Text("측정 기록 저장이 완료됐어요. 기록에서 오늘의 결과를 다시 확인해 보세요.", 13, C.Body, false, 1.5, TextAlignment.Center),
+            Ui.Gap(28), Ui.Text(Widgets.DateLong(record.MeasuredAt), 14, C.Body), Ui.Gap(14),
+            Widgets.MetricPair(record, true, "BPM", "품질 양호"), Ui.Gap(16), info);
+
+        var bottom = Ui.V(10,
+            new ActionButton("기록 상세 보기").OnClick(() => _ = OpenDetailAsync(record)),
+            new ActionButton("홈으로 이동", false).OnClick(() => _ = MainTabsPage.GoHomeAsync()));
+        Content = Ui.Screen(Ui.TopBar("저장 완료", () => _ = MainTabsPage.GoHomeAsync()), content, bottom);
+    }
+
+    static async Task OpenDetailAsync(MeasurementRecord record)
+    {
+        await MainTabsPage.GoHomeAsync(MainTabsPage.TabHistory);
+        await Nav.Push(new RecordDetailPage(record));
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        _ = MainTabsPage.GoHomeAsync();
+        return true;
+    }
+}
+
+/// <summary>[피그마 19] 측정 품질 확인(판단 보류): 수치 대신 원인과 해결 방법을 안내.</summary>
+public sealed class QualityHoldPage : WePage
+{
+    public QualityHoldPage(string reason)
+    {
+        var items = new (string code, string icon, string title, string body)[]
+        {
+            (HoldReason.ExcessiveMotion, "move", "움직임", "등을 기대고 몸을 편안하게 유지해 주세요."),
+            (HoldReason.LowLight, "sun", "조명", "얼굴 앞쪽을 밝게 하고, 역광을 피해 주세요."),
+            (HoldReason.FaceNotDetected, "scan", "얼굴 위치", "얼굴 전체와 어깨를 가이드 안에 맞춰 주세요."),
+            (HoldReason.LowSnr, "signal", "신호 부족", "얼굴을 가리지 말고, 환경과 자세를 조정한 뒤 다시 측정해 주세요."),
+        };
+        string detectedKey = reason == HoldReason.FrameDrop ? HoldReason.LowSnr : reason;
+        var detected = items.FirstOrDefault(i => i.code == detectedKey);
+        if (detected.code is null) detected = items[3];
+
+        var list = new VerticalStackLayout { Spacing = 10 };
+        foreach (var it in items.OrderBy(i => i.code == detected.code ? 0 : 1))
+        {
+            bool hit = it.code == detected.code;
+            var row = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 14 };
+            row.Add(Icons.Get(it.icon, 24, hit ? C.Amber : C.Body), 0, 0);
+            row.Add(Ui.V(4, Ui.Text(it.title, 15, C.Ink, true), Ui.Text(it.body, 12, C.Body, false, 1.5)), 1, 0);
+            var tag = Ui.Text(hit ? "감지됨" : "점검 항목", 11, hit ? C.Amber : C.Body, true);
+            tag.VerticalOptions = LayoutOptions.Start;
+            row.Add(tag, 2, 0);
+            list.Add(Ui.Card(row, hit ? C.AmberBg : C.Surface, hit ? C.AmberLine : C.Line, 18, new Thickness(18, 16)));
+        }
+
+        var content = Ui.V(0,
+            Ui.Gap(8), Ui.Eyebrow("판단 보류 · 다시 측정이 필요해요"), Ui.Gap(8),
+            Ui.Title("결과를 제공하기 어려워요", 24), Ui.Gap(8),
+            Ui.Body("신호가 불안정해 심박수·호흡수를 표시하지 않아요."), Ui.Gap(18),
+            Ui.AmberCard("alert", "측정 불가 · 품질 확인 필요", $"이번 측정에서는 {detected.title} 문제가 감지됐어요."),
+            Ui.Gap(22), Ui.Text("원인을 확인하고 다시 측정해 주세요", 15, C.Ink, true), Ui.Gap(12),
+            list, Ui.Gap(14),
+            Ui.Caption("나머지 항목은 점검을 위한 안내예요. 모든 문제가 동시에 감지된 것은 아니에요."));
+
+        var bottom = Ui.V(10,
+            new ActionButton("다시 측정하기").OnClick(() => _ = Nav.Replace(new PrepPage())),
+            Ui.FootNote("환경과 자세를 조정한 뒤 다시 시작해 주세요."));
+        Content = Ui.Screen(Ui.TopBar("측정 품질 확인", () => _ = MainTabsPage.GoHomeAsync()), content, bottom);
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        _ = MainTabsPage.GoHomeAsync();
+        return true;
+    }
+}
