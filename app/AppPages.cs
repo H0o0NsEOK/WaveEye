@@ -20,7 +20,7 @@ static class Ui
     public static void Setup(ContentPage page, string title, View content, bool tabs=false)
     {
         page.Title=title; page.BackgroundColor=Bg;
-        var body = new ScrollView { Content=new VerticalStackLayout { Padding=new Thickness(22,18,22,24), Spacing=16, Children={ content } } };
+        var body = new ScrollView { Content=new VerticalStackLayout { Padding=new Thickness(22,8,22,20), Spacing=16, Children={ content } } };
         if (!tabs) { page.Content=body; return; }
         var grid=new Grid { RowDefinitions={new RowDefinition(GridLength.Star),new RowDefinition(GridLength.Auto)} };
         grid.Add(body,0,0);
@@ -39,7 +39,7 @@ static class Ui
 public class WelcomePage : ContentPage
 {
     public WelcomePage(){ Title="WaveEye"; BackgroundColor=Ui.Bg; var logo=new Image{Source="waveeye_logo.png",HeightRequest=76,WidthRequest=76,Aspect=Aspect.AspectFit,HorizontalOptions=LayoutOptions.Center};
-        var stack=Ui.Stack(logo,Ui.Text("WaveEye",27,true),Ui.Text("스마트폰 하나로 시작하는 웰니스",14,false,Ui.Muted),Ui.GuideArt("카메라로 만나는 나의 리듬"),Ui.Text("나의 심박과 호흡, 카메라로 가볍게",24,true),Ui.Text("웨어러블 없이 전면 카메라로 심박수와 호흡수를 추정해요. 밝은 조명과 편안한 자세가 도움이 돼요.",14,false,Ui.Muted),Ui.Note("웰니스용 추정치", "의료 진단이나 치료 판단에 사용할 수 없어요."),Ui.Button("로그인으로 이어가기",async()=>await Ui.Go(this,new LoginPage())),Ui.Button("홈 화면 둘러보기 · 테스트",async()=>await Ui.Go(this,new MainPage()),false));
+        var stack=Ui.Stack(logo,Ui.Text("WaveEye",27,true),Ui.Text("스마트폰 하나로 시작하는 웰니스",14,false,Ui.Muted),Ui.GuideArt("카메라로 만나는 나의 리듬"),Ui.Text("나의 심박과 호흡, 카메라로 가볍게",24,true),Ui.Text("웨어러블 없이 전면 카메라로 심박수와 호흡수를 추정해요. 밝은 조명과 편안한 자세가 도움이 돼요.",14,false,Ui.Muted),Ui.Note("웰니스용 추정치", "의료 진단이나 치료 판단에 사용할 수 없어요."),Ui.Button("로그인으로 이어가기",async()=>await Ui.Go(this,new LoginPage())));
         Content=new ScrollView{Content=new VerticalStackLayout{Padding=new Thickness(24,32),Spacing=16,Children={stack}}}; }
 }
 
