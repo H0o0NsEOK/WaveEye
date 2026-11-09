@@ -2,7 +2,10 @@
 
 앱(MAUI) 개발용 문서입니다. 요청·응답 예시는 `backend/WaveEye.Api/WaveEye.Api.http`에서 직접 실행해 볼 수 있습니다.
 
-- 개발 서버: `http://<백엔드 PC IP>:5268` (배포 후 주소는 별도 공지)
+- **서버 주소: `https://waveeye-api.onrender.com`** (상태 확인: `/health` → `{"status":"Healthy","database":"Connected"}`)
+  - 무료 서버라 15분 동안 요청이 없으면 잠들고, 다음 첫 요청에 깨어나는 데 **최대 1분** 걸립니다. 요청 제한 시간(timeout)을 60초 이상으로 두거나 "서버 연결 중" 화면을 보여 주세요.
+  - HTTPS 주소라서 Android `usesCleartextTraffic` 설정은 필요 없습니다.
+  - 백엔드 담당 PC에서 직접 띄운 서버로 테스트할 때만: 에뮬레이터 `http://10.0.2.2:5268`, 같은 Wi-Fi의 휴대폰 `http://<백엔드 PC IP>:5268`
 - 모든 요청·응답은 JSON, 시각은 UTC(ISO 8601, 예: `2026-11-06T06:12:39.10183Z`)
 - JSON 속성 이름은 camelCase
 

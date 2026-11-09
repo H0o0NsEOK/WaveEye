@@ -1,4 +1,6 @@
 @host = http://localhost:5268
+# 배포 서버로 테스트하려면 위 줄 앞에 #을 붙이고 아래 줄의 #을 지운다 (첫 요청은 최대 1분 걸릴 수 있음)
+# @host = https://waveeye-api.onrender.com
 @supabaseUrl = https://zmxggaqtbqensvzjoflm.supabase.co
 
 ### DB 연결 상태 확인 (로그인 불필요. 정상: 200 Healthy / DB 문제: 503 Unhealthy)

@@ -39,6 +39,7 @@ dotnet run --project WaveEye.Api --launch-profile http   # http://localhost:5268
 cd backend
 powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1                   # 18개 항목
 powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -WithFakeResult   # 분석 결과까지 (중간에 SQL 1번 실행)
+powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -BaseUrl https://waveeye-api.onrender.com   # 배포 서버 점검
 ```
 
 **자주 나는 문제**
