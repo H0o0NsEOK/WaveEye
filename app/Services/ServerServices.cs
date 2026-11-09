@@ -134,6 +134,13 @@ public sealed class ServerAnalysisService : IAnalysisService
         {
             // 재시도인데 영상이 이미 지워졌다면 다시 올릴 수 없다 → 다시 측정 안내
             if (!hasVideo) return new AnalysisOutcome { HoldReason = HoldReason.LowSnr };
+
+            // 한도를 넘는 파일은 올려 봐야 거절되므로 업로드 전에 바로 알린다(데이터·시간 절약)
+            var size = new FileInfo(capture.VideoPath!).Length;
+            System.Diagnostics.Debug.WriteLine($"[WaveEye] video size: {size / 1024.0 / 1024.0:0.0}MB");
+            if (size > AppConfig.MaxUploadBytes)
+                throw new ApiException(413, "VIDEO_TOO_LARGE",
+                    $"영상 파일이 너무 커요({size / 1024 / 1024}MB, 최대 {AppConfig.MaxUploadBytes / 1024 / 1024}MB).");
             var progress = new Progress<double>(p => capture.OnStatus?.Invoke($"영상을 올리고 있어요 {(int)(p * 100)}%"));
             await ApiClient.UploadVideoAsync(m, capture.VideoPath!, progress);
             var video = VideoProbe.Read(capture.VideoPath!, TimeSpan.FromSeconds(capture.PlannedDurationSec));
