@@ -83,6 +83,8 @@ sql/              DB에 직접 실행하는 SQL (SQL Editor에서 "새 쿼리 �
 
 ## 6. 배포할 때
 
+단계별 방법은 [`DEPLOY.md`](DEPLOY.md)를 봅니다(Render, Dockerfile 준비됨).
+
 - 비밀값은 **환경 변수**로 넣습니다. 이름의 `:`는 `__`(밑줄 2개)로 바꿉니다.
   - `ConnectionStrings__Supabase`, `Supabase__ServiceRoleKey`
   - `ASPNETCORE_ENVIRONMENT=Production` (OpenAPI 문서가 꺼짐)

@@ -11,7 +11,7 @@ WaveEye는 스마트폰 RGB 영상으로 심박수(HR)와 호흡수(RR)를 추�
 - `ai/` — Python 분석 엔진 (rPPG, 호흡 추정)
 - `docs/` — 기획서, 요구사항 정의서, DB 설계
 
-현재(2026-11) `backend/`에만 템플릿 프로젝트가 있고, `app/`·`ai/`에는 아직 코드가 없다.
+현재(2026-11-09) `backend/`는 기능 구현 완료, `app/`은 화면 초안(서버 연동 전), `ai/`는 Colab 노트북으로 진행 중이다. 발표·시연은 2026-12-16.
 
 ## 백엔드 명령
 
@@ -43,10 +43,12 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 - 개발용 SQL(`backend/sql/`, SQL Editor 새 창에서 실행): `dev_seed_model_versions.sql`(임시 활성 모델), `dev_fake_result.sql`(가장 최근 QUEUED 작업에 가짜 결과를 넣고 COMPLETED로 만듦, 작업자 흉내).
 - **업로드 흐름**: 백엔드는 업로드 경로만 발급하고, 앱이 **사용자 본인 토큰으로 Supabase Storage에 직접 업로드**한다(Storage 정책 `video_insert_own`이 본인 폴더만 허용). 서명 URL·service_role 키는 쓰지 않는다. 업로드 확인은 백엔드가 DB 직접 연결로 `storage.objects`(크기·mimetype·`owner_id`)를 조회해 검증한다. 영상 디코딩 가능 여부는 분석 작업자가 확인한다.
 - **오류 응답**: 서비스에서 `ApiException`(`Errors/`)을 던지면 `ApiExceptionHandler`가 ProblemDetails `{ status, title, detail, code }`로 바꾼다. `code`는 앱이 분기하는 고정 문자열(예: `CONSENT_REQUIRED`, `VIDEO_NOT_UPLOADED`).
-- **측정 한도·영상 검증 기준**은 `appsettings.json`의 `Measurement` 섹션(`MeasurementOptions`). 영상 길이 55~65초는 요구사항(촬영 60초) 기준, 나머지(동시 3건, 하루 20건, FPS 15~60, 짧은 변 480px)는 요구사항에 수치가 없어 임시값이다.
+- **측정 한도·영상 검증 기준**은 `appsettings.json`의 `Measurement` 섹션(`MeasurementOptions`). 팀 결정(2026-11-09): 촬영 60초(55~65 허용), 60FPS 촬영(24~65 허용). 동시 3건·하루 20건·짧은 변 480px는 임시값. 60초·60FPS는 1080p면 100MB 한도를 넘을 수 있어 앱에 720p 녹화를 권고했다(API 명세). 앱 초안(2026-11-09)은 카운트다운이 30초이고 녹화 코드가 없다(앱 담당 작업).
+- **추세·리포트용**: `GET /measurements`에 `from`(이상)·`to`(미만) 기간 필터, `GET /measurements/daily-summary?from=yyyy-MM-dd&to=yyyy-MM-dd&timeZone=Asia/Seoul`(날짜별 HR·RR 평균, COMPLETED만, 날짜 경계는 `AT TIME ZONE`, 최대 366일).
+- **배포 준비**: `backend/Dockerfile`(sdk→aspnet 2단계, `PORT` 환경 변수 → `ASPNETCORE_HTTP_PORTS`, 비 root 사용자, 시간대 데이터 때문에 chiseled 이미지 금지), `.dockerignore`(.env 제외), `Program.cs`의 `UseForwardedHeaders`(프록시 뒤 HTTPS 인식, KnownIPNetworks 비움). 절차는 `backend/DEPLOY.md`(Render). 저장소가 비공개이고 소유자가 H0o0NsEOK라 GitHub 연결 배포는 소유자 승인이 필요하다. Production + 환경 변수만으로 점검 스크립트 18개 통과 확인(2026-11-09). 아직 실제 배포는 안 됨. `lan` 실행 프로필(`0.0.0.0:5268`)은 휴대폰 접속 테스트용(PC Wi-Fi가 공용 네트워크라 방화벽 인바운드 규칙 필요).
 - **분석 작업 등록**: `upload-complete`가 측정을 UPLOADED로 바꾸면서 **같은 트랜잭션**으로 SERVICE 작업(QUEUED)을 넣는다(`MeasurementRepository.MarkUploadedAndEnqueueAsync`). 모델은 활성 `HR`/`RR` 전용 모델 우선, 없으면 `HR_RR`(`ModelVersionRepository`). 활성 모델이 없으면 상태를 바꾸지 않고 503 `ANALYSIS_UNAVAILABLE`. 이미 UPLOADED인데 작업이 없으면 재호출 시 채워 넣는다. 측정을 ANALYZING으로 바꾸는 것은 작업자가 작업을 가져갈 때(`worker_claim_job`).
 - **분석 작업자(AI, Python)는 백엔드 API 없이 DB에 직접 접속**한다(팀 결정 2026-11-06, `postgres` 연결 문자열 + 영상 다운로드용 service_role 키 공유). 작업자는 테이블을 직접 쓰지 않고 DB 함수 4개만 호출한다: `worker_claim_job`(작업 확보 + 기회 소진 작업 정리 + 측정 ANALYZING), `worker_extend_lease`, `worker_save_result`(삭제 확인 → 구간·요약 저장 → SUCCEEDED/COMPLETED를 한 함수=한 트랜잭션으로, 반환 `SAVED`/`MEASUREMENT_DELETED`/`LEASE_LOST`), `worker_fail_job`(재시도 QUEUED 또는 최종 FAILED + 측정 FAILED). 모든 호출에 claim 때 받은 `attempt_count`를 넘겨 lease를 놓친 작업자의 늦은 저장을 막는다. 정의는 `backend/sql/2026-11-06_worker_functions.sql`(DB에 적용됨)이며 스키마 정본 SQL 끝에도 추가했다. 작업자용 문서는 `docs/작업자_연동_가이드.md`. 영상 삭제는 작업자가 아니라 백엔드가 맡는다. 개발용 임시 모델은 `backend/sql/dev_seed_model_versions.sql`(SQL Editor에서 실행, 2026-11-06 실행됨).
-- **남은 일**: 실제 AI 작업자 코드(AI 담당), 실제 모델 정보로 `model_versions` 교체, 실패 코드 목록·임시 한도값 팀 확정, 테스트 프로젝트, 배포.
+- **남은 일**: 실제 배포(Render), 실제 모델 정보로 `model_versions` 교체, 실패 코드·HOLD 사유 목록 확정(AI 담당이 Colab에서 작업자 진행 중), 실제 영상 통합 테스트, 시연(2026-12-16) 준비. 선택: 테스트 프로젝트, DB 명세서 docx/xlsx에 작업자 함수 반영, 작업자 전용 DB 계정.
 - 서버가 켜져 있으면 `bin/`의 exe가 잠겨 `dotnet build`가 MSB3027로 실패한다. 서버를 끄고 빌드하거나, 검증용이면 `-o <다른 폴더>`로 빌드한다.
 - `Supabase:Url`은 공개 정보라 `appsettings.json`에 있다. `.http` 로그인 테스트용 publishable key·테스트 계정은 `WaveEye.Api/.env`(gitignore됨, 양식은 `.env.example`)에 둔다.
 

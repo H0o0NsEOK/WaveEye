@@ -205,8 +205,9 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     /// 인덱스 ix_measurements_1 (user_id, created_at DESC)을 그대로 타서 빠르다.
     /// HR·RR 평균은 서비스 작업(SERVICE)이 성공했을 때만 붙는다(LEFT JOIN → 없으면 NULL).
     /// </summary>
+    /// from(이상)·to(미만)가 있으면 그 기간만. before(커서)와 to가 둘 다 있으면 둘 다 적용된다.
     public async Task<IReadOnlyList<MeasurementListRow>> ListAsync(
-        Guid userId, DateTime? before, int take, CancellationToken ct)
+        Guid userId, DateTime? before, DateTime? from, DateTime? to, int take, CancellationToken ct)
     {
         const string sql = """
             SELECT m.measurement_id, m.status, m.duration_sec, m.created_at,
@@ -222,13 +223,53 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
              WHERE m.user_id = @UserId
                AND m.deleted_at IS NULL
                AND (CAST(@Before AS timestamptz) IS NULL OR m.created_at < @Before)
+               AND (CAST(@From   AS timestamptz) IS NULL OR m.created_at >= @From)
+               AND (CAST(@To     AS timestamptz) IS NULL OR m.created_at < @To)
              ORDER BY m.created_at DESC
              LIMIT @Take
             """;
 
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         var rows = await connection.QueryAsync<MeasurementListRow>(new CommandDefinition(sql,
-            new { UserId = userId, Before = before, Take = take }, cancellationToken: ct));
+            new { UserId = userId, Before = before, From = from, To = to, Take = take }, cancellationToken: ct));
+        return rows.AsList();
+    }
+
+    /// <summary>
+    /// 날짜별 HR·RR 평균 (추세 그래프·리포트용). 분석이 끝난(COMPLETED + SERVICE 작업 SUCCEEDED) 측정만 센다.
+    ///
+    /// 날짜 경계는 사용자의 시간대 기준이다. DB 시각은 UTC라서, 한국 시간 11월 7일 오전 8시 측정이
+    /// UTC로는 11월 6일 23시다. 그래서 "AT TIME ZONE 'Asia/Seoul'"로 한국 시각으로 바꾼 뒤 날짜를 자른다.
+    /// fromDate·toDate는 그 시간대의 날짜(yyyy-MM-dd)이며 둘 다 포함한다.
+    /// </summary>
+    public async Task<IReadOnlyList<DailySummaryRow>> GetDailySummaryAsync(
+        Guid userId, string fromDate, string toDate, string timeZone, CancellationToken ct)
+    {
+        // CAST(@FromDate AS date)::timestamp AT TIME ZONE tz : "그 시간대의 그날 0시"를 UTC 시각으로 바꾼다.
+        const string sql = """
+            SELECT to_char((m.created_at AT TIME ZONE @TimeZone)::date, 'YYYY-MM-DD') AS date,
+                   count(*)::int                   AS measurement_count,
+                   round(avg(hr.mean_value), 2)    AS hr_mean,
+                   round(avg(rr.mean_value), 2)    AS rr_mean
+              FROM public.measurements m
+              JOIN public.analysis_jobs j
+                ON j.measurement_id = m.measurement_id
+               AND j.purpose = 'SERVICE'
+               AND j.status = 'SUCCEEDED'
+              LEFT JOIN public.measurement_summaries hr ON hr.job_id = j.job_id AND hr.signal_type = 'HR'
+              LEFT JOIN public.measurement_summaries rr ON rr.job_id = j.job_id AND rr.signal_type = 'RR'
+             WHERE m.user_id = @UserId
+               AND m.deleted_at IS NULL
+               AND m.status = 'COMPLETED'
+               AND m.created_at >= (CAST(@FromDate AS date))::timestamp AT TIME ZONE @TimeZone
+               AND m.created_at <  (CAST(@ToDate AS date) + 1)::timestamp AT TIME ZONE @TimeZone
+             GROUP BY 1
+             ORDER BY 1
+            """;
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        var rows = await connection.QueryAsync<DailySummaryRow>(new CommandDefinition(sql,
+            new { UserId = userId, FromDate = fromDate, ToDate = toDate, TimeZone = timeZone }, cancellationToken: ct));
         return rows.AsList();
     }
 

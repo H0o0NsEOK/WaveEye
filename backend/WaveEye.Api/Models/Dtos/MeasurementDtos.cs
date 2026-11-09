@@ -85,6 +85,17 @@ public record MeasurementListResponse(
     IReadOnlyList<MeasurementListItemResponse> Items,
     DateTime? NextBefore);
 
+// ── GET /measurements/daily-summary (날짜별 평균) ─────────
+
+/// <summary>하루치 요약. 그날 분석이 끝난 측정이 없으면 목록에 그 날짜가 없다(앱에서 빈 칸으로 그림).</summary>
+public record DailySummaryItemResponse(string Date, int MeasurementCount, decimal? HrMean, decimal? RrMean)
+{
+    public static DailySummaryItemResponse From(DailySummaryRow r) =>
+        new(r.Date, r.MeasurementCount, r.HrMean, r.RrMean);
+}
+
+public record DailySummaryResponse(string From, string To, string TimeZone, IReadOnlyList<DailySummaryItemResponse> Items);
+
 // ── GET /measurements/{id}/result (결과) ──────────────────
 
 /// <summary>

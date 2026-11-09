@@ -38,16 +38,22 @@
 | `DAILY_LIMIT_EXCEEDED` | 429 | 24시간 측정 20회 초과 | "내일 다시" |
 | `MEASUREMENT_NOT_FOUND` | 404 | 없거나, 남의 것이거나, 삭제된 측정 | 목록 새로고침 |
 | `VIDEO_NOT_UPLOADED` | 409 | 업로드 전에 upload-complete 호출 | 업로드 후 재시도 |
-| `INVALID_VIDEO_METADATA` | 400 | 길이 55~65초, FPS 15~60, 짧은 변 480px 미만 | 다시 촬영 |
+| `INVALID_VIDEO_METADATA` | 400 | 길이 55~65초 밖, FPS 24~65 밖, 짧은 변 480px 미만 | 다시 촬영 |
 | `INVALID_VIDEO_SIZE` | 400 | 파일이 0바이트이거나 100MB 초과 | 다시 촬영 |
 | `INVALID_VIDEO_TYPE` | 400 | mp4/mov가 아님 | 다시 촬영 |
 | `MEASUREMENT_FAILED` | 409 | 실패한 측정에 upload-complete | 새 측정 시작 |
 | `ANALYSIS_UNAVAILABLE` | 503 | 서버 분석 준비 안 됨 | 잠시 후 같은 요청 재시도 |
 | `INVALID_LIMIT` | 400 | 목록 limit이 1~50 밖 | 버그 |
+| `INVALID_PERIOD` | 400 | 기간의 시작이 끝보다 늦음, 날짜별 평균 기간이 366일 초과 | 기간 다시 선택 |
+| `INVALID_TIME_ZONE` | 400 | timeZone 이름이 잘못됨 | 버그 (`Asia/Seoul` 사용) |
 | `ACCOUNT_NOT_FOUND` | 401 | 탈퇴한 계정의 토큰 | 로그아웃 |
 | `ACCOUNT_DELETION_UNAVAILABLE`, `ACCOUNT_DELETION_FAILED` | 503 | 탈퇴 처리 실패 | 잠시 후 재시도 |
 
-> 길이·FPS·해상도·횟수 한도는 **임시값**이며 팀 합의 후 바뀔 수 있습니다.
+> **촬영 기준 (팀 결정 2026-11-09)**: 60초, 60FPS. 기기마다 FPS가 59.94처럼 조금씩 달라 24~65를 허용합니다.
+> 해상도·횟수 한도는 임시값입니다.
+>
+> ⚠️ **파일 크기 주의**: 업로드 한도는 **100MB**입니다. 1080p·60FPS로 60초를 찍으면 기기에 따라 100MB를 넘을 수 있습니다.
+> **720p(1280×720) 이하로 녹화**하거나 비트레이트를 약 10Mbps 이하로 설정하세요(60초 ≈ 75MB). 넘으면 Storage 업로드 자체가 거부됩니다.
 
 ## 3. 측정 전체 흐름
 
@@ -142,6 +148,18 @@
 ```
 - 첫 페이지는 `before`를 생략합니다. 다음 페이지는 응답의 `nextBefore` 값을 **그대로** `before`에 넣습니다.
 - `nextBefore`가 `null`이면 마지막 페이지입니다. `limit`은 1~50이고 기본값은 20입니다.
+- **기간 필터(선택)**: `from`(이상)·`to`(미만)에 시각을 넣습니다. 시간대를 붙여 보내세요. `+`는 URL에서 `%2B`로 써야 합니다.
+  예: 11월 6일(한국 시간) 하루 → `?from=2026-11-06T00:00:00%2B09:00&to=2026-11-07T00:00:00%2B09:00`
+
+**`GET /measurements/daily-summary?from=2026-11-01&to=2026-11-30`** → 200 (추세 그래프·리포트용 날짜별 평균)
+```json
+{ "from": "2026-11-01", "to": "2026-11-30", "timeZone": "Asia/Seoul",
+  "items": [ { "date": "2026-11-06", "measurementCount": 2, "hrMean": 72.05, "rrMean": 15.00 } ] }
+```
+- `from`·`to`: 날짜(`yyyy-MM-dd`), **둘 다 포함**, 최대 366일. 둘 다 필수입니다.
+- `timeZone`(선택): 날짜를 자르는 기준 시간대이며 기본값은 `Asia/Seoul`입니다. 한국 시간 오전 8시 측정이 전날로 잡히지 않게 합니다.
+- **분석이 끝난(COMPLETED) 측정만** 셉니다. 측정이 없는 날은 `items`에 나오지 않으니 앱에서 빈 칸으로 그립니다.
+- `hrMean`·`rrMean`은 그날 측정들의 평균값(각 측정의 `meanValue` 평균)입니다.
 
 **`DELETE /measurements/{id}`** → 204 / 404
 - 목록·조회에서 바로 사라지고, 영상 파일은 서버가 1분 안에 삭제합니다.

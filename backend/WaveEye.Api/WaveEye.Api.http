@@ -150,6 +150,14 @@ Authorization: Bearer {{login.response.body.access_token}}
 GET {{host}}/measurements?limit=2&before={{listMeasurements.response.body.nextBefore}}
 Authorization: Bearer {{login.response.body.access_token}}
 
+### 기간 필터: 11월 6일(한국 시간) 하루 측정만 (+는 %2B로)
+GET {{host}}/measurements?from=2026-11-06T00:00:00%2B09:00&to=2026-11-07T00:00:00%2B09:00
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 날짜별 HR·RR 평균 (추세 그래프·리포트용). 분석이 끝난 측정만 센다
+GET {{host}}/measurements/daily-summary?from=2026-11-01&to=2026-11-30
+Authorization: Bearer {{login.response.body.access_token}}
+
 ### 잘못된 limit → 400 INVALID_LIMIT (1~50)
 GET {{host}}/measurements?limit=0
 Authorization: Bearer {{login.response.body.access_token}}

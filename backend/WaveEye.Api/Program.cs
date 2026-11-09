@@ -1,4 +1,5 @@
 using Dapper;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
@@ -98,10 +99,25 @@ builder.Services.AddScoped<MeasurementService>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
+// ── 배포 환경(프록시 뒤) 대응 ─────────────────────────────
+// Render 같은 배포 서비스는 앞단(프록시)에서 HTTPS를 받고, 우리 서버에는 HTTP로 넘겨준다.
+// 원래 주소·방식은 X-Forwarded-For / X-Forwarded-Proto 헤더에 담겨 오는데, 이것을 읽어야
+// "원래 HTTPS 요청이었다"는 걸 알고 UseHttpsRedirection이 엉뚱한 리디렉션을 하지 않는다.
+// 프록시 IP는 서비스마다 달라 미리 알 수 없으므로 허용 목록을 비운다(로컬 개발에는 영향 없음).
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// 프록시가 넘겨준 원래 요청 정보(HTTPS 여부, 클라이언트 IP)를 가장 먼저 반영한다.
+app.UseForwardedHeaders();
 
 // 가장 먼저 등록해야 뒤쪽(컨트롤러 등)에서 난 예외를 모두 잡을 수 있다.
 app.UseExceptionHandler();
