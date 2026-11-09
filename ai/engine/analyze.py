@@ -110,16 +110,23 @@ def _clip_box(b, W, H):
 
 
 def _chest_box(face, W, H):
-    """임시 가슴 ROI: 얼굴 아래 고정 영역. 나중에 MediaPipe Pose 기반으로 교체."""
+    """얼굴 Bounding Box를 기준으로 가슴 ROI를 동적으로 산출하여 안정적으로 추적합니다."""
     x, y, w, h = face
-    cx, cw = x + w / 2.0, 2.2 * w
-    top, ch = y + h * 1.4, h * 0.6
-    x0, x1 = max(0, int(cx - cw / 2)), min(W, int(cx + cw / 2))
-    y0, y1 = int(top), min(H, int(top + ch))
-    if y1 - y0 < 0.4 * ch or x1 - x0 < 20:
+    
+    # 턱 끝부터 얼굴 높이의 2.2배까지를 가슴 영역으로 설정
+    chest_y1 = int(y + h)
+    chest_y2 = min(H, int(y + h * 2.2))
+    
+    # 어깨 넓이를 고려하여 좌우 폭을 얼굴 폭보다 조금 더 넓게(1.4배) 확장
+    margin = int(w * 0.2)
+    chest_x1 = max(0, int(x - margin))
+    chest_x2 = min(W, int(x + w + margin))
+    
+    # 유효성 검사
+    if chest_y2 - chest_y1 < int(h * 0.4) or chest_x2 - chest_x1 < 20:
         return None
-    return (x0, y0, x1 - x0, y1 - y0)
-
+        
+    return (chest_x1, chest_y1, chest_x2 - chest_x1, chest_y2 - chest_y1)
 
 def _extract(path, face_box, chest_box):
     """2차 pass: 얼굴 72x72 RGB, 가슴 96x48 흑백."""
