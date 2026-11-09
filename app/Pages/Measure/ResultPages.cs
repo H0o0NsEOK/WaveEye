@@ -51,7 +51,11 @@ public sealed class ResultPage : WePage
     {
         if (saved) { await MainTabsPage.GoHomeAsync(); return; }
         bool leave = await DisplayAlertAsync("결과를 저장하지 않고 나가시겠어요?", "저장하지 않으면 이번 측정 결과는 기록에 남지 않아요.", "저장하지 않고 나가기", "돌아가기");
-        if (leave) await MainTabsPage.GoHomeAsync();
+        if (!leave) return;
+        // 서버 분석 결과는 이미 서버에 저장돼 있으므로, "저장 안 함"은 서버 기록 삭제로 처리한다.
+        try { await AppServices.Records.DeleteAsync(AppServices.UserEmail, record); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WaveEye] discard failed: {ex.Message}"); }
+        await MainTabsPage.GoHomeAsync();
     }
 
     protected override bool OnBackButtonPressed()

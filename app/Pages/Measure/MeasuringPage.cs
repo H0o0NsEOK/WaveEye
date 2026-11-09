@@ -11,6 +11,7 @@ public sealed class MeasuringPage : WePage
     readonly ContentView signalBadge = new();
     readonly View warning;
     readonly Grid analyzing;
+    readonly Label analyzingText = Ui.Text("측정 결과를 분석하고 있어요", 18, C.Ink, true, 1.3, TextAlignment.Center);
     CancellationTokenSource? cts;
     bool started;
     bool finished;
@@ -55,8 +56,8 @@ public sealed class MeasuringPage : WePage
         analyzing = new Grid { BackgroundColor = C.Bg.WithAlpha(0.96f), IsVisible = false };
         analyzing.Add(Ui.V(16,
             new ActivityIndicator { IsRunning = true, Color = C.Teal, WidthRequest = 40, HeightRequest = 40 },
-            Ui.Text("측정 결과를 분석하고 있어요", 18, C.Ink, true, 1.3, TextAlignment.Center),
-            Ui.Text("잠시만 기다려 주세요.", 13, C.Body, false, 1.3, TextAlignment.Center)));
+            analyzingText,
+            Ui.Text("잠시만 기다려 주세요. 보통 1~2분 걸려요.", 13, C.Body, false, 1.3, TextAlignment.Center)));
         ((View)analyzing.Children[0]).VerticalOptions = LayoutOptions.Center;
 
         var root = new Grid();
@@ -132,16 +133,50 @@ public sealed class MeasuringPage : WePage
         await preview.StopRecordingAsync();
         preview.Stop();
         capture.PreviewRunning = framesThroughout;
+        capture.OnStatus = text => MainThread.BeginInvokeOnMainThread(() => analyzingText.Text = text);
         analyzing.IsVisible = true;
-        AnalysisOutcome outcome;
-        try { outcome = await AppServices.Analysis.AnalyzeAsync(capture); }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] analysis failed: {ex}");
-            outcome = new AnalysisOutcome { HoldReason = HoldReason.FrameDrop };
-        }
+
+        var outcome = await AnalyzeWithRetryAsync(capture);
+        if (outcome is null) return;   // 안내 후 홈으로 이동했음
         if (outcome.IsHold) await Nav.Replace(new QualityHoldPage(outcome.HoldReason ?? HoldReason.LowSnr));
         else await Nav.Replace(new ResultPage(outcome.Record!));
+    }
+
+    /// <summary>
+    /// 업로드·분석. 네트워크 오류 등으로 실패하면 다시 시도할 수 있다.
+    /// 같은 capture(같은 ClientRequestId)로 다시 보내므로 서버에 측정이 두 번 생기지 않는다.
+    /// null이면 결과 화면 대신 홈으로 이동한 것.
+    /// </summary>
+    async Task<AnalysisOutcome?> AnalyzeWithRetryAsync(MeasurementCapture capture)
+    {
+        while (true)
+        {
+            try { return await AppServices.Analysis.AnalyzeAsync(capture); }
+            catch (AnalysisPendingException ex)
+            {
+                // 서버는 계속 분석 중. 끝나면 기록 탭에 나타난다.
+                await Notify("분석이 조금 오래 걸리고 있어요", ex.Message);
+                DeleteQuietly(capture.VideoPath);
+                await MainTabsPage.GoHomeAsync(MainTabsPage.TabHistory);
+                return null;
+            }
+            catch (ApiException ex) when (ex.StatusCode == 401)
+            {
+                DeleteQuietly(capture.VideoPath);
+                await ServerErrors.ShowAsync(this, ex);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[WaveEye] analysis failed: {ex}");
+                var message = ex is ApiException api ? api.Message : "결과를 받아오지 못했어요.";
+                bool retry = await DisplayAlertAsync("측정 결과를 보내지 못했어요", message, "다시 시도", "홈으로 이동");
+                if (retry) { analyzingText.Text = "다시 보내고 있어요"; continue; }
+                DeleteQuietly(capture.VideoPath);
+                await MainTabsPage.GoHomeAsync();
+                return null;
+            }
+        }
     }
 
     async Task ConfirmStopAsync()

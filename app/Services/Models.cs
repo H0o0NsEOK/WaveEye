@@ -40,6 +40,8 @@ public sealed class MeasurementCapture
     public int PlannedDurationSec { get; set; }
     public bool PreviewRunning { get; set; }                  // 촬영 내내 카메라 프레임이 들어왔는지
     public string? VideoPath { get; set; }                    // 업로드할 임시 영상(분석 후 삭제)
+    public Action<string>? OnStatus { get; set; }             // 업로드·분석 진행 문구를 화면에 알림
+    public Guid? Attempted { get; set; }                      // 서버에 만든 측정 ID(재시도 판단용)
 }
 
 public sealed class AnalysisOutcome
@@ -66,6 +68,6 @@ public static class ProfileOptions
 
 public static class MeasurementConfig
 {
-    /// <summary>피그마 기준 30초. 팀 합의(DB 정의서 planned_duration_sec 초기안 60초)에 따라 조정.</summary>
-    public const int DurationSeconds = 30;
+    /// <summary>촬영 길이. 팀 결정(2026-11-09): 60초. 서버는 55~65초 영상만 받는다.</summary>
+    public const int DurationSeconds = 60;
 }

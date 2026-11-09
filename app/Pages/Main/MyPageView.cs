@@ -32,12 +32,35 @@ public sealed class MyPageView : ContentView
             Ui.Gap(22), profileCard,
             Ui.Gap(26), Ui.Text("서비스 안내", 12, C.Body, true), Ui.Gap(10), service,
             Ui.Gap(26), Ui.Text("소식과 지원", 12, C.Body, true), Ui.Gap(10), support,
-            Ui.Gap(18), Ui.Link("로그아웃", ShowLogoutSheet), Ui.Gap(12));
+            Ui.Gap(18), Ui.Link("로그아웃", ShowLogoutSheet),
+            Ui.Gap(4), Ui.Link("회원 탈퇴", () => _ = DeleteAccountAsync()), Ui.Gap(12));
         stack.Padding = new Thickness(Space.Side, 18, Space.Side, 0);
         Content = new ScrollView { Content = stack };
     }
 
     public void Bind() => email.Text = AppServices.UserEmail;
+
+    /// <summary>
+    /// 회원 탈퇴(DELETE /me). 서버가 영상 → 계정 → 측정·동의 기록 순으로 모두 지운다. 되돌릴 수 없어 두 번 확인한다.
+    /// </summary>
+    async Task DeleteAccountAsync()
+    {
+        if (!AppConfig.UseServer) return;
+        if (!await host.DisplayAlertAsync("회원 탈퇴할까요?", "계정, 동의 이력, 측정 기록과 영상이 모두 삭제되고 되돌릴 수 없어요.", "계속", "취소")) return;
+        if (!await host.DisplayAlertAsync("정말 탈퇴할까요?", "삭제된 기록은 복구할 수 없어요.", "탈퇴하기", "취소")) return;
+        try
+        {
+            await ApiClient.DeleteAccountAsync();
+            AppServices.Profiles.Save(new UserProfile { Email = AppServices.UserEmail });   // 기기에 둔 연령대·성별도 비움
+            SupabaseAuth.ClearSession();
+            await host.DisplayAlertAsync("탈퇴가 완료됐어요", "그동안 WaveEye를 이용해 주셔서 감사해요.", "확인");
+            Nav.SetRoot(new IntroPage());
+        }
+        catch (Exception ex)
+        {
+            await ServerErrors.ShowAsync(host, ex, "탈퇴하지 못했어요");
+        }
+    }
 
     void ShowLogoutSheet()
     {

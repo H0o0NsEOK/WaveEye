@@ -81,11 +81,20 @@ public sealed class MainTabsPage : WePage
         else home.Bind();
     }
 
-    protected override void OnAppearing()
+    protected override async void OnAppearing()
     {
         base.OnAppearing();
         Instance = this;
-        RefreshCurrent();
+        RefreshCurrent();   // 가지고 있는 목록으로 먼저 그리고
+        try
+        {
+            await AppServices.Records.RefreshAsync();   // 서버에서 새 목록을 받아 다시 그린다
+            RefreshCurrent();
+        }
+        catch (Exception ex)
+        {
+            await ServerErrors.ShowAsync(this, ex, "기록을 불러오지 못했어요");
+        }
     }
 
     /// <summary>화면 전체를 덮는 오버레이(바텀시트)를 띄운다.</summary>
@@ -126,6 +135,9 @@ public static class MeasureFlow
 {
     public static async Task StartAsync()
     {
+        // 촬영 전에 서버 동의부터 확인(동의 없이 촬영하면 업로드 단계에서 거절되므로)
+        if (Nav.Current is Page page && !await ServerErrors.EnsureConsentAsync(page)) return;
+
         var status = await Permissions.CheckStatusAsync<Permissions.Camera>();
         if (status == PermissionStatus.Granted) { await Nav.Push(new PrepPage()); return; }
         if (!CameraAccessState.WasAsked) await Nav.Push(new CameraPermissionPage());

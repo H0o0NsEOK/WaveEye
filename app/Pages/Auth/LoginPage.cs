@@ -57,6 +57,12 @@ public sealed class LoginPage : WePage
             Nav.SetRoot(new MainTabsPage());
             return;
         }
+        if (result is AuthResult.NetworkError or AuthResult.Unknown)
+        {
+            // 입력값 문제가 아니라 연결·서버 문제 → 입력 오류 표시 대신 안내만
+            await Notify("로그인하지 못했어요", AppServices.AuthErrorMessage ?? "잠시 후 다시 시도해 주세요.");
+            return;
+        }
         // [피그마 13] 실패 상태: 입력값은 유지하고 다시 시도하도록 안내
         title.Text = "입력 정보를 확인해 주세요";
         errorBanner.IsVisible = true;

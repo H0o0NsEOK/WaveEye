@@ -31,7 +31,8 @@ public interface IAuthService
     void SignOut();
 }
 
-public enum AuthResult { Success, InvalidCredentials, EmailInUse, WeakPassword, InvalidEmail }
+/// <summary>NetworkError: 인터넷 연결 문제, Unknown: 그 밖의 서버 오류(서버 구현에서만 발생)</summary>
+public enum AuthResult { Success, InvalidCredentials, EmailInUse, WeakPassword, InvalidEmail, NetworkError, Unknown }
 
 /// <summary>기기 내 계정 저장(비밀번호는 솔트+SHA-256 해시로만 보관).</summary>
 public sealed class LocalAuthService : IAuthService
@@ -104,6 +105,9 @@ public interface IRecordRepository
 {
     IReadOnlyList<MeasurementRecord> All(string userEmail);
     Task SaveAsync(string userEmail, MeasurementRecord record);
+    /// <summary>서버에서 목록을 새로 받아온다(기기 내 구현은 할 일 없음).</summary>
+    Task RefreshAsync();
+    Task DeleteAsync(string userEmail, MeasurementRecord record);
 }
 
 public sealed class LocalRecordRepository : IRecordRepository
@@ -120,6 +124,16 @@ public sealed class LocalRecordRepository : IRecordRepository
         var list = All(userEmail).ToList();
         list.RemoveAll(r => r.SessionId == record.SessionId);
         list.Add(record);
+        store.Set($"records.{userEmail}", JsonSerializer.Serialize(list));
+        return Task.CompletedTask;
+    }
+
+    public Task RefreshAsync() => Task.CompletedTask;
+
+    public Task DeleteAsync(string userEmail, MeasurementRecord record)
+    {
+        var list = All(userEmail).ToList();
+        list.RemoveAll(r => r.SessionId == record.SessionId);
         store.Set($"records.{userEmail}", JsonSerializer.Serialize(list));
         return Task.CompletedTask;
     }

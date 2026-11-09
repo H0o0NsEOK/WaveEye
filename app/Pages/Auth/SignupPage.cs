@@ -70,7 +70,12 @@ public sealed class SignupPage : WePage
         switch (result)
         {
             case AuthResult.Success:
+                await ServerErrors.RecordSignupConsentsAsync();
                 await Nav.Replace(new ProfileSetupPage());
+                return;
+            case AuthResult.NetworkError:
+            case AuthResult.Unknown:
+                await Notify("회원가입하지 못했어요", AppServices.AuthErrorMessage ?? "잠시 후 다시 시도해 주세요.");
                 return;
             case AuthResult.EmailInUse:
                 email.SetTrailing(null);
