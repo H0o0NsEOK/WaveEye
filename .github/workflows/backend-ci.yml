@@ -1,0 +1,58 @@
+# ------------------------------------------------------------------
+# 백엔드 자동 검사 (GitHub Actions)
+#
+# 왜: main에 합쳐지면 Render가 곧바로 실제 서버에 배포한다.
+#     빌드가 깨지거나 테스트가 실패하는 코드가 main에 들어가기 전에 PR 단계에서 걸러낸다.
+#
+# 언제 실행되나: backend/ 폴더나 이 파일이 바뀐 PR을 올렸을 때, 그리고 main에 합쳐졌을 때.
+#               (앱·AI 폴더만 바뀐 PR에서는 돌지 않는다)
+# 결과: PR 화면 아래쪽에 ✅(통과) / ❌(실패)로 표시된다. 실패하면 Details를 눌러 로그를 본다.
+# 비밀값: 쓰지 않는다. DB에 접속하지 않는 테스트만 돌린다.
+# ------------------------------------------------------------------
+name: backend-ci
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: 빌드와 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v4
+
+      - name: .NET 10 SDK 설치
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: 패키지 복원
+        run: dotnet restore backend/WaveEye.Backend.slnx
+
+      - name: 빌드 (경고도 확인)
+        run: dotnet build backend/WaveEye.Backend.slnx --no-restore -c Release
+
+      - name: 테스트
+        run: dotnet test backend/WaveEye.Backend.slnx --no-build -c Release --logger "console;verbosity=normal"
+
+  docker:
+    name: Docker 이미지 빌드 (Render와 같은 방식)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v4
+
+      - name: 이미지 빌드 (올리지는 않음)
+        run: docker build -f backend/Dockerfile -t waveeye-api:ci backend

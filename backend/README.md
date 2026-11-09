@@ -42,6 +42,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -WithFakeResul
 powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -BaseUrl https://waveeye-api.onrender.com   # 배포 서버 점검
 ```
 
+**자동 테스트** (서버·DB 없이 업무 규칙 확인, 1초 이내)
+```powershell
+cd backend
+dotnet test WaveEye.Backend.slnx      # 통과! - 실패: 0 이면 정상
+```
+PR을 올리면 GitHub Actions(`.github/workflows/backend-ci.yml`)가 빌드·테스트·Docker 이미지 빌드를 자동으로 확인합니다. PR 화면에 ❌가 뜨면 main에 합치지 마세요(합치면 바로 배포됩니다).
+
 **자주 나는 문제**
 | 증상 | 원인 / 해결 |
 |---|---|
@@ -64,6 +71,8 @@ WaveEye.Api/
   Options/        appsettings 설정 클래스
   Auth/, Errors/  토큰 claim 도우미, 오류 응답 형식
 sql/              DB에 직접 실행하는 SQL (SQL Editor에서 "새 쿼리 창"으로)
+WaveEye.Api.Tests/  자동 테스트 (xUnit, DB 없이 검증 규칙 확인)
+scripts/          smoke-test.ps1 (실제 서버 대상 전체 흐름 점검)
 ```
 
 ## 4. 설계 원칙 (코드 수정 시 지킬 것)
@@ -81,6 +90,8 @@ sql/              DB에 직접 실행하는 SQL (SQL Editor에서 "새 쿼리 �
 | `2026-11-06_worker_functions.sql` | 작업자 전용 DB 함수 4개 | 적용됨 |
 | `dev_seed_model_versions.sql` | 개발용 임시 활성 모델 | 적용됨 (실제 모델로 교체 필요) |
 | `dev_fake_result.sql` | 가장 최근 대기 작업에 가짜 결과 넣기 (작업자 흉내) | 테스트할 때만 |
+| `dev_demo_data.sql` | 계정 하나에 지난 14일치 "분석 완료" 측정 넣기 (앱 기록·추세·리포트 화면용). 맨 위 이메일만 바꿔서 실행 | 테스트 계정에 적용됨 (2026-11-09) |
+| `dev_demo_data_clear.sql` | 위 데모 데이터만 지우기 (`capture_info.demo = true`) | 시연 전 정리할 때 |
 
 ## 6. 배포할 때
 

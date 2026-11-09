@@ -2,7 +2,8 @@ namespace WaveEye.Api.Options;
 
 /// <summary>
 /// appsettings.json의 "Measurement" 섹션. 측정 한도와 영상 검증 기준.
-/// 요구사항 문서에 확정 수치가 없는 값(한도, FPS·해상도 범위)은 임시값이며 팀 합의 후 조정한다.
+/// 실제 값은 appsettings.json이 정한다(아래 기본값은 설정이 없을 때만 쓰임).
+/// 팀 결정(2026-11-09): 촬영 60초, 60FPS. 한도·해상도는 임시값.
 /// </summary>
 public class MeasurementOptions
 {
@@ -27,8 +28,9 @@ public class MeasurementOptions
     public decimal MinDurationSec { get; set; } = 55;
     public decimal MaxDurationSec { get; set; } = 65;
 
-    public decimal MinFps { get; set; } = 15;
-    public decimal MaxFps { get; set; } = 60;
+    /// <summary>FPS 범위. 60FPS 촬영 기준, 기기마다 59.94처럼 조금씩 달라 넓게 허용</summary>
+    public decimal MinFps { get; set; } = 24;
+    public decimal MaxFps { get; set; } = 65;
 
     /// <summary>해상도의 짧은 변 최소 픽셀</summary>
     public int MinShortSide { get; set; } = 480;

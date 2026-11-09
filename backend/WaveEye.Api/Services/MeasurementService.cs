@@ -291,7 +291,8 @@ public class MeasurementService(
         return (hr.Value, rr.Value);
     }
 
-    private void ValidateMetadata(decimal durationSec, decimal fps, int width, int height)
+    // internal: 테스트 프로젝트에서 직접 확인하기 위해 (InternalsVisibleTo)
+    internal void ValidateMetadata(decimal durationSec, decimal fps, int width, int height)
     {
         var errors = new List<string>();
         if (durationSec < _options.MinDurationSec || durationSec > _options.MaxDurationSec)
