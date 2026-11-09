@@ -48,8 +48,9 @@ public static class HomePage
     public static void Build(ContentPage page){
         var hero=Ui.Card(Ui.Stack(Ui.Text("카메라로 만나는 나의 리듬",12,true,Ui.Teal),Ui.Text("오늘의 나를,\n가볍게 확인해요",27,true),Ui.Text("전면 카메라로 심박수와 호흡수를 추정해요. 잠깐의 여유로 나의 리듬을 확인하세요.",14,false,Ui.Muted),Ui.Button("⊙  측정 시작하기",async()=>await Ui.Go(page,new PrepPage()))));
         var metrics=new Grid{ColumnDefinitions={new ColumnDefinition(GridLength.Star),new ColumnDefinition(GridLength.Star)},ColumnSpacing=12};
-        metrics.Add(Ui.Metric("♡ 심박수 · HR","72","BPM","10.30 · 오전 9:20 · 예시"),0,0); metrics.Add(Ui.Metric("◌ 호흡수 · RR","16","회/분","10.30 · 오전 9:20 · 예시"),1,0);
-        var content=Ui.Stack(Ui.Text("WaveEye",25,true),Ui.Text("웨어러블 없이 카메라로 간편하게 측정",13,false,Ui.Muted),hero,Ui.Text("최근 측정",18,true),metrics,Ui.Note("측정 안내","밝은 곳에서 편안하게 앉아 측정해 보세요. 같은 환경에서 측정하면 비교하기 좋아요."),Ui.Text("표시된 수치는 UI 확인용 예시 데이터예요. 실제 측정값이 아닙니다.",11,false,Ui.Muted));
+        metrics.Add(Ui.Card(Ui.Stack(Ui.Text("심박수 · HR",13,false,Ui.Muted),Ui.Text("아직 기록이 없어요",15,true),Ui.Text("첫 측정 후 확인할 수 있어요",11,false,Ui.Muted),Ui.Text("측정 대기",11,false,Ui.Teal))),0,0);
+        metrics.Add(Ui.Card(Ui.Stack(Ui.Text("호흡수 · RR",13,false,Ui.Muted),Ui.Text("아직 기록이 없어요",15,true),Ui.Text("첫 측정 후 확인할 수 있어요",11,false,Ui.Muted),Ui.Text("측정 대기",11,false,Ui.Teal))),1,0);
+        var content=Ui.Stack(Ui.Text("WaveEye",25,true),Ui.Text("카메라로 만나는 나의 리듬",13,false,Ui.Muted),hero,Ui.Text("최근 측정",18,true),metrics,Ui.Note("측정 안내","밝은 곳에서 편안하게 앉아 측정해 보세요. 같은 환경에서 측정하면 비교하기 좋아요."),Ui.Text("WaveEye의 수치는 웰니스용 추정치예요. 의료 진단이나 치료 판단에 사용할 수 없어요.",11,false,Ui.Muted));
         Ui.Setup(page,"홈",content,true);
     }
 }
@@ -61,7 +62,10 @@ public class PrepPage : ContentPage
     bool previewStarted;
     public PrepPage()
     {
-        var preview = new Border { Content = camera, Stroke = Ui.Line, StrokeShape = new RoundRectangle { CornerRadius = 20 }, HeightRequest = 300, BackgroundColor = Colors.Black };
+        var cameraStage = new Grid { HeightRequest = 300, BackgroundColor = Colors.Black };
+        cameraStage.Children.Add(camera);
+        cameraStage.Children.Add(new Border { WidthRequest = 218, HeightRequest = 258, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, BackgroundColor = Colors.Transparent, Stroke = Color.FromArgb("#66D5CB"), StrokeThickness = 2, StrokeShape = new RoundRectangle { CornerRadius = 110 }, InputTransparent = true });
+        var preview = new Border { Content = cameraStage, Stroke = Ui.Line, StrokeShape = new RoundRectangle { CornerRadius = 20 }, HeightRequest = 300, BackgroundColor = Colors.Black };
         var stack=Ui.Stack(Ui.Text("01 / 환경 확인",12,true,Ui.Teal),Ui.Text("나의 리듬을 확인할 준비",24,true),Ui.Text("밝은 곳에 앉아 카메라를 눈높이에 맞춰 주세요. 얼굴 전체와 양쪽 어깨가 가이드 안에 들어오도록 해 주세요.",14,false,Ui.Muted),preview,Ui.Note("카메라 프리뷰","실제 카메라 영상이 표시됩니다. 얼굴·상체 자동 검출과 조도 평가는 아직 연결되지 않았어요."),status,Ui.Button("카메라 권한 및 프리뷰 시작",async()=>await StartPreview()),Ui.Button("측정 시작",async()=>{if(!previewStarted) await StartPreview(); if(previewStarted) await Ui.Go(this,new MeasuringPage());}),Ui.Text("실제 심박수·호흡수 분석은 별도 알고리즘이 필요합니다.",11,false,Ui.Muted));
         Ui.Setup(this,"측정 준비",stack);
     }
@@ -93,7 +97,10 @@ public class MeasuringPage : ContentPage
     bool cancelled;
     public MeasuringPage()
     {
-        var preview=new Border{Content=camera,Stroke=Ui.Line,StrokeShape=new RoundRectangle{CornerRadius=20},HeightRequest=300,BackgroundColor=Colors.Black};
+        var cameraStage = new Grid { HeightRequest = 300, BackgroundColor = Colors.Black };
+        cameraStage.Children.Add(camera);
+        cameraStage.Children.Add(new Border { WidthRequest = 218, HeightRequest = 258, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, BackgroundColor = Colors.Transparent, Stroke = Color.FromArgb("#66D5CB"), StrokeThickness = 2, StrokeShape = new RoundRectangle { CornerRadius = 110 }, InputTransparent = true });
+        var preview=new Border{Content=cameraStage,Stroke=Ui.Line,StrokeShape=new RoundRectangle{CornerRadius=20},HeightRequest=300,BackgroundColor=Colors.Black};
         var stack=Ui.Stack(Ui.Text("02 / 측정 중",12,true,Ui.Teal),Ui.Text("실시간 측정",25,true),preview,Ui.Text("얼굴은 가이드 안에 · 어깨는 편안하게",13,true,Ui.Ink),timerLabel,progress,status,Ui.Note("상황별 안내","얼굴 이탈 시 가이드 안으로 맞춰 주세요. 조명 변화 시 일정한 밝기를 유지해 주세요."),Ui.Button("측정 중단",async()=>{cancelled=true;try{camera.StopCameraPreview();}catch{}await Navigation.PopAsync();},false));
         Ui.Setup(this,"실시간 측정",stack);
     }
