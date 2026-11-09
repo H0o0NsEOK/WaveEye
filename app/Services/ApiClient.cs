@@ -80,7 +80,7 @@ public static class ApiClient
     /// </summary>
     public static async Task UploadVideoAsync(Measurement m, string filePath, IProgress<double>? progress = null)
     {
-        var token = await AuthService.GetAccessTokenAsync();
+        var token = await SupabaseAuth.GetAccessTokenAsync();
         await using var file = File.OpenRead(filePath);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/storage/v1/object/{m.UploadBucket}/{m.VideoPath}")
         {
@@ -113,7 +113,7 @@ public static class ApiClient
     {
         for (var attempt = 0; ; attempt++)
         {
-            var token = await AuthService.GetAccessTokenAsync(forceRefresh: attempt > 0);
+            var token = await SupabaseAuth.GetAccessTokenAsync(forceRefresh: attempt > 0);
             using var request = new HttpRequestMessage(method, path);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (body is not null) request.Content = JsonContent.Create(body, options: Json);
@@ -157,7 +157,7 @@ public static class ApiClient
 
         if (status == 401)
         {
-            AuthService.ClearSession();
+            SupabaseAuth.ClearSession();
             return new ApiException(401, code ?? "SESSION_EXPIRED", detail ?? "로그인이 만료됐어요. 다시 로그인해 주세요.");
         }
         return new ApiException(status, code ?? $"HTTP_{status}", detail ?? (status >= 500

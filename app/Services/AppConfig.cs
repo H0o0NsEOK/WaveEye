@@ -15,9 +15,15 @@ public static class AppConfig
     /// <summary>Supabase publishable key — 앱에 넣도록 만들어진 공개용 키(RLS로 보호됨)</summary>
     public const string SupabasePublishableKey = "sb_publishable_duc6S0Hn3nUHbs6TjHj67g_aBoI68qG";
 
-    /// <summary>사용자가 동의하는 약관 문구의 버전. 약관이 바뀌면 올리고, 앱이 다시 동의를 받는다.</summary>
-    public const string ConsentTextVersion = "2026-11-04";
+    /// <summary>사용자가 동의한 약관 문구의 버전(DB consent_records.text_version, 최대 20자). 약관 화면(LegalTexts)과 같은 값.</summary>
+    public const string ConsentTextVersion = LegalTexts.TextVersion;
 
-    /// <summary>촬영 길이(초). 팀 결정: 60초 (서버는 55~65초 허용)</summary>
-    public const int RecordingSeconds = 60;
+    /// <summary>
+    /// true: 실제 서버(Supabase Auth + 백엔드 API)를 사용한다.
+    /// false: 서버 없이 화면만 확인하는 기기 내 가짜 구현(LocalAuthService 등)을 사용한다. 화면 작업용.
+    /// </summary>
+    public static readonly bool UseServer = true;
+
+    /// <summary>분석 결과를 기다리는 최대 시간. 넘으면 "기록에서 나중에 확인" 안내 후 홈으로 간다.</summary>
+    public static readonly TimeSpan AnalysisWaitLimit = TimeSpan.FromMinutes(3);
 }

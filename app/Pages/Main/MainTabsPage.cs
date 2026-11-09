@@ -1,0 +1,146 @@
+namespace WaveEye.Pages;
+
+/// <summary>
+/// 로그인 후 기본 화면. 하단 탭(홈·측정·기록·마이페이지)과 각 탭 화면을 담는다.
+/// '측정' 탭은 화면 전환 대신 측정 흐름(권한 → 준비)을 시작한다.
+/// </summary>
+public sealed class MainTabsPage : WePage
+{
+    public const int TabHome = 0, TabMeasure = 1, TabHistory = 2, TabMy = 3;
+    public static MainTabsPage? Instance { get; private set; }
+
+    readonly ContentView body = new();
+    readonly HomeView home;
+    readonly HistoryView history;
+    readonly MyPageView my;
+    readonly List<(View icon, Label label, string name)> tabItems = new();
+    readonly Grid overlayHost = new() { IsVisible = false };
+    int current = TabHome;
+
+    public MainTabsPage(int initialTab = TabHome)
+    {
+        Instance = this;
+        home = new HomeView();
+        history = new HistoryView();
+        my = new MyPageView(this);
+
+        var root = new Grid { RowDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
+        root.Add(body, 0, 0);
+        root.Add(BuildTabBar(), 0, 1);
+        root.Add(overlayHost, 0, 0);
+        Grid.SetRowSpan(overlayHost, 2);
+        Content = root;
+        SelectTab(initialTab);
+    }
+
+    View BuildTabBar()
+    {
+        var grid = new Grid { HeightRequest = 68, BackgroundColor = C.Surface, Padding = new Thickness(0, 6, 0, 4) };
+        string[] icons = { "home", "scan", "chart", "user" };
+        string[] names = { "홈", "측정", "기록", "마이페이지" };
+        for (int i = 0; i < 4; i++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            var icon = Icons.Get(icons[i], 26, C.Body);
+            var label = Ui.Text(names[i], 12, C.Body, false, 1.1, TextAlignment.Center);
+            var item = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center, Children = { icon, label } };
+            int idx = i;
+            var hit = new ContentView { Content = item, BackgroundColor = Colors.Transparent };
+            SemanticProperties.SetDescription(hit, names[i]);
+            Ui.OnTap(hit, () => OnTabTapped(idx));
+            grid.Add(hit, i, 0);
+            tabItems.Add((icon, label, names[i]));
+        }
+        return new VerticalStackLayout { Spacing = 0, Children = { Ui.Divider(), grid } };
+    }
+
+    async void OnTabTapped(int index)
+    {
+        if (index == TabMeasure) { await MeasureFlow.StartAsync(); return; }
+        SelectTab(index);
+    }
+
+    public void SelectTab(int index)
+    {
+        current = index;
+        body.Content = index switch { TabHistory => history, TabMy => my, _ => home };
+        for (int i = 0; i < tabItems.Count; i++)
+        {
+            bool on = i == index;
+            Icons.Tint(tabItems[i].icon, on ? C.Teal : C.Body);
+            tabItems[i].label.TextColor = on ? C.Teal : C.Body;
+            tabItems[i].label.FontAttributes = on ? FontAttributes.Bold : FontAttributes.None;
+        }
+        RefreshCurrent();
+    }
+
+    void RefreshCurrent()
+    {
+        if (current == TabHistory) history.Bind();
+        else if (current == TabMy) my.Bind();
+        else home.Bind();
+    }
+
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        Instance = this;
+        RefreshCurrent();   // 가지고 있는 목록으로 먼저 그리고
+        try
+        {
+            await AppServices.Records.RefreshAsync();   // 서버에서 새 목록을 받아 다시 그린다
+            RefreshCurrent();
+        }
+        catch (Exception ex)
+        {
+            await ServerErrors.ShowAsync(this, ex, "기록을 불러오지 못했어요");
+        }
+    }
+
+    /// <summary>화면 전체를 덮는 오버레이(바텀시트)를 띄운다.</summary>
+    public void ShowOverlay(View sheet)
+    {
+        overlayHost.Children.Clear();
+        var scrim = new BoxView { Color = C.Scrim };
+        Ui.OnTap(scrim, HideOverlay);
+        overlayHost.Add(scrim);
+        sheet.VerticalOptions = LayoutOptions.End;
+        overlayHost.Add(sheet);
+        overlayHost.IsVisible = true;
+    }
+
+    public void HideOverlay()
+    {
+        overlayHost.IsVisible = false;
+        overlayHost.Children.Clear();
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        if (overlayHost.IsVisible) { HideOverlay(); return true; }
+        if (current != TabHome) { SelectTab(TabHome); return true; }
+        return base.OnBackButtonPressed();
+    }
+
+    /// <summary>측정·기록 흐름을 마치고 홈 탭으로 돌아온다.</summary>
+    public static async Task GoHomeAsync(int tab = TabHome)
+    {
+        await Nav.PopToRoot();
+        Instance?.SelectTab(tab);
+    }
+}
+
+/// <summary>측정 시작 시 카메라 권한 상태에 따라 알맞은 화면으로 보낸다(핵심 측정 플로우 01).</summary>
+public static class MeasureFlow
+{
+    public static async Task StartAsync()
+    {
+        // 촬영 전에 서버 동의부터 확인(동의 없이 촬영하면 업로드 단계에서 거절되므로)
+        if (Nav.Current is Page page && !await ServerErrors.EnsureConsentAsync(page)) return;
+
+        var status = await Permissions.CheckStatusAsync<Permissions.Camera>();
+        if (status == PermissionStatus.Granted) { await Nav.Push(new PrepPage()); return; }
+        if (!CameraAccessState.WasAsked) await Nav.Push(new CameraPermissionPage());
+        else await Nav.Push(new CameraDeniedPage());
+    }
+}

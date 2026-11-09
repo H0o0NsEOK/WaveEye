@@ -10,7 +10,7 @@ namespace WaveEye.Services;
 /// - refresh token: 만료된 access token을 새로 받는 데 쓰는 값. 한 번 쓰면 새 값으로 바뀐다.
 /// 두 토큰은 SecureStorage(기기의 암호화 저장소)에, 로그인 여부 표시와 이메일만 Preferences에 둔다.
 /// </summary>
-public static class AuthService
+public static class SupabaseAuth
 {
     const string AccessKey = "auth_access_token";
     const string RefreshKey = "auth_refresh_token";
@@ -45,11 +45,17 @@ public static class AuthService
         await SaveSessionAsync(session);
     }
 
+    /// <summary>
+    /// 로그아웃. 기기의 로그인 정보를 "먼저" 지운 뒤(화면이 바로 로그인 화면으로 바뀌어도 안전하도록)
+    /// 서버에 refresh token 무효화를 요청한다.
+    /// </summary>
     public static async Task SignOutAsync()
     {
+        string? token = null;
+        try { token = await SecureStorage.Default.GetAsync(AccessKey); } catch { }
+        ClearSession();
         try
         {
-            var token = await SecureStorage.Default.GetAsync(AccessKey);
             if (token is not null)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Post, "/auth/v1/logout");
@@ -58,8 +64,7 @@ public static class AuthService
                 using var _ = await Http.SendAsync(request);
             }
         }
-        catch { /* 서버 로그아웃이 실패해도 기기의 로그인 정보는 지운다 */ }
-        ClearSession();
+        catch { /* 서버 로그아웃이 실패해도 기기의 로그인 정보는 이미 지웠다 */ }
     }
 
     /// <summary>기기에서 로그인 정보 삭제 (로그아웃·탈퇴·토큰 만료 시)</summary>

@@ -7,10 +7,18 @@ public partial class App : Application
         InitializeComponent();
     }
 
-    // 로그인 기록이 있으면 홈(AppShell), 없으면 시작·로그인 화면으로 연다.
-    // (Shell의 기본 내비게이션 바는 AppShell.xaml에서 숨긴다)
+    /// <summary>
+    /// 시작 화면: 스플래시 → (로그인 상태) 홈 / (미로그인) 서비스 소개.
+    /// 시스템 제목 표시줄을 쓰지 않는 NavigationPage 위에서 동작한다.
+    /// </summary>
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        return new Window(Services.AppNav.CreateStartPage());
+        var nav = new NavigationPage(new SplashPage())
+        {
+            BarBackgroundColor = C.Bg,
+            BarTextColor = C.Ink,
+            BackgroundColor = C.Bg,
+        };
+        return new Window(nav);
     }
 }

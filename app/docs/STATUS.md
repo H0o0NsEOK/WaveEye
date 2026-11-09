@@ -1,5 +1,7 @@
-# Status
+# 상태 (v0.3.0)
 
-Frontend prototype updated: live camera preview component, 30-second countdown, interactive sample trend charts, period selectors, report date pickers, and Android PDF generation/share are included in source.
-
-Not verified in this environment: Android build and physical-device run (no .NET SDK installed here). Actual HR/RR signal processing, face/body detection, server/database, authentication, and persistent records remain out of scope.
+- 피그마 WaveEye_UIUX_초안 35개 화면 구현(스플래시 → 소개 → 로그인/회원가입 → 프로필 → 홈·측정·기록·마이페이지).
+- 카메라: 권한 요청/거부 안내, 전면 카메라 실시간 프리뷰, 조도 확인(사진 1장 평균 밝기), 측정 중 영상 녹화(분석 후 삭제).
+- 기록: 기기 내 저장, 캘린더·날짜별 목록, 추이 그래프(일·주·월), 기록 상세, 기간별 리포트 PDF 저장·공유.
+- 미연결: 서버 분석(HR·RR 추정), Supabase 인증·DB. → README의 '백엔드 연결 지점' 참고.
+- 얼굴·상체 구도 자동 판정은 분석 모듈(MediaPipe 등) 연결 후 추가.

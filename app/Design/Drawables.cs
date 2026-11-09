@@ -1,0 +1,332 @@
+using MShapes = Microsoft.Maui.Controls.Shapes;
+
+namespace WaveEye.Design;
+
+/// <summary>
+/// 피그마의 '얼굴부터 어깨까지' 가이드 일러스트(벡터).
+/// 기존 아스키 문자(◜ ◝ ╱ │ ╲) 일러스트를 대체한다.
+/// </summary>
+public sealed class GuideFigure : GraphicsView, IDrawable
+{
+    bool warn;
+    public GuideFigure(bool warn = false)
+    {
+        this.warn = warn;
+        Drawable = this;
+        HeightRequest = 176;
+        HorizontalOptions = LayoutOptions.Fill;
+        InputTransparent = true;
+    }
+
+    public bool Warn { get => warn; set { warn = value; Invalidate(); } }
+
+    public void Draw(ICanvas canvas, RectF r)
+    {
+        float cx = r.Center.X;
+        float top = 8f;
+        float boxW = 156f, boxH = 164f;
+        float bx = cx - boxW / 2f;
+        float figureX = warn ? cx + 28f : cx;     // 부적합 상태: 인물이 가이드 밖으로 벗어남
+        var fill = warn ? C.WarnFigure : C.MintFigure;
+        var stroke = warn ? C.WarnFigureStroke : C.MintStroke;
+
+        // 어깨 + 목
+        float b = top + boxH - 2f;
+        var body = new PathF();
+        body.MoveTo(figureX - 70, b);
+        body.CurveTo(figureX - 68, top + 136, figureX - 52, top + 126, figureX - 16, top + 118);
+        body.LineTo(figureX - 16, top + 100);
+        body.QuadTo(figureX, top + 108, figureX + 16, top + 100);
+        body.LineTo(figureX + 16, top + 118);
+        body.CurveTo(figureX + 52, top + 126, figureX + 68, top + 136, figureX + 70, b);
+        body.Close();
+        canvas.FillColor = fill;
+        canvas.FillPath(body);
+        canvas.StrokeColor = stroke;
+        canvas.StrokeSize = 1.5f;
+        canvas.DrawPath(body);
+
+        // 머리
+        canvas.FillColor = fill;
+        canvas.FillEllipse(figureX - 34, top + 14, 68, 88);
+        canvas.DrawEllipse(figureX - 34, top + 14, 68, 88);
+
+        // 모서리 가이드
+        DrawBrackets(canvas, bx, top, boxW, boxH, warn ? C.Amber : C.Teal, 2.6f, 28f);
+    }
+
+    internal static void DrawBrackets(ICanvas canvas, float x, float y, float w, float h, Color color, float size, float arm)
+    {
+        canvas.StrokeColor = color;
+        canvas.StrokeSize = size;
+        canvas.StrokeLineCap = LineCap.Round;
+        float rad = 8f;
+        void Corner(float cx, float cy, int sx, int sy)
+        {
+            var p = new PathF();
+            p.MoveTo(cx, cy + sy * arm);
+            p.LineTo(cx, cy + sy * rad);
+            p.QuadTo(cx, cy, cx + sx * rad, cy);
+            p.LineTo(cx + sx * arm, cy);
+            canvas.DrawPath(p);
+        }
+        Corner(x, y, 1, 1);
+        Corner(x + w, y, -1, 1);
+        Corner(x, y + h, 1, -1);
+        Corner(x + w, y + h, -1, -1);
+    }
+}
+
+/// <summary>실제 카메라 프리뷰 위에 그리는 얼굴 가이드 + 어깨 점선.</summary>
+public sealed class CameraGuideOverlay : GraphicsView, IDrawable
+{
+    bool warn;
+    public CameraGuideOverlay()
+    {
+        Drawable = this;
+        InputTransparent = true;
+        BackgroundColor = Colors.Transparent;
+    }
+
+    public bool Warn { get => warn; set { warn = value; Invalidate(); } }
+
+    public void Draw(ICanvas canvas, RectF r)
+    {
+        float w = 140f, h = 160f;
+        float x = r.Center.X - w / 2f;
+        float y = r.Height * 0.16f;
+        GuideFigure.DrawBrackets(canvas, x, y, w, h, warn ? C.CameraGuideWarn : C.CameraGuide, 3f, 30f);
+
+        // 어깨 위치 점선(좌·우)
+        canvas.StrokeColor = Colors.White.WithAlpha(0.75f);
+        canvas.StrokeSize = 1.6f;
+        canvas.StrokeDashPattern = new float[] { 5, 5 };
+        float ecx = r.Center.X, ecy = r.Height + 60f, rx = 165f, ry = 190f;
+        DrawEllipseArc(canvas, ecx, ecy, rx, ry, 200, 248);
+        DrawEllipseArc(canvas, ecx, ecy, rx, ry, 292, 340);
+        canvas.StrokeDashPattern = null;
+    }
+
+    static void DrawEllipseArc(ICanvas canvas, float cx, float cy, float rx, float ry, float fromDeg, float toDeg)
+    {
+        var p = new PathF();
+        for (float d = fromDeg; d <= toDeg; d += 2f)
+        {
+            double t = d * Math.PI / 180.0;
+            float px = cx + (float)(rx * Math.Cos(t));
+            float py = cy + (float)(ry * Math.Sin(t));
+            if (d == fromDeg) p.MoveTo(px, py); else p.LineTo(px, py);
+        }
+        canvas.DrawPath(p);
+    }
+}
+
+/// <summary>측정 결과의 '측정 구간 신호' 파형(개념도).</summary>
+public sealed class WaveView : GraphicsView, IDrawable
+{
+    public WaveView() { Drawable = this; HeightRequest = 86; InputTransparent = true; }
+
+    public void Draw(ICanvas canvas, RectF r)
+    {
+        float mid = r.Height / 2f;
+        canvas.StrokeColor = C.Line;
+        canvas.StrokeSize = 1;
+        canvas.DrawLine(0, mid, r.Width, mid);
+        var p = new PathF();
+        int n = 240;
+        for (int i = 0; i <= n; i++)
+        {
+            float x = r.Width * i / n;
+            double phase = i / (double)n * Math.PI * 2 * 7.2 - 0.6;
+            double amp = (r.Height * 0.42) * (0.82 + 0.18 * Math.Sin(i / (double)n * Math.PI * 3.1));
+            float y = mid - (float)(Math.Sin(phase) * amp);
+            if (i == 0) p.MoveTo(x, y); else p.LineTo(x, y);
+        }
+        canvas.StrokeColor = C.Teal;
+        canvas.StrokeSize = 2.4f;
+        canvas.StrokeLineCap = LineCap.Round;
+        canvas.StrokeLineJoin = LineJoin.Round;
+        canvas.DrawPath(p);
+    }
+}
+
+/// <summary>추이 분석·리포트 그래프(점 = 측정 1회).</summary>
+public sealed class TrendChart : GraphicsView, IDrawable
+{
+    IReadOnlyList<(double value, string date, string time)> points = Array.Empty<(double, string, string)>();
+    readonly Color lineColor;
+    readonly Color pointColor;
+    public int SelectedIndex { get; set; } = -1;
+    public bool ShowSelection { get; set; } = true;
+    public event Action<int>? PointTapped;
+
+    public TrendChart(Color lineColor, Color pointColor)
+    {
+        this.lineColor = lineColor;
+        this.pointColor = pointColor;
+        Drawable = this;
+        HeightRequest = 230;
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, e) =>
+        {
+            var pos = e.GetPosition(this);
+            if (pos is null || points.Count == 0) return;
+            var (left, right) = XRange((float)Width);
+            int i = points.Count == 1 ? 0 : (int)Math.Round(Math.Clamp((pos.Value.X - left) / Math.Max(1, right - left), 0, 1) * (points.Count - 1));
+            SelectedIndex = i;
+            Invalidate();
+            PointTapped?.Invoke(i);
+        };
+        GestureRecognizers.Add(tap);
+    }
+
+    public void SetPoints(IReadOnlyList<(double value, string date, string time)> data, int selected)
+    {
+        points = data;
+        SelectedIndex = selected;
+        Invalidate();
+    }
+
+    static (float left, float right) XRange(float width) => (60f, width - 40f);
+
+    public void Draw(ICanvas canvas, RectF r)
+    {
+        if (points.Count == 0) return;
+        var (left, right) = XRange(r.Width);
+        float top = 26f, bottom = r.Height - 52f;
+        double min = Math.Floor(points.Min(p => p.value)), max = Math.Ceiling(points.Max(p => p.value));
+        if (max - min < 4) { double c = (max + min) / 2; min = Math.Floor(c - 3); max = Math.Ceiling(c + 3); }
+        double[] ticks = { max, (max + min) / 2, min };
+
+        canvas.FontColor = C.Body;
+        canvas.FontSize = 13;
+        canvas.StrokeColor = C.Line;
+        canvas.StrokeSize = 1;
+        for (int g = 0; g < 3; g++)
+        {
+            float y = top + (bottom - top) * g / 2f;
+            canvas.DrawLine(left - 12, y, right + 20, y);
+            canvas.DrawString(ticks[g].ToString("0"), 4, y - 9, 40, 18, HorizontalAlignment.Left, VerticalAlignment.Center);
+        }
+
+        float X(int i) => points.Count == 1 ? (left + right) / 2f : left + (right - left) * i / (points.Count - 1);
+        float Y(double v) => bottom - (float)((v - min) / (max - min)) * (bottom - top);
+
+        if (ShowSelection && SelectedIndex >= 0 && SelectedIndex < points.Count)
+        {
+            canvas.StrokeColor = lineColor;
+            canvas.StrokeSize = 1.2f;
+            canvas.DrawLine(X(SelectedIndex), top - 6, X(SelectedIndex), bottom + 6);
+        }
+
+        canvas.StrokeColor = lineColor;
+        canvas.StrokeSize = 2f;
+        for (int i = 1; i < points.Count; i++) canvas.DrawLine(X(i - 1), Y(points[i - 1].value), X(i), Y(points[i].value));
+
+        for (int i = 0; i < points.Count; i++)
+        {
+            float x = X(i), y = Y(points[i].value);
+            bool sel = ShowSelection && i == SelectedIndex;
+            canvas.FillColor = sel ? pointColor : Colors.White;
+            canvas.StrokeColor = pointColor;
+            canvas.StrokeSize = 2f;
+            float rad = sel ? 7f : 4f;
+            canvas.FillCircle(x, y, rad);
+            canvas.DrawCircle(x, y, rad);
+            canvas.FontColor = pointColor;
+            canvas.FontSize = 14;
+            canvas.Font = Microsoft.Maui.Graphics.Font.DefaultBold;
+            canvas.DrawString(points[i].value.ToString("0"), x - 20, y - 30, 40, 18, HorizontalAlignment.Center, VerticalAlignment.Center);
+            canvas.Font = Microsoft.Maui.Graphics.Font.Default;
+            canvas.FontColor = C.Body;
+            canvas.FontSize = 12;
+            canvas.DrawString(points[i].date, x - 30, bottom + 14, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
+            canvas.DrawString(points[i].time, x - 30, bottom + 32, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
+        }
+    }
+}
+
+/// <summary>기록 탭의 월간 캘린더. 기록이 있는 날은 점, 선택한 날은 청록 사각형.</summary>
+public sealed class MonthCalendar : VerticalStackLayout
+{
+    readonly Label title = Ui.Text("", 17, C.Ink, true);
+    readonly Grid days = new() { RowSpacing = 4, ColumnSpacing = 0 };
+    readonly Label legend = Ui.Text("", 11, C.Body);
+    DateTime month;
+    DateTime selected;
+    HashSet<DateTime> recordDays = new();
+    public event Action<DateTime>? DateSelected;
+
+    public MonthCalendar()
+    {
+        Spacing = 14;
+        var header = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) } };
+        title.VerticalOptions = LayoutOptions.Center;
+        header.Add(title, 0, 0);
+        var prev = new ContentView { WidthRequest = 44, HeightRequest = 40, Content = Icons.Get("chevron-left", 24, C.Ink) };
+        var next = new ContentView { WidthRequest = 44, HeightRequest = 40, Content = Icons.Get("chevron-right", 24, C.Ink) };
+        Ui.OnTap(prev, () => { month = month.AddMonths(-1); Render(); });
+        Ui.OnTap(next, () => { month = month.AddMonths(1); Render(); });
+        header.Add(prev, 1, 0);
+        header.Add(next, 2, 0);
+        Add(header);
+
+        var week = new Grid();
+        string[] names = { "일", "월", "화", "수", "목", "금", "토" };
+        for (int i = 0; i < 7; i++)
+        {
+            week.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            week.Add(Ui.Text(names[i], 12, C.Body, false, 1.2, TextAlignment.Center), i, 0);
+        }
+        Add(week);
+        for (int i = 0; i < 7; i++) days.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        Add(days);
+        var legendRow = Ui.H(6, new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, legend);
+        Add(legendRow);
+        month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        selected = DateTime.Today;
+    }
+
+    public DateTime Selected => selected;
+
+    public void Bind(IEnumerable<DateTime> daysWithRecords, DateTime selectedDate, bool hasAnyRecord)
+    {
+        recordDays = daysWithRecords.Select(d => d.Date).ToHashSet();
+        selected = selectedDate.Date;
+        month = new DateTime(selected.Year, selected.Month, 1);
+        legend.Text = hasAnyRecord ? "측정 기록이 있는 날" : "측정한 날짜에 기록이 표시돼요";
+        Render();
+    }
+
+    void Render()
+    {
+        title.Text = $"{month:yyyy}년 {month.Month}월";
+        days.Children.Clear();
+        days.RowDefinitions.Clear();
+        int offset = (int)month.DayOfWeek;
+        var start = month.AddDays(-offset);
+        int weeks = (int)Math.Ceiling((offset + DateTime.DaysInMonth(month.Year, month.Month)) / 7.0);
+        for (int w = 0; w < weeks; w++) days.RowDefinitions.Add(new RowDefinition(new GridLength(50)));
+        for (int i = 0; i < weeks * 7; i++)
+        {
+            var date = start.AddDays(i);
+            bool inMonth = date.Month == month.Month;
+            bool isSel = date == selected;
+            bool has = recordDays.Contains(date);
+            var number = Ui.Text(date.Day.ToString(), 16, isSel ? Colors.White : (inMonth ? C.Ink : C.Hint), isSel, 1.0, TextAlignment.Center);
+            var dot = new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = isSel ? Colors.White : C.Teal, IsVisible = has && inMonth, HorizontalOptions = LayoutOptions.Center };
+            var cell = new Border
+            {
+                WidthRequest = 46,
+                HeightRequest = 46,
+                HorizontalOptions = LayoutOptions.Center,
+                BackgroundColor = isSel ? C.Teal : Colors.Transparent,
+                StrokeThickness = 0,
+                StrokeShape = new MShapes.RoundRectangle { CornerRadius = 12 },
+                Content = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { number, dot } },
+            };
+            if (inMonth) Ui.OnTap(cell, () => { selected = date; Render(); DateSelected?.Invoke(date); });
+            days.Add(cell, i % 7, i / 7);
+        }
+    }
+}
