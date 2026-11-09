@@ -11,6 +11,15 @@ public class MeasurementListRow
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>날짜별 요약 1행 (추세 그래프용)</summary>
+public class DailySummaryRow
+{
+    public string Date { get; set; } = string.Empty; // yyyy-MM-dd (사용자 시간대 기준)
+    public int MeasurementCount { get; set; }
+    public decimal? HrMean { get; set; }
+    public decimal? RrMean { get; set; }
+}
+
 /// <summary>public.analysis_jobs 중 결과 조회에 필요한 컬럼</summary>
 public class AnalysisJob
 {

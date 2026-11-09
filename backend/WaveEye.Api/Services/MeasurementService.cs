@@ -94,17 +94,22 @@ public class MeasurementService(
 
     public const int MaxListLimit = 50;
 
-    /// <summary>내 측정 목록(최신순). before가 있으면 그보다 오래된 것부터.</summary>
+    /// <summary>내 측정 목록(최신순). before가 있으면 그보다 오래된 것부터. from·to로 기간을 좁힐 수 있다.</summary>
     public async Task<MeasurementListResponse> ListAsync(
-        Guid userId, DateTimeOffset? before, int limit, CancellationToken ct)
+        Guid userId, DateTimeOffset? before, DateTimeOffset? from, DateTimeOffset? to, int limit, CancellationToken ct)
     {
         if (limit < 1 || limit > MaxListLimit)
         {
             throw ApiException.BadRequest("INVALID_LIMIT", $"limit은 1~{MaxListLimit} 사이여야 합니다.");
         }
+        if (from is not null && to is not null && from >= to)
+        {
+            throw ApiException.BadRequest("INVALID_PERIOD", "from은 to보다 앞선 시각이어야 합니다.");
+        }
 
         // DB 컬럼은 timestamptz(UTC). Npgsql은 UTC로 표시된 DateTime만 받으므로 UTC로 바꿔 넘긴다.
-        var rows = await measurementRepository.ListAsync(userId, before?.UtcDateTime, limit + 1, ct);
+        var rows = await measurementRepository.ListAsync(
+            userId, before?.UtcDateTime, from?.UtcDateTime, to?.UtcDateTime, limit + 1, ct);
 
         // limit + 1개를 읽었으니, 넘치는 1개가 있으면 "다음 페이지 있음"
         var hasMore = rows.Count > limit;
@@ -112,6 +117,37 @@ public class MeasurementService(
         var nextBefore = hasMore ? page[^1].CreatedAt : (DateTime?)null; // [^1] = 마지막 요소
 
         return new MeasurementListResponse(page, nextBefore);
+    }
+
+    public const int MaxSummaryDays = 366;
+    public const string DefaultTimeZone = "Asia/Seoul";
+
+    /// <summary>
+    /// 날짜별 HR·RR 평균 (추세 그래프·리포트). from·to는 timeZone 기준 날짜이며 둘 다 포함한다.
+    /// 시간대 이름은 IANA 형식(예: Asia/Seoul). 잘못된 이름을 DB에 넘기면 SQL 오류(500)가 나므로 여기서 먼저 확인한다.
+    /// </summary>
+    public async Task<DailySummaryResponse> GetDailySummaryAsync(
+        Guid userId, DateOnly from, DateOnly to, string? timeZone, CancellationToken ct)
+    {
+        var tz = string.IsNullOrWhiteSpace(timeZone) ? DefaultTimeZone : timeZone.Trim();
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(tz, out _))
+        {
+            throw ApiException.BadRequest("INVALID_TIME_ZONE", "timeZone은 Asia/Seoul 같은 IANA 시간대 이름이어야 합니다.");
+        }
+        if (from > to)
+        {
+            throw ApiException.BadRequest("INVALID_PERIOD", "from은 to보다 늦을 수 없습니다.");
+        }
+        if (to.DayNumber - from.DayNumber + 1 > MaxSummaryDays)
+        {
+            throw ApiException.BadRequest("INVALID_PERIOD", $"기간은 최대 {MaxSummaryDays}일입니다.");
+        }
+
+        var fromText = from.ToString("yyyy-MM-dd");
+        var toText = to.ToString("yyyy-MM-dd");
+        var rows = await measurementRepository.GetDailySummaryAsync(userId, fromText, toText, tz, ct);
+
+        return new DailySummaryResponse(fromText, toText, tz, rows.Select(DailySummaryItemResponse.From).ToList());
     }
 
     /// <summary>

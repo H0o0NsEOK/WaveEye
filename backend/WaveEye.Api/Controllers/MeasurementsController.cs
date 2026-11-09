@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using WaveEye.Api.Auth;
 using WaveEye.Api.Models.Dtos;
 using WaveEye.Api.Services;
@@ -35,13 +36,28 @@ public class MeasurementsController(MeasurementService measurementService) : Con
 
     // GET /measurements?limit=20&before=2026-11-06T06:12:39.10183Z → 내 측정 목록(최신순)
     // before: 이전 응답의 nextBefore 값. 첫 페이지는 생략
+    // from·to(선택): 기간 필터. from 이상, to 미만 (예: from=2026-11-01T00:00:00%2B09:00)
     [HttpGet]
     [ProducesResponseType<MeasurementListResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<MeasurementListResponse>> List(
-        [FromQuery] DateTimeOffset? before, CancellationToken ct, [FromQuery] int limit = 20)
+        [FromQuery] DateTimeOffset? before, [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to,
+        CancellationToken ct, [FromQuery] int limit = 20)
     {
-        return Ok(await measurementService.ListAsync(User.GetUserId(), before, limit, ct));
+        return Ok(await measurementService.ListAsync(User.GetUserId(), before, from, to, limit, ct));
+    }
+
+    // GET /measurements/daily-summary?from=2026-11-01&to=2026-11-30&timeZone=Asia/Seoul → 날짜별 HR·RR 평균
+    // from·to: 날짜(둘 다 포함, 최대 366일). timeZone은 생략하면 Asia/Seoul
+    [HttpGet("daily-summary")]
+    [ProducesResponseType<DailySummaryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<DailySummaryResponse>> DailySummary(
+        // BindRequired: 값이 없으면 400. (없으면 DateOnly 기본값 0001-01-01로 조용히 채워지는 것을 막는다)
+        [FromQuery, BindRequired] DateOnly from, [FromQuery, BindRequired] DateOnly to,
+        [FromQuery] string? timeZone, CancellationToken ct)
+    {
+        return Ok(await measurementService.GetDailySummaryAsync(User.GetUserId(), from, to, timeZone, ct));
     }
 
     // GET /measurements/{id}/result → 분석 결과 (끝나지 않았으면 status만)
