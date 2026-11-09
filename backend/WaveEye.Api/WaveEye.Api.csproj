@@ -14,4 +14,9 @@
     <PackageReference Include="Npgsql.DependencyInjection" Version="10.0.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 테스트 프로젝트가 internal 멤버(검증 로직 등)를 직접 확인할 수 있게 허용 -->
+    <InternalsVisibleTo Include="WaveEye.Api.Tests" />
+  </ItemGroup>
+
 </Project>

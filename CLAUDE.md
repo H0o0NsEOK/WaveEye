@@ -11,7 +11,7 @@ WaveEye는 스마트폰 RGB 영상으로 심박수(HR)와 호흡수(RR)를 추�
 - `ai/` — Python 분석 엔진 (rPPG, 호흡 추정)
 - `docs/` — 기획서, 요구사항 정의서, DB 설계
 
-현재(2026-11-09) `backend/`는 기능 구현 완료, `app/`은 화면 초안(서버 연동 전), `ai/`는 Colab 노트북으로 진행 중이다. 발표·시연은 2026-12-16.
+현재(2026-11-09) `backend/`는 기능 구현 완료·Render 배포 완료(`https://waveeye-api.onrender.com`), `app/`은 화면 초안(서버 연동 전), `ai/`는 Colab 노트북으로 진행 중이다. 발표·시연은 2026-12-16.
 
 ## 백엔드 명령
 
@@ -24,7 +24,11 @@ dotnet run --project WaveEye.Api --launch-profile http         # 실행 → http
 # 개발 환경에서 OpenAPI 문서: http://localhost:5268/openapi/v1.json
 ```
 
-API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴다(`GET /health`: DB 정상 200 / 실패 503, `GET /me`: 토큰 검증 확인용). 테스트 프로젝트는 아직 없다.
+API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴다(`GET /health`: DB 정상 200 / 실패 503, `GET /me`: 토큰 검증 확인용).
+
+- **자동 테스트**: `dotnet test WaveEye.Backend.slnx` (`WaveEye.Api.Tests`, xUnit, 36개, DB 불필요). 입력 검사·영상 메타데이터·동의 규칙·키 헤더를 확인한다. 저장소(Repository)는 구체 클래스라 목(mock) 없이 `null!`로 넘기고, DB에 가기 전에 막히는 검사만 테스트한다. 테스트용으로 `MeasurementService.ValidateMetadata`는 `internal`, API csproj에 `InternalsVisibleTo`. Measurement 설정은 실제 `appsettings.json`을 읽어 확인한다(팀 결정값이 바뀌면 테스트 실패).
+- **CI**: `.github/workflows/backend-ci.yml` — backend 변경 PR·main push 시 restore/build(Release)/test + `docker build -f backend/Dockerfile backend`. 비밀값 사용 안 함.
+- **전체 흐름 점검**: `scripts/smoke-test.ps1 [-BaseUrl <주소>] [-WithFakeResult]` (실제 서버·DB 대상 18개 항목).
 
 ## 백엔드 구조와 결정 사항
 
@@ -40,15 +44,17 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 - **영상 정리**(`Background/VideoCleanupWorker`, `Cleanup` 설정, 기본 60초 주기): ① 24시간 넘게 CREATED인 측정 → FAILED ② 삭제 대상(삭제된 측정 / COMPLETED·FAILED이면서 보관 동의가 없거나 철회됨, 단 QUEUED·RUNNING 작업이 남아 있으면 대기 / 방치돼 FAILED된 PENDING)을 Storage API(`DELETE /storage/v1/object/{bucket}` + `prefixes`, 없는 파일은 무시)로 지우고 `video_status`를 DELETED, 실패 시 DELETE_FAILED(다음 주기 재시도). DEV_RETENTION 철회 시 영상 삭제도 이 작업이 처리한다. service_role 키가 없으면 경고만 남기고 꺼진다(서버는 정상 동작). 팀원 PC는 user-secrets `Cleanup:Enabled=false`로 끌 수 있다.
 - **회원 탈퇴**(`DELETE /me`, `AccountService`): 사용자 폴더의 Storage 파일 전부 삭제(`storage.objects` 조회) → Auth 관리 API로 사용자 삭제 → FK CASCADE로 DB 데이터 삭제. 순서를 바꾸지 말 것(영상 삭제 실패 시 계정이 남아 재시도 가능). 탈퇴 후 옛 토큰으로 user_id FK 위반(23503)이 나면 `ApiExceptionHandler`가 401 `ACCOUNT_NOT_FOUND`로 바꾼다.
 - Supabase는 `sb_secret_` 키를 브라우저 같은 User-Agent(예: PowerShell `Invoke-RestMethod` 기본값)로 보내면 "Forbidden use of secret API key in browser"로 거부한다(키 유출이 아님). 스크립트로 관리 API를 테스트할 때는 `-UserAgent`를 지정한다. 백엔드 HttpClient는 문제없다.
-- 개발용 SQL(`backend/sql/`, SQL Editor 새 창에서 실행): `dev_seed_model_versions.sql`(임시 활성 모델), `dev_fake_result.sql`(가장 최근 QUEUED 작업에 가짜 결과를 넣고 COMPLETED로 만듦, 작업자 흉내).
+- 개발용 SQL(`backend/sql/`, SQL Editor 새 창에서 실행): `dev_seed_model_versions.sql`(임시 활성 모델), `dev_fake_result.sql`(가장 최근 QUEUED 작업에 가짜 결과를 넣고 COMPLETED로 만듦, 작업자 흉내), `dev_demo_data.sql`(이메일 지정 계정에 14일치 COMPLETED 측정, `capture_info.demo=true`, video_status DELETED — 2026-11-09 .env 테스트 계정에 21건 적용됨), `dev_demo_data_clear.sql`(demo 표시만 삭제). 시연 전 데모 데이터 정리 여부를 결정할 것.
+- DB 명세서(docx/xlsx)에 작업자 함수 4개 반영 완료(2026-11-09): docx 2장 개정 표·7장 권한 표·9장 설계 규칙, xlsx `RLS·Storage 설정`·`변경 내역`·`개요`. 이 PC에는 Python·LibreOffice·Office가 없어 Node로 XML을 직접 편집했다(기존 행·문단 복제 후 글자만 교체).
+- 사용자 PC의 user-secrets에 `Cleanup:Enabled=false`(2026-11-09, 영상 정리는 Render 서버가 담당).
 - **업로드 흐름**: 백엔드는 업로드 경로만 발급하고, 앱이 **사용자 본인 토큰으로 Supabase Storage에 직접 업로드**한다(Storage 정책 `video_insert_own`이 본인 폴더만 허용). 서명 URL·service_role 키는 쓰지 않는다. 업로드 확인은 백엔드가 DB 직접 연결로 `storage.objects`(크기·mimetype·`owner_id`)를 조회해 검증한다. 영상 디코딩 가능 여부는 분석 작업자가 확인한다.
 - **오류 응답**: 서비스에서 `ApiException`(`Errors/`)을 던지면 `ApiExceptionHandler`가 ProblemDetails `{ status, title, detail, code }`로 바꾼다. `code`는 앱이 분기하는 고정 문자열(예: `CONSENT_REQUIRED`, `VIDEO_NOT_UPLOADED`).
 - **측정 한도·영상 검증 기준**은 `appsettings.json`의 `Measurement` 섹션(`MeasurementOptions`). 팀 결정(2026-11-09): 촬영 60초(55~65 허용), 60FPS 촬영(24~65 허용). 동시 3건·하루 20건·짧은 변 480px는 임시값. 60초·60FPS는 1080p면 100MB 한도를 넘을 수 있어 앱에 720p 녹화를 권고했다(API 명세). 앱 초안(2026-11-09)은 카운트다운이 30초이고 녹화 코드가 없다(앱 담당 작업).
 - **추세·리포트용**: `GET /measurements`에 `from`(이상)·`to`(미만) 기간 필터, `GET /measurements/daily-summary?from=yyyy-MM-dd&to=yyyy-MM-dd&timeZone=Asia/Seoul`(날짜별 HR·RR 평균, COMPLETED만, 날짜 경계는 `AT TIME ZONE`, 최대 366일).
-- **배포 준비**: `backend/Dockerfile`(sdk→aspnet 2단계, `PORT` 환경 변수 → `ASPNETCORE_HTTP_PORTS`, 비 root 사용자, 시간대 데이터 때문에 chiseled 이미지 금지), `.dockerignore`(.env 제외), `Program.cs`의 `UseForwardedHeaders`(프록시 뒤 HTTPS 인식, KnownIPNetworks 비움). 절차는 `backend/DEPLOY.md`(Render). 저장소가 비공개이고 소유자가 H0o0NsEOK라 GitHub 연결 배포는 소유자 승인이 필요하다. Production + 환경 변수만으로 점검 스크립트 18개 통과 확인(2026-11-09). 아직 실제 배포는 안 됨. `lan` 실행 프로필(`0.0.0.0:5268`)은 휴대폰 접속 테스트용(PC Wi-Fi가 공용 네트워크라 방화벽 인바운드 규칙 필요).
+- **배포 준비**: `backend/Dockerfile`(sdk→aspnet 2단계, `PORT` 환경 변수 → `ASPNETCORE_HTTP_PORTS`, 비 root 사용자, 시간대 데이터 때문에 chiseled 이미지 금지), `.dockerignore`(.env 제외), `Program.cs`의 `UseForwardedHeaders`(프록시 뒤 HTTPS 인식, KnownIPNetworks 비움). 절차는 `backend/DEPLOY.md`(Render). 저장소가 비공개이고 소유자가 H0o0NsEOK라 GitHub 연결 배포는 소유자 승인이 필요하다. **배포 완료(2026-11-09): `https://waveeye-api.onrender.com`** (Render Free, Singapore, GitHub 연결로 `main` 자동 배포, Health Check `/health`, 환경 변수 `ConnectionStrings__Supabase`·`Supabase__ServiceRoleKey`). 배포 주소 대상 점검 스크립트 18개 통과. 무료라 15분 유휴 시 잠들고 첫 요청 최대 1분. main 병합 = 운영 배포이므로 병합 전 로컬 검증 필수. 첫 배포 실패 원인은 환경 변수 누락이었다(로컬에서 `docker build -f backend/Dockerfile backend` + `docker run -e PORT=10000 ...`로 재현 가능, Docker Desktop은 `%LOCALAPPDATA%\Programs\DockerDesktop`에 설치됨). `lan` 실행 프로필(`0.0.0.0:5268`)은 휴대폰 접속 테스트용(PC Wi-Fi가 공용 네트워크라 방화벽 인바운드 규칙 필요).
 - **분석 작업 등록**: `upload-complete`가 측정을 UPLOADED로 바꾸면서 **같은 트랜잭션**으로 SERVICE 작업(QUEUED)을 넣는다(`MeasurementRepository.MarkUploadedAndEnqueueAsync`). 모델은 활성 `HR`/`RR` 전용 모델 우선, 없으면 `HR_RR`(`ModelVersionRepository`). 활성 모델이 없으면 상태를 바꾸지 않고 503 `ANALYSIS_UNAVAILABLE`. 이미 UPLOADED인데 작업이 없으면 재호출 시 채워 넣는다. 측정을 ANALYZING으로 바꾸는 것은 작업자가 작업을 가져갈 때(`worker_claim_job`).
 - **분석 작업자(AI, Python)는 백엔드 API 없이 DB에 직접 접속**한다(팀 결정 2026-11-06, `postgres` 연결 문자열 + 영상 다운로드용 service_role 키 공유). 작업자는 테이블을 직접 쓰지 않고 DB 함수 4개만 호출한다: `worker_claim_job`(작업 확보 + 기회 소진 작업 정리 + 측정 ANALYZING), `worker_extend_lease`, `worker_save_result`(삭제 확인 → 구간·요약 저장 → SUCCEEDED/COMPLETED를 한 함수=한 트랜잭션으로, 반환 `SAVED`/`MEASUREMENT_DELETED`/`LEASE_LOST`), `worker_fail_job`(재시도 QUEUED 또는 최종 FAILED + 측정 FAILED). 모든 호출에 claim 때 받은 `attempt_count`를 넘겨 lease를 놓친 작업자의 늦은 저장을 막는다. 정의는 `backend/sql/2026-11-06_worker_functions.sql`(DB에 적용됨)이며 스키마 정본 SQL 끝에도 추가했다. 작업자용 문서는 `docs/작업자_연동_가이드.md`. 영상 삭제는 작업자가 아니라 백엔드가 맡는다. 개발용 임시 모델은 `backend/sql/dev_seed_model_versions.sql`(SQL Editor에서 실행, 2026-11-06 실행됨).
-- **남은 일**: 실제 배포(Render), 실제 모델 정보로 `model_versions` 교체, 실패 코드·HOLD 사유 목록 확정(AI 담당이 Colab에서 작업자 진행 중), 실제 영상 통합 테스트, 시연(2026-12-16) 준비. 선택: 테스트 프로젝트, DB 명세서 docx/xlsx에 작업자 함수 반영, 작업자 전용 DB 계정.
+- **남은 일**: 실제 모델 정보로 `model_versions` 교체, 실패 코드·HOLD 사유 목록 확정(AI 담당이 Colab에서 작업자 진행 중), 실제 영상 통합 테스트, 시연(2026-12-16) 준비. 선택: 작업자 전용 DB 계정, 시연용 서버 깨우기(UptimeRobot 등).
 - 서버가 켜져 있으면 `bin/`의 exe가 잠겨 `dotnet build`가 MSB3027로 실패한다. 서버를 끄고 빌드하거나, 검증용이면 `-o <다른 폴더>`로 빌드한다.
 - `Supabase:Url`은 공개 정보라 `appsettings.json`에 있다. `.http` 로그인 테스트용 publishable key·테스트 계정은 `WaveEye.Api/.env`(gitignore됨, 양식은 `.env.example`)에 둔다.
 
