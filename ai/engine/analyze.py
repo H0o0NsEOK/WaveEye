@@ -74,8 +74,22 @@ def _scan(path, every):
             s = 640.0 / W if W > 640 else 1.0
             gs = cv2.resize(g, (int(W * s), int(H * s))) if s != 1.0 else g
             det = cascade.detectMultiScale(gs, scaleFactor=1.1, minNeighbors=3, minSize=(40, 40))
-            if len(det):
-                x, y, w, h = max(det, key=lambda b: b[2] * b[3])
+            valid_det = []
+            for (x, y, w, h) in det:
+                rx, ry, rw, rh = x / s, y / s, w / s, h / s
+                # 1. 가로세로 비율 체크 (0.6 ~ 1.5)
+                aspect = rw / float(rh)
+                if not (0.6 <= aspect <= 1.5):
+                    continue
+                # 2. 화면 크기 대비 최소/최대 크기 체크 (10% ~ 80%)
+                if rw < W * 0.1 or rh < H * 0.1:
+                    continue
+                if rw > W * 0.8 or rh > H * 0.8:
+                    continue
+                valid_det.append((x, y, w, h))
+
+            if len(valid_det):
+                x, y, w, h = max(valid_det, key=lambda b: b[2] * b[3])
                 boxes.append([x / s, y / s, w / s, h / s])
                 checks.append((idx, True))
             else:
