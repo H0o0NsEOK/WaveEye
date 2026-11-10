@@ -25,10 +25,10 @@ DEFAULT_CONFIG = {
     "win_sec": 30.0,
     "hop_sec": 15.0,
     "min_seg_sec": 20.0,
-    "face_check_every": 15,
+    "face_check_every": 30,
     "face_det_ok_min": 0.5,
     "hr": {"band": (0.7, 3.0), "bpm_range": (40, 180), "peak_width": 0.15, "peak_ratio_min": 0.25},
-    "rr": {"band": (0.1, 0.5), "bpm_range": (6, 30), "peak_width": 0.05, "peak_ratio_min": 0.25},
+    "rr": {"band": (0.1, 0.5), "bpm_range": (8, 28), "peak_width": 0.05, "peak_ratio_min": 0.25},
 }
 
 # hold_reason 코드 (varchar(30) 이내). 팀 합의 전 초안입니다.
@@ -64,11 +64,14 @@ def _scan(path, every):
     checks, boxes = [], []
     idx, W, H = 0, None, None
     while True:
-        ok, f = cap.read()
+        if idx % every == 0:
+            ok, f = cap.read()      # 검출할 프레임만 변환
+        else:
+            ok = cap.grab()         # 나머지는 디코딩만
         if not ok:
             break
         if W is None:
-            H, W = f.shape[:2]
+            H, W = f.shape[:2]      # idx=0은 항상 read이므로 f가 있음
         if idx % every == 0:
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
             # 조명 보정(히스토그램 평탄화)으로 인식률 향상
@@ -76,7 +79,7 @@ def _scan(path, every):
             s = 640.0 / W if W > 640 else 1.0
             gs = cv2.resize(g, (int(W * s), int(H * s))) if s != 1.0 else g
             # scaleFactor를 1.05로 촘촘하게, minNeighbors를 2로 낮춰 감도 상향
-            det = cascade.detectMultiScale(gs, scaleFactor=1.05, minNeighbors=2, minSize=(30, 30))
+            det = cascade.detectMultiScale(gs, scaleFactor=1.1, minNeighbors=2, minSize=(30, 30))
             valid_det = []
             for (x, y, w, h) in det:
                 rx, ry, rw, rh = x / s, y / s, w / s, h / s
