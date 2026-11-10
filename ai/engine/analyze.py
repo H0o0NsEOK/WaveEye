@@ -64,11 +64,14 @@ def _scan(path, every):
     checks, boxes = [], []
     idx, W, H = 0, None, None
     while True:
-        ok, f = cap.read()
+        if idx % every == 0:
+            ok, f = cap.read()      # 검출할 프레임만 변환
+        else:
+            ok = cap.grab()         # 나머지는 디코딩만
         if not ok:
             break
         if W is None:
-            H, W = f.shape[:2]
+            H, W = f.shape[:2]      # idx=0은 항상 read이므로 f가 있음
         if idx % every == 0:
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
             # 조명 보정(히스토그램 평탄화)으로 인식률 향상
