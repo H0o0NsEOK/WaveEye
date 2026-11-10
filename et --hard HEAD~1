@@ -1,0 +1,508 @@
+[33mcommit 77207852ef34c8b0903f6f8926401d997911f97c[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Tue Nov 10 11:18:52 2026 +0900
+
+    kakao login-AdminKey
+
+[33mcommit 2b3a7106fc43d786418b747159ab629003462cb0[m
+Merge: 5d7efba a0d1299
+Author: 최가을 <162388537+grmgpe@users.noreply.github.com>
+Date:   Tue Nov 10 11:01:52 2026 +0900
+
+    Merge pull request #13 from H0o0NsEOK/feature/kakao-unlink
+    
+    회원 탈퇴 시 카카오 연결 끊기 추가
+
+[33mcommit a0d129911aef8bb07a7747caaaa5432906d95e5f[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Tue Nov 10 10:48:16 2026 +0900
+
+    회원 탈퇴 시 카카오 연결 끊기 추가
+
+[33mcommit 5d7efbac62921cc30bc24813f8eb9f00dfb75dae[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Tue Nov 10 10:47:40 2026 +0900
+
+    Delete ai/waveeye.ipynb
+
+[33mcommit fae5eccfdd8e8e241fb6f00209476d69f1623c05[m
+Merge: cd95294 3874d70
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Tue Nov 10 10:42:13 2026 +0900
+
+    Merge pull request #12 from H0o0NsEOK/feature/analysis-worker
+    
+    Feature/analysis worker
+
+[33mcommit 3874d701c0a93984e8c020f478342aee5261dafc[m[33m ([m[1;31morigin/feature/analysis-worker[m[33m)[m
+Merge: 60e42ea cd95294
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Tue Nov 10 10:40:20 2026 +0900
+
+    Merge branch 'main' of https://github.com/H0o0NsEOK/WaveEye into feature/analysis-worker
+
+[33mcommit cd95294e20495f31a1d7ecd235a9566257ecf3d6[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Tue Nov 10 10:18:37 2026 +0900
+
+    카카오 로그인 추가
+
+[33mcommit 60e42ea8cd1bf6aa0a7298b36564ce8778a0f839[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Tue Nov 10 10:04:53 2026 +0900
+
+    feat(app): 분석 실패·보류 사유를 엔진 코드 기준으로 안내
+    
+    - NO_FACE·ROI_LOST → 얼굴 위치, LOW_PERIODICITY·OUT_OF_RANGE → 신호 부족
+    - 영상·분석 자체의 실패(VIDEO_UNREADABLE 등)는 품질 화면 대신 "분석하지 못했어요, 다시 측정" 안내
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+[33mcommit 100b32ac6669d05f9012578ceca436c0b37e009f[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Tue Nov 10 10:04:53 2026 +0900
+
+    feat(ai): 분석 작업자 추가 (작업 확보 → 영상 다운로드 → 엔진 분석 → 결과 저장)
+    
+    - ai/worker/worker.py: worker_claim_job/extend_lease/save_result/fail_job 호출, 분석 중 lease 자동 연장,
+      연결 끊김 시 재연결, 영상은 처리 후 삭제. --once / --file 옵션
+    - 구간 설정: 촬영 30초 기준 20초 구간·5초 간격 (model_versions.config로 덮어쓰기 가능)
+    - 사유 코드를 엔진 기준으로 문서화 (작업자 가이드, API 명세, 개발용 SQL 예시)
+    - 실제 모델 등록 SQL, Colab 비밀값 전달용 클립보드 스크립트
+    - 검증: 앱 촬영 영상(32초 720p)으로 전체 경로 실행 → HR 72.7·RR 13.9, 3/3 구간, 18.9초 (DB는 ROLLBACK)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+[33mcommit b86a0891c85312e83d418c26d49c33a98663987b[m
+Merge: ee81ed0 b375bb5
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Tue Nov 10 09:08:07 2026 +0900
+
+    Merge pull request #11 from H0o0NsEOK/feature/yjh-pos-test
+    
+    Feature/yjh pos test
+
+[33mcommit ee81ed0d1b41fcc60c6fa9d77b0388ee8a518f46[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Tue Nov 10 09:04:30 2026 +0900
+
+    앱 아이콘 이미지 적용
+
+[33mcommit b375bb5b7f3762565c2d088ba22a025a72d90682[m[33m ([m[1;31morigin/feature/yjh-pos-test[m[33m)[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Mon Nov 9 07:14:12 2026 +0000
+
+    fix: 웨이브아이 분석 엔진(analyze.py) 세로 촬영 및 세그먼트 최적화 반영
+
+[33mcommit 1df2ce13f2ce9eb021ac0a9ebc79096decaa9133[m
+Merge: 990c77d 82377ec
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Mon Nov 9 15:47:25 2026 +0900
+
+    Merge pull request #10 from H0o0NsEOK/feature/app-backend-integration
+    
+    Feature/app backend integration
+
+[33mcommit 82377ec79852aaff727aa3b0d63922dcd3510512[m[33m ([m[1;31morigin/feature/app-backend-integration[m[33m)[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 15:46:26 2026 +0900
+
+    docs: 앱 녹화 사양(CameraX 720p·60fps·8Mbps) 반영
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit c3a5d0d57bab2e10ab65b14f90750f1312d27bab[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 15:44:50 2026 +0900
+
+    feat(app): 녹화를 CameraX 직접 구현으로 교체 (720p·8Mbps·60fps·소리 없음)
+    
+    CommunityToolkit CameraView는 화질 지정이 안 돼 4K·48Mbps(30초 226MB)로 녹화됨.
+    기기 측정 결과: 1280x720, 59.3fps, 32초 30.9MB → 업로드 한도(50MB) 이내, 업로드·분석 등록까지 확인.
+    마이크 권한 불필요(소리 녹음 안 함)로 RECORD_AUDIO 다시 제거.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 95a401355741b427a575ddc6f391fbbd65cc09b4[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 15:26:05 2026 +0900
+
+    fix(app): 녹화에 필요한 마이크 권한 복구, 녹화 시작 실패 시 즉시 안내
+    
+    CameraView가 소리 트랙을 항상 녹음해 RECORD_AUDIO 없이는 녹화가 시작되지 않음(기기 로그로 확인).
+    녹화 파일이 없을 때 30초 뒤 '판단 보류'로 보이던 문제를 녹화 시작 직후 안내로 변경.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 990c77d5fb244b2bee0695dc1f13e0272998c604[m
+Merge: 55af252 e8295bf
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Mon Nov 9 15:15:44 2026 +0900
+
+    Merge pull request #9 from H0o0NsEOK/feature/app-backend-integration
+    
+    Feature/app backend integration
+
+[33mcommit e8295bfaf6fe48db13017ada4ad95e8e8dfe5700[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 15:02:27 2026 +0900
+
+    feat: 촬영 시간 60초 → 30초 변경, 로그인 문구를 이메일 전용으로 수정
+    
+    - 백엔드 영상 길이 허용 범위 55~65초 → 25~35초 (appsettings, MeasurementOptions, 테스트)
+    - 앱 MeasurementConfig.DurationSeconds 30, 데모 SQL·점검 스크립트·.http·API 명세 반영
+    - API 명세에 실제 업로드 한도(Supabase 무료 플랜 50MB) 기록
+    - 로그인 화면: Supabase는 이메일 로그인만 지원하므로 "이메일 또는 아이디" → "이메일"
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 8b987f3794f6e26a186c4cc87bc8b35252ef3a20[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 14:54:59 2026 +0900
+
+    fix(app): 영상 크기 검사를 측정 생성 전으로 이동
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 7bfaffdaf6e3e45a0bb77b5eee984a0732f83cab[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Mon Nov 9 05:52:32 2026 +0000
+
+    feat: improve face detection rate with histogram equalization and fine-tuned parameters
+
+[33mcommit 878937f9895b6e850e54ab1a6c2b67b6462f68d6[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Mon Nov 9 05:44:08 2026 +0000
+
+    feat: add face box sanity check (aspect ratio and size filters)
+
+[33mcommit 193441ef0409227e1553b5d6af27cb3e95c33126[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 14:39:17 2026 +0900
+
+    fix(app): 실제 업로드 한도(50MB) 사전 검사, 재시도 불가 오류 안내, 마이크 권한 제거
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 9634c115de9fe1ac189792e3b1c1b0dc12f71b2b[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Mon Nov 9 05:38:38 2026 +0000
+
+    fix: apply video orientation auto for cv2.VideoCapture
+
+[33mcommit 55af252e299d8e4eda21122b41c878265e89d087[m
+Merge: 3b29bf6 bafe7f7
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Mon Nov 9 14:35:13 2026 +0900
+
+    Merge pull request #8 from H0o0NsEOK/feature/app-backend-integration
+    
+    Feature/app backend integration
+
+[33mcommit f41c74e1c1171b2e757999182f349af94f35b518[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Mon Nov 9 05:29:34 2026 +0000
+
+    analyze.py: 얼굴 검출 입력 640px, minNeighbors=3 적용
+
+[33mcommit bafe7f78b12ba4fd0c05e63b2df751d0c898b16a[m
+Merge: 9b45ac3 3b29bf6
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 14:23:37 2026 +0900
+
+    merge: main(프론트 v3)을 병합하고 서버 연동을 v3 구조에 맞춤
+    
+    - 화면은 v3 그대로 사용, 이전 AppPages.cs 연동 코드는 제거
+    - v3 인터페이스(IAuthService/IRecordRepository/IAnalysisService)에 서버 구현 추가(ServerServices.cs)
+      AppConfig.UseServer=false로 기기 내 가짜 구현으로 되돌릴 수 있음
+    - 측정: 동의 확인 → 60초 녹화 → 업로드(진행률) → 분석 결과 조회, 실패 시 재시도
+    - 회원가입 시 VIDEO_UPLOAD·HEALTH_DATA 동의 기록, 마이페이지에 회원 탈퇴 추가
+    - 촬영 시간 30초 → 60초(팀 결정)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 9b45ac341cf2644123466be9d980ff7b905c2612[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 14:16:56 2026 +0900
+
+    feat(app): 앱-백엔드 연동 (로그인·동의·측정 업로드·결과·기록)
+    
+    - Services: AppConfig, AuthService(Supabase Auth, 토큰 자동 갱신), ApiClient(백엔드 API·Storage 직접 업로드), VideoProbe, AppNav
+    - 화면을 실제 데이터로 연결, 60초 녹화·업로드, 동의 화면 추가
+    - AndroidManifest: INTERNET, RECORD_AUDIO 권한
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 3b29bf69a35c7f88a0d38b6dcfd752eb41b920b0[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Mon Nov 9 13:01:00 2026 +0900
+
+    프론트 v3
+
+[33mcommit dc505782a837bc58c5fa8a06cf6e60aae3c7ffa4[m
+Merge: 1dec10a cce4e28
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Mon Nov 9 12:02:48 2026 +0900
+
+    Merge pull request #7 from H0o0NsEOK/feature/tests-ci-demo
+    
+    Feature/tests ci demo
+
+[33mcommit cce4e28541ba82d2095af66c876f8a7f7cc709ac[m[33m ([m[1;31morigin/feature/tests-ci-demo[m[33m)[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 12:00:28 2026 +0900
+
+    feat: 자동 테스트·CI·데모 데이터 추가, DB 명세서에 작업자 함수 반영
+    
+    - WaveEye.Api.Tests: 입력 검사·영상 메타데이터·동의 규칙·키 헤더 테스트 36개 (DB 불필요)
+    - GitHub Actions(backend-ci): PR마다 빌드·테스트·Docker 이미지 빌드 확인 (main 병합 = 배포 전 안전장치)
+    - dev_demo_data.sql / dev_demo_data_clear.sql: 앱 기록·추세·리포트 화면용 14일치 데모 데이터
+    - DB 요구사항정의서(docx)·테이블명세서(xlsx)에 작업자 함수 4개 반영
+    - MeasurementOptions 기본값을 팀 결정(60FPS, 24~65)에 맞춤
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 494b9c943d8e96edff8df0510826f1a993655a85[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 11:48:28 2026 +0900
+
+    docs: 배포 주소(Render) 반영
+    
+    - API 명세: 서버 주소를 https://waveeye-api.onrender.com으로, 무료 서버 첫 요청 지연 안내
+    - DEPLOY.md: 배포 완료 상태와 첫 배포 실패 원인(환경 변수 누락) 기록
+    - .http·README: 배포 서버로 테스트하는 방법 추가
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 1dec10a5c45efff46432cf8a2da5a513e4f98e72[m
+Merge: 20a4966 28ac42c
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Mon Nov 9 11:40:52 2026 +0900
+
+    Merge branch 'main' of https://github.com/H0o0NsEOK/WaveEye
+
+[33mcommit 20a4966f083e59103aeb4bcd5682efb1937d13c3[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Mon Nov 9 11:40:43 2026 +0900
+
+    앱 아이콘 이미지 적용_검사 버튼 진입 시 앱 강제종료 오류
+
+[33mcommit 28ac42ca3558ddfa462a251fdddd2038ac2e6b08[m
+Merge: f077299 8c380d4
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Mon Nov 9 11:09:08 2026 +0900
+
+    Merge pull request #6 from H0o0NsEOK/feature/deploy-ready
+    
+    Feature/deploy ready
+
+[33mcommit 8c380d44626ce27f8715788e0edbb2960ce083f7[m[33m ([m[1;31morigin/feature/deploy-ready[m[33m)[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 10:22:26 2026 +0900
+
+    feat: 추세용 기간 조회 API, 촬영 기준 반영, 배포 준비
+    
+    - GET /measurements에 from·to 기간 필터 추가
+    - GET /measurements/daily-summary: 날짜별 HR·RR 평균 (Asia/Seoul 기준, 추세 그래프·리포트용)
+    - 촬영 기준 팀 결정 반영: 60초(55~65), 60FPS(24~65 허용)
+    - 배포 준비: Dockerfile, .dockerignore, 프록시 헤더 처리(UseForwardedHeaders)
+    - 문서: DEPLOY.md(Render 배포 절차), API 명세에 새 API·720p 녹화 권고 추가
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 3be0096de16850a407a09b9552b99383f75f4db6[m
+Author: 유재홍 <woghd3033@gmail.com>
+Date:   Mon Nov 9 00:44:54 2026 +0000
+
+    분석 엔진 뼈대 추가 (POS HR, 가슴 OF RR, VALID/HOLD 판정)
+
+[33mcommit 850f4eae1cbbaa48a855192a536e9bca6f482334[m[33m ([m[1;31morigin/chore/dev-tools[m[33m)[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Mon Nov 9 09:29:09 2026 +0900
+
+    chore: 전체 흐름 점검 스크립트와 LAN 실행 옵션 추가
+
+[33mcommit f077299f11d7241bbfe548d6d5839b749135203c[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Mon Nov 9 09:11:01 2026 +0900
+
+    프론트 초안 v2
+
+[33mcommit 8084041b4b4b240a3d3c03d4b3da514014022ed7[m
+Merge: 48ae354 8dbf6de
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Fri Nov 6 17:49:46 2026 +0900
+
+    Merge pull request #5 from H0o0NsEOK/feature/analysis-results
+    
+    feat: 영상 자동 삭제·회원 탈퇴 API 및 팀용 문서 추가
+
+[33mcommit 8dbf6de98ca090b048e0ac10b1d05cb78fecffb2[m[33m ([m[1;31morigin/feature/analysis-results[m[33m)[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 17:15:12 2026 +0900
+
+    feat: 영상 자동 삭제·회원 탈퇴 API 및 팀용 문서 추가
+    
+    - VideoCleanupWorker: 분석 완료·실패·삭제된 측정의 영상을 Storage에서 삭제 (DEV_RETENTION 철회, 24시간 방치 업로드 포함)
+    - DELETE /me: 영상 삭제 → Auth 사용자 삭제 → DB CASCADE
+    - 탈퇴한 사용자의 옛 토큰은 401 ACCOUNT_NOT_FOUND
+    - 동의 철회 오류에 code 추가 (INVALID_PURPOSE, CONSENT_NOT_FOUND)
+    - 문서: API 명세(앱용), backend/README(팀원 설정)
+
+[33mcommit 48ae3548e6d4aacb0cdeeb48a5880450c15684bd[m
+Merge: ab6f1f0 3bcf973
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Fri Nov 6 15:42:46 2026 +0900
+
+    Merge pull request #4 from H0o0NsEOK/feature/analysis-results
+    
+    Feature/analysis results
+
+[33mcommit 3bcf973ee231c2b7fd5bb2d0d13f8f017c68536e[m
+Merge: fb4c66e ab6f1f0
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 15:41:52 2026 +0900
+
+    Merge remote-tracking branch 'origin/main' into feature/analysis-results
+
+[33mcommit fb4c66ec81ff2f9801b7a01cc24fb6e71b866820[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 15:41:51 2026 +0900
+
+    feat: 분석 결과 저장 (작업 중)
+
+[33mcommit ab6f1f042a245ba1121916b65b3d103daca3a42a[m
+Merge: 331bb23 2ac91e9
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Fri Nov 6 15:21:46 2026 +0900
+
+    Merge pull request #3 from H0o0NsEOK/feature/analysis-jobs
+    
+    feat: 업로드 확인 시 분석 작업 등록 (트랜잭션)
+
+[33mcommit 2ac91e9f5873b87455246e4c99e893b50b2db633[m[33m ([m[1;31morigin/feature/analysis-jobs[m[33m)[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 15:20:50 2026 +0900
+
+    feat: 업로드 확인 시 분석 작업 등록 (트랜잭션)
+    
+    - upload-complete에서 측정 UPLOADED 변경과 analysis_jobs 등록을 한 트랜잭션으로 처리
+    - 활성 모델 조회(ModelVersionRepository), 없으면 503 ANALYSIS_UNAVAILABLE
+    - 작업이 누락된 UPLOADED 측정은 재호출 시 복구
+    - 개발용 임시 모델 SQL 추가 (backend/sql/dev_seed_model_versions.sql)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 331bb235ea201e9006e32da3ff96f5c3b1d9cc10[m
+Author: 최가을 <67gaeul@gmail.com>
+Date:   Fri Nov 6 15:04:09 2026 +0900
+
+    프론트 초안.v1
+
+[33mcommit 16820aa8588067d54c56ea7483c181a933b44149[m
+Merge: 60f9398 e54198b
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Fri Nov 6 12:19:41 2026 +0900
+
+    Merge pull request #2 from H0o0NsEOK/feature/backend-setup
+    
+    Feature/backend setup
+
+[33mcommit e54198b08dff66a26574b746ac50332557d81e71[m[33m ([m[1;31morigin/feature/backend-setup[m[33m)[m
+Merge: ddb72d3 60f9398
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 12:16:46 2026 +0900
+
+    Merge remote-tracking branch 'origin/main' into feature/backend-setup
+    
+    # Conflicts:
+    #       .gitignore
+
+[33mcommit ddb72d3875eab7c4995b50b0d740895edf79e326[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 12:13:05 2026 +0900
+
+    feat: 측정 생성·업로드 확인 API 추가
+    
+    - POST /measurements: 필수 동의·한도 확인 후 측정 생성, 업로드 경로 발급
+      (clientRequestId로 중복 요청 방지)
+    - POST /measurements/{id}/upload-complete: storage.objects로 파일 존재·소유자·
+      크기·형식 확인, 메타데이터(길이·FPS·해상도) 검증 후 UPLOADED 처리
+    - GET /measurements/{id}: 측정 상태 조회
+    - ApiException + ProblemDetails로 오류 응답 형식 통일 (code 필드)
+    - 측정 한도·영상 검증 기준을 appsettings Measurement 섹션으로 분리 (일부 임시값)
+    - .gitignore에 영상 파일(*.mp4, *.mov) 추가
+
+[33mcommit 7879c66a3c1fbfea36ff500fdc350e310bfd3f62[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 12:03:08 2026 +0900
+
+    feat: 동의(consent) API 추가
+    
+    - GET /consents: 유효한 동의 목록과 필수 동의 충족 여부
+    - POST /consents: 동의 기록 (같은 목적·문구 버전이면 기존 기록 반환)
+    - POST /consents/{purpose}/withdraw: 동의 철회 (withdrawn_at 기록)
+    - Controller → Service → Repository 구조 첫 적용
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit f2b7c08b1fd534544f83baa46ddd5a4b08d5406f[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 11:55:02 2026 +0900
+
+    feat: Supabase JWT 인증 추가
+    
+    - JwtBearer로 Supabase Auth access token 검증 (ES256, OIDC discovery → JWKS)
+    - 기본 정책을 로그인 필수로 설정, /health와 OpenAPI 문서만 공개
+    - GET /me: 토큰의 사용자 ID·이메일 반환 (인증 확인용)
+    - User.GetUserId() 도우미 추가
+    - .http 로그인 테스트와 .env.example 양식 추가
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit bf61be90034d29f23b8c2330b33c745ec9e99362[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Fri Nov 6 11:38:02 2026 +0900
+
+    feat: 백엔드 기본 뼈대 및 DB 연결 확인 API 추가
+    
+    - ASP.NET Core Web API(.NET 10) 프로젝트와 솔루션 생성
+    - Npgsql + Dapper로 Supabase PostgreSQL 연결 (Session pooler)
+    - 연결 문자열은 user-secrets로 관리, appsettings.json에는 빈 자리만 둠
+    - GET /health: DB 연결·테이블 존재 확인 (200/503)
+    - CLAUDE.md 추가
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+[33mcommit 60f93988346ae0f556a73554c018a9e9060750f5[m
+Merge: 03183a0 eb484fc
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Fri Nov 6 11:32:26 2026 +0900
+
+    Merge pull request #1 from H0o0NsEOK/chore/gitignore-video
+    
+    chore: 영상·정답 데이터·외부 코드 gitignore 추가
+
+[33mcommit eb484fc68814215d4363dbe3dcd53329b72daffa[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Fri Nov 6 02:30:23 2026 +0000
+
+    chore: 영상·정답 데이터·외부 코드 gitignore 추가
+
+[33mcommit 03183a0de4e1ce61b6824837a7bb7f5b8d5a43e5[m
+Author: jaehong5570 <woghd3033@gmail.com>
+Date:   Fri Nov 6 01:23:44 2026 +0000
+
+    feat: ai 폴더에 코랩 파일 추가 완료
+
+[33mcommit 755591d9899760751f5b4d528e6f5c2178e0a540[m
+Author: 김석훈 <seokhunkim123@gmail.com>
+Date:   Thu Nov 5 17:14:05 2026 +0900
+
+       init: 프로젝트 폴더 구조 및 설계 문서 추가
+
+[33mcommit 38a2b66c4defe2fa89fef039057e0361c883abb3[m
+Author: H0o0NsEOK <tjrgnsrla1427@gmail.com>
+Date:   Thu Nov 5 16:59:23 2026 +0900
+
+    Initial commit
