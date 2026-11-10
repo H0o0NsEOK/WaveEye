@@ -10,15 +10,19 @@
 ## Colab에서 실행하기
 
 ### 0. 처음 한 번: 비밀값 등록
-Colab 왼쪽의 **열쇠 아이콘(보안 비밀)** 에서 아래 2개를 추가하고 "노트북 액세스"를 켭니다.
+Colab 왼쪽의 **열쇠 아이콘(보안 비밀)** 에서 아래 3개를 추가하고 "노트북 액세스"를 켭니다.
 
 | 이름 | 값 |
 |---|---|
+| `GITHUB_TOKEN` | 저장소를 받기 위한 본인 GitHub 토큰 (아래 만드는 법) |
 | `DATABASE_URL` | DB 접속 주소 (백엔드 담당에게 1:1로 받기) |
 | `SUPABASE_SERVICE_ROLE_KEY` | 영상 다운로드용 키 (백엔드 담당에게 1:1로 받기) |
 
 > ⚠️ 두 값 모두 DB 전체 권한입니다. **노트북 셀에 직접 붙여 넣지 마세요.**
-> 셀에 쓰면 노트북을 저장·커밋할 때 값이 함께 올라갑니다. (GitHub 토큰도 같은 방법으로 보안 비밀에 넣어 쓰세요.)
+> 셀에 쓰면 노트북을 저장·커밋할 때 값이 함께 올라갑니다. GitHub 토큰도 마찬가지입니다(2026-11-10 노트북에 토큰이 들어가 재발급한 일이 있었습니다).
+
+**GitHub 토큰 만드는 법**: GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic)
+→ 권한은 **`repo`** 하나만, 만료일은 시연(12/16) 이후로. 본인의 모든 저장소에 접근하는 권한이므로 보안 비밀에만 넣습니다.
 
 백엔드 담당은 자기 PC에서 아래 명령으로 값을 **화면에 표시하지 않고 클립보드로** 복사할 수 있습니다.
 ```powershell
@@ -27,11 +31,25 @@ backend\scripts\copy-worker-secret.ps1 -Name ServiceRoleKey   # SUPABASE_SERVICE
 ```
 
 ### 1. 준비 (Colab 세션을 새로 열 때마다)
-WaveEye 저장소가 `/content/WaveEye`에 받아져 있어야 합니다(기존 노트북의 clone 셀).
+WaveEye 저장소를 받습니다. 이미 받아 둔 세션이면 최신으로 갱신합니다.
 ```python
-!git clone -q --depth 1 https://github.com/ubicomplab/rPPG-Toolbox /content/rPPG-Toolbox
+import os, subprocess
+from google.colab import userdata
+
+REPO, DEST = "https://github.com/H0o0NsEOK/WaveEye.git", "/content/WaveEye"
+env = dict(os.environ, GIT_TOKEN=userdata.get("GITHUB_TOKEN"), GIT_TERMINAL_PROMPT="0")
+helper = "credential.helper=!f() { echo username=x-access-token; echo password=$GIT_TOKEN; }; f"
+cmd = (["git", "-C", DEST, "-c", helper, "pull", "-q"] if os.path.isdir(DEST + "/.git")
+       else ["git", "-c", helper, "clone", "-q", "--depth", "1", REPO, DEST])
+r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+print("저장소 준비 완료" if r.returncode == 0 else "실패: " + r.stderr[-300:])
+
+!git clone -q --depth 1 https://github.com/ubicomplab/rPPG-Toolbox /content/rPPG-Toolbox 2>/dev/null
 !pip -q install "psycopg[binary]"
 ```
+> 토큰을 주소(`https://토큰@github.com/...`)에 넣지 않고 git의 인증 도우미로만 넘깁니다.
+> 그래서 오류가 나도 출력에 토큰이 찍히지 않고, `.git/config`에도 남지 않습니다.
+> **`!git clone https://{토큰}@...` 방식은 쓰지 마세요** — 출력·노트북·설정 파일에 토큰이 남습니다.
 
 ### 2. 비밀값 불러오기
 ```python
@@ -45,7 +63,7 @@ os.environ["SUPABASE_SERVICE_ROLE_KEY"] = userdata.get("SUPABASE_SERVICE_ROLE_KE
 ```python
 !python /content/WaveEye/ai/worker/worker.py
 ```
-정상이면 이렇게 나옵니다. 멈추려면 셀의 **정지 버튼**을 누릅니다.
+정상이면 이렇게 나옵니다. 작업자는 **셀이 실행 중인 동안 계속** 5초마다 대기 작업을 확인합니다(끝나지 않는 것이 정상). 멈추려면 셀의 **정지 버튼**을 누릅니다.
 ```
 [10:01:40] 작업자 시작. 대기 작업을 확인합니다. (종료: Ctrl+C 또는 정지 버튼)
 [10:01:40] 작업 시작 ed53dac5-… (시도 1회차, 측정 60d112af-…)
@@ -53,6 +71,11 @@ os.environ["SUPABASE_SERVICE_ROLE_KEY"] = userdata.get("SUPABASE_SERVICE_ROLE_KE
 [10:02:01] 결과 SAVED: HR 72.7 (3/3) · RR 13.9 (3/3) · 18.9초
 ```
 `HR 72.7 (3/3)`은 "구간 3개 중 3개가 유효, 평균 72.7"이라는 뜻입니다.
+
+### 세션과 작업자
+- 작업자는 **Colab 세션이 살아 있는 동안만** 동작합니다. 탭을 닫거나 오래 두면(무료 기준 약 1시간 반 미사용, 최대 12시간) 세션이 끊기고 작업자도 멈춥니다.
+- 꺼져 있는 동안 들어온 측정은 대기 상태로 쌓였다가, 다시 켜면 차례로 처리됩니다. 테스트할 때만 켜도 됩니다.
+- 시연 때는 미리 켜고 탭을 열어 둡니다.
 
 ## 실행 옵션
 
@@ -88,3 +111,6 @@ os.environ["SUPABASE_SERVICE_ROLE_KEY"] = userdata.get("SUPABASE_SERVICE_ROLE_KE
 앱에서 실제로 촬영한 영상(32초, 1280×720, 59fps, 30.9MB)으로 작업 확보 → 다운로드 → 분석 → 저장까지 실행:
 HR 3/3 구간 유효(평균 72.7), RR 3/3 구간 유효(평균 13.9), 분석 18.9초(CPU). DB 저장 내용 확인 후 되돌림(ROLLBACK).
 RR은 구간별 값 차이가 컸습니다(20.6 / 8.0 / 13.0) — 엔진 쪽 확인이 필요합니다.
+
+Colab에서 실제 대기 작업 2건 처리(2026-11-10): 둘 다 SAVED. 분석 시간 110.5초·54.6초(Colab CPU, 이 PC Docker보다 느림).
+두 번째 측정은 HR 구간값이 52.1 / 96.1 / 71.0으로 크게 흔들렸는데 모두 VALID로 판정됨 — 유효 판정 기준 확인 필요.
