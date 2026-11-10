@@ -174,7 +174,7 @@ public static class ReportPdf
         var page = doc.StartPage(info)!;
         var c = page.Canvas!;
         var ink = new Android.Graphics.Paint { AntiAlias = true, Color = Android.Graphics.Color.Rgb(21, 45, 67) };
-        var teal = new Android.Graphics.Paint { AntiAlias = true, Color = Android.Graphics.Color.Rgb(8, 127, 135) };
+        var teal = new Android.Graphics.Paint { AntiAlias = true, Color = Android.Graphics.Color.Rgb(21, 101, 208) };
         var body = new Android.Graphics.Paint { AntiAlias = true, Color = Android.Graphics.Color.Rgb(97, 117, 133) };
         ink.TextSize = 24; ink.FakeBoldText = true;
         c.DrawText("WaveEye 건강 리포트", 48, 72, ink);
