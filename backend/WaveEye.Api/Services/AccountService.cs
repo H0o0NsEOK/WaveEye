@@ -17,6 +17,7 @@ public class AccountService(
     AccountRepository accountRepository,
     SupabaseStorageClient storageClient,
     SupabaseAuthAdminClient authAdminClient,
+    KakaoUnlinkClient kakaoClient,
     ILogger<AccountService> logger)
 {
     public async Task DeleteAccountAsync(Guid userId, CancellationToken ct)
@@ -30,6 +31,9 @@ public class AccountService(
 
         try
         {
+            // 0) 카카오 가입자인지 먼저 확인 (사용자를 지우면 이 정보도 사라짐)
+            var kakaoUserId = await FindKakaoUserIdSafeAsync(userId, ct);
+
             // 1) 영상 파일 전부 삭제
             var files = await accountRepository.ListUserFilesAsync(MeasurementOptions.Bucket, userId, ct);
             await storageClient.DeleteAsync(MeasurementOptions.Bucket, files, ct);
@@ -38,12 +42,45 @@ public class AccountService(
             await authAdminClient.DeleteUserAsync(userId, ct);
 
             logger.LogInformation("회원 탈퇴 완료. UserId={UserId}, 삭제한 파일 {FileCount}개", userId, files.Count);
+
+            // 3) 카카오 연결 끊기 (탈퇴가 끝난 뒤에만, 실패해도 탈퇴는 완료)
+            if (kakaoUserId is not null) await UnlinkKakaoAsync(kakaoUserId, userId, ct);
         }
         catch (HttpRequestException ex)
         {
             logger.LogError(ex, "회원 탈퇴 실패. UserId={UserId}", userId);
             throw ApiException.ServiceUnavailable("ACCOUNT_DELETION_FAILED",
                 "탈퇴 처리 중 문제가 생겼습니다. 잠시 후 다시 시도하세요.");
+        }
+    }
+
+    /// <summary>카카오 회원번호 조회. 실패해도 탈퇴는 막지 않는다(연결 끊기만 건너뜀).</summary>
+    private async Task<string?> FindKakaoUserIdSafeAsync(Guid userId, CancellationToken ct)
+    {
+        try { return await accountRepository.FindKakaoUserIdAsync(userId, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "카카오 회원번호 조회 실패, 연결 끊기를 건너뜁니다. UserId={UserId}", userId);
+            return null;
+        }
+    }
+
+    /// <summary>카카오 연결 끊기. 키가 없거나 실패하면 로그만 남긴다(회원번호는 로그에 남기지 않음).</summary>
+    private async Task UnlinkKakaoAsync(string kakaoUserId, Guid userId, CancellationToken ct)
+    {
+        if (!kakaoClient.IsConfigured)
+        {
+            logger.LogWarning("Kakao:AdminKey가 없어 카카오 연결 끊기를 건너뜁니다. UserId={UserId}", userId);
+            return;
+        }
+        try
+        {
+            await kakaoClient.UnlinkAsync(kakaoUserId, ct);
+            logger.LogInformation("카카오 연결 끊기 완료. UserId={UserId}", userId);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning(ex, "카카오 연결 끊기 실패(탈퇴는 완료). UserId={UserId}", userId);
         }
     }
 }
