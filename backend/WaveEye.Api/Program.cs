@@ -35,6 +35,8 @@ builder.Services.Configure<MeasurementOptions>(
     builder.Configuration.GetSection(MeasurementOptions.SectionName));
 builder.Services.Configure<CleanupOptions>(
     builder.Configuration.GetSection(CleanupOptions.SectionName));
+builder.Services.Configure<KakaoOptions>(
+    builder.Configuration.GetSection(KakaoOptions.SectionName));
 
 var supabaseUrl = builder.Configuration[$"{SupabaseOptions.SectionName}:Url"];
 if (string.IsNullOrWhiteSpace(supabaseUrl))
@@ -90,6 +92,8 @@ builder.Services.AddScoped<AccountService>();
 // Supabase 관리 API(Storage·Auth) 호출용 HttpClient (AddHttpClient: 연결을 재사용하도록 HttpClient를 관리해 준다)
 builder.Services.AddHttpClient<SupabaseStorageClient>();
 builder.Services.AddHttpClient<SupabaseAuthAdminClient>();
+// 카카오 연결 끊기(회원 탈퇴 시) 호출용
+builder.Services.AddHttpClient<KakaoUnlinkClient>();
 
 // 영상 삭제·정리 백그라운드 작업 (서버가 켜져 있는 동안 주기적으로 실행)
 builder.Services.AddHostedService<VideoCleanupWorker>();

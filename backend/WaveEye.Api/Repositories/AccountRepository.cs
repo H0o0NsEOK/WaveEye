@@ -26,4 +26,20 @@ public class AccountRepository(NpgsqlDataSource dataSource)
             new { Bucket = bucket, Prefix = $"{userId}/%" }, cancellationToken: ct));
         return rows.AsList();
     }
+
+    /// <summary>카카오로 가입한 사용자면 카카오 회원번호, 아니면 null (읽기 전용)</summary>
+    public async Task<string?> FindKakaoUserIdAsync(Guid userId, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT provider_id
+              FROM auth.identities
+             WHERE user_id = @UserId
+               AND provider = 'kakao'
+             LIMIT 1
+            """;
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        return await connection.QuerySingleOrDefaultAsync<string?>(new CommandDefinition(sql,
+            new { UserId = userId }, cancellationToken: ct));
+    }
 }
