@@ -19,6 +19,8 @@
     <MauiIcon Include="Resources\AppIcon\appicon.png" Color="#FFFFFF" />
     <!-- 실행 직후 시스템 스플래시: 피그마 스플래시의 청록 로고 -->
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#F5F8FA" BaseSize="128,128" />
+    <!-- 화면 이미지(카카오 로그인 버튼 등). 파일명은 영문 소문자·숫자·밑줄만 사용 -->
+    <MauiImage Include="Resources\Images\*" />
     <MauiFont Include="Resources\Fonts\*" />
     <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

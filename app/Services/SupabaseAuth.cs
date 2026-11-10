@@ -17,6 +17,10 @@ public static class SupabaseAuth
     const string ExpiresKey = "auth_expires_at";
     const string UserIdKey = "auth_user_id";
     const string EmailKey = "auth_email";
+    const string NicknameKey = "auth_nickname";
+
+    /// <summary>카카오 로그인 후 앱으로 돌아오는 주소(Supabase Redirect URLs와 AuthCallbackActivity에 같은 값 등록)</summary>
+    public const string KakaoCallbackUri = "waveeye://auth-callback";
 
     static readonly HttpClient Http = new() { BaseAddress = new Uri(AppConfig.SupabaseUrl), Timeout = TimeSpan.FromSeconds(30) };
     static readonly SemaphoreSlim RefreshLock = new(1, 1);
@@ -25,6 +29,9 @@ public static class SupabaseAuth
     /// <summary>로그인 기록이 있는지 (앱 시작 화면 결정용. 토큰 유효성은 API 호출 때 확인)</summary>
     public static bool IsSignedIn => Preferences.Default.ContainsKey(UserIdKey);
     public static string? Email => Preferences.Default.Get<string?>(EmailKey, null);
+
+    /// <summary>카카오 닉네임(카카오 로그인 사용자만). 기기에만 보관하며 DB에는 저장하지 않는다.</summary>
+    public static string? Nickname => Preferences.Default.Get<string?>(NicknameKey, null);
 
     public static Task SignInAsync(string email, string password) =>
         RequestSessionAsync("/auth/v1/token?grant_type=password", new { email = email.Trim(), password });
@@ -75,6 +82,7 @@ public static class SupabaseAuth
         Preferences.Default.Remove(ExpiresKey);
         Preferences.Default.Remove(UserIdKey);
         Preferences.Default.Remove(EmailKey);
+        Preferences.Default.Remove(NicknameKey);
     }
 
     /// <summary>
@@ -110,6 +118,65 @@ public static class SupabaseAuth
         {
             RefreshLock.Release();
         }
+    }
+
+    /// <summary>
+    /// 카카오 로그인 (Supabase Auth의 Kakao provider).
+    /// 앱 안에서 카카오 로그인 화면을 열고, 로그인이 끝나면 waveeye://auth-callback 으로 돌아온 토큰을 저장한다.
+    /// 사용자가 로그인 화면을 닫으면 TaskCanceledException이 발생한다(호출한 쪽에서 조용히 무시).
+    /// </summary>
+    public static async Task SignInWithKakaoAsync()
+    {
+        var authorize = new Uri($"{AppConfig.SupabaseUrl}/auth/v1/authorize?provider=kakao&redirect_to={Uri.EscapeDataString(KakaoCallbackUri)}");
+        var result = await WebAuthenticator.Default.AuthenticateAsync(authorize, new Uri(KakaoCallbackUri));
+
+        if (result.Properties.TryGetValue("error_description", out var reason) || result.Properties.ContainsKey("error"))
+        {
+            System.Diagnostics.Debug.WriteLine($"[WaveEye] kakao login error: {reason}");
+            throw new ApiException(400, "KAKAO_LOGIN_FAILED", "카카오 로그인을 완료하지 못했어요. 다시 시도해 주세요.");
+        }
+        if (!result.Properties.TryGetValue("access_token", out var access) ||
+            !result.Properties.TryGetValue("refresh_token", out var refresh))
+            throw new ApiException(400, "KAKAO_LOGIN_FAILED", "카카오 로그인을 완료하지 못했어요. 다시 시도해 주세요.");
+        int.TryParse(result.Properties.GetValueOrDefault("expires_in"), out var expiresIn);
+
+        // 돌아온 주소에는 사용자 정보가 없어서, 받은 토큰으로 사용자 정보를 한 번 조회한다
+        string body;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/auth/v1/user");
+            request.Headers.Add("apikey", AppConfig.SupabasePublishableKey);
+            request.Headers.Authorization = new("Bearer", access);
+            using var response = await Http.SendAsync(request);
+            body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode) throw ToAuthError(response, body);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new ApiException(0, "NETWORK_ERROR", "인터넷 연결을 확인해 주세요.");
+        }
+
+        var user = JsonSerializer.Deserialize<AuthUser>(body, Json);
+        await SaveSessionAsync(new AuthSession(access, refresh, expiresIn > 0 ? expiresIn : 3600, user));
+
+        var nickname = ReadNickname(body);
+        if (nickname is null) Preferences.Default.Remove(NicknameKey);
+        else Preferences.Default.Set(NicknameKey, nickname);
+    }
+
+    /// <summary>Supabase 사용자 정보(user_metadata)에서 카카오 닉네임을 읽는다. 없으면 null.</summary>
+    static string? ReadNickname(string userJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(userJson);
+            if (!doc.RootElement.TryGetProperty("user_metadata", out var meta) || meta.ValueKind != JsonValueKind.Object) return null;
+            foreach (var key in new[] { "nickname", "name", "full_name", "preferred_username", "user_name" })
+                if (meta.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()))
+                    return v.GetString()!.Trim();
+        }
+        catch (JsonException) { }
+        return null;
     }
 
     static ApiException SessionExpired() => new(401, "SESSION_EXPIRED", "로그인이 만료됐어요. 다시 로그인해 주세요.");
