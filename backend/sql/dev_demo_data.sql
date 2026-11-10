@@ -80,7 +80,7 @@ BEGIN
              CASE WHEN v_hold AND s = 10 THEN NULL ELSE round(v_base_hr + (random() * 4 - 2)::numeric, 2) END,
              CASE WHEN v_hold AND s = 10 THEN 'HOLD' ELSE 'VALID' END,
              CASE WHEN v_hold AND s = 10 THEN 0.25 ELSE round((0.75 + random() * 0.2)::numeric, 3) END,
-             CASE WHEN v_hold AND s = 10 THEN 'LOW_SIGNAL_QUALITY' ELSE NULL END
+             CASE WHEN v_hold AND s = 10 THEN 'LOW_PERIODICITY' ELSE NULL END
         FROM generate_series(0, 20, 5) AS s;
 
       -- RR: 20초 구간, 10초 간격 → 2개 (30초 영상)
