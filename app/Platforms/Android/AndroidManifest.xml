@@ -5,5 +5,9 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
-  <application android:allowBackup="false" android:supportsRtl="true" />
+  <!-- 앱 아이콘: WaveEye.csproj의 MauiIcon(appicon.png)으로 생성되는 리소스를 지정 -->
+  <application android:allowBackup="false"
+               android:supportsRtl="true"
+               android:icon="@mipmap/appicon"
+               android:roundIcon="@mipmap/appicon_round" />
 </manifest>
