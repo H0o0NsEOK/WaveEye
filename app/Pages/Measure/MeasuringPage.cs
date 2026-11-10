@@ -179,11 +179,11 @@ public sealed class MeasuringPage : WePage
                 return null;
             }
             catch (ApiException ex) when (ex.Code is "VIDEO_TOO_LARGE" or "CONSENT_REQUIRED" or "INVALID_VIDEO_METADATA" or "INVALID_VIDEO_SIZE" or "INVALID_VIDEO_TYPE"
-                                       or "ANALYSIS_UNAVAILABLE" or "DAILY_LIMIT_EXCEEDED" or "TOO_MANY_IN_PROGRESS" or "MEASUREMENT_FAILED")
+                                       or "ANALYSIS_UNAVAILABLE" or "DAILY_LIMIT_EXCEEDED" or "TOO_MANY_IN_PROGRESS" or "MEASUREMENT_FAILED" or "ANALYSIS_FAILED")
             {
                 // 다시 보내도 같은 결과인 오류 → 재시도 대신 안내 후 홈으로
                 DeleteQuietly(capture.VideoPath);
-                await Notify("측정 결과를 보내지 못했어요", ex.Message);
+                await Notify(ex.Code == "ANALYSIS_FAILED" ? "분석하지 못했어요" : "측정 결과를 보내지 못했어요", ex.Message);
                 await MainTabsPage.GoHomeAsync();
                 return null;
             }

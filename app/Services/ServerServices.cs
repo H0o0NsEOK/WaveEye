@@ -164,7 +164,11 @@ public sealed class ServerAnalysisService : IAnalysisService
             var r = await ApiClient.GetResultAsync(m.MeasurementId);
             if (r.Status == MeasurementStatus.Completed) return ServerMapping.ToOutcome(r, capture.StartedAt);
             if (r.Status == MeasurementStatus.Failed)
+            {
+                if (ServerMapping.IsSystemFailure(r.FailureCode))
+                    throw new ApiException(422, "ANALYSIS_FAILED", "영상을 분석하는 중 문제가 생겼어요. 다시 측정해 주세요.");
                 return new AnalysisOutcome { HoldReason = ServerMapping.ToHoldReason(r.FailureCode) };
+            }
             if (DateTime.UtcNow > deadline) throw new AnalysisPendingException(m.MeasurementId);
             await Task.Delay(PollInterval, ct);
         }
@@ -206,10 +210,26 @@ public static class ServerMapping
         s?.Segments.Where(x => x.HoldReason != null).GroupBy(x => x.HoldReason!)
             .OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
 
-    /// <summary>서버 실패 코드·보류 사유 → 화면이 아는 사유. 모르는 코드는 '신호 부족'으로 안내한다.</summary>
+    /// <summary>
+    /// 서버 실패 코드·보류 사유 → 화면이 아는 사유. 코드는 분석 엔진(ai/engine/analyze.py) 기준이다(팀 결정 2026-11-10).
+    ///   NO_FACE(얼굴을 못 찾음) · ROI_LOST(구간의 절반 이상 얼굴을 놓침)        → 얼굴 위치
+    ///   LOW_PERIODICITY(규칙적인 신호가 안 보임) · OUT_OF_RANGE(값이 범위 밖) → 신호 부족
+    /// 엔진은 움직임·조명을 구분하지 않으므로 그 두 카드는 점검 항목으로만 보인다. 모르는 코드는 '신호 부족'.
+    /// </summary>
     public static string ToHoldReason(string? code) => code switch
     {
+        "NO_FACE" or "ROI_LOST" => HoldReason.FaceNotDetected,
+        "LOW_PERIODICITY" or "OUT_OF_RANGE" => HoldReason.LowSnr,
         HoldReason.FaceNotDetected or HoldReason.ExcessiveMotion or HoldReason.LowLight or HoldReason.LowSnr or HoldReason.FrameDrop => code,
         _ => HoldReason.LowSnr,
     };
+
+    /// <summary>
+    /// 촬영 품질 문제가 아니라 영상·분석 자체가 실패한 코드인지.
+    /// (엔진: 영상을 못 읽음·너무 짧음·분석 오류 / 작업자: 다운로드 실패·시간 초과 등)
+    /// 이때는 품질 안내 화면 대신 "분석하지 못했어요, 다시 측정" 안내를 보여 준다.
+    /// </summary>
+    public static bool IsSystemFailure(string? code) => code is
+        "VIDEO_UNREADABLE" or "VIDEO_TOO_SHORT" or "ANALYSIS_ERROR" or "INVALID_RESULT"
+        or "VIDEO_NOT_FOUND" or "DOWNLOAD_FAILED" or "WORKER_ERROR" or "LEASE_EXPIRED";
 }
