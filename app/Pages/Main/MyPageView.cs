@@ -5,12 +5,13 @@ public sealed class MyPageView : ContentView
 {
     readonly MainTabsPage host;
     readonly Label email = Ui.Text("", 13, C.Body);
+    readonly Label name = Ui.Text("WaveEye 사용자", 19, C.Ink, true);
 
     public MyPageView(MainTabsPage host)
     {
         this.host = host;
         var avatar = Ui.IconBadge("user", 64, 30, C.Teal, C.Mint, 32);
-        var who = Ui.V(4, Ui.Text("WaveEye 사용자", 19, C.Ink, true), email);
+        var who = Ui.V(4, name, email);
         who.VerticalOptions = LayoutOptions.Center;
         var top = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 16 };
         top.Add(avatar, 0, 0);
@@ -38,7 +39,11 @@ public sealed class MyPageView : ContentView
         Content = new ScrollView { Content = stack };
     }
 
-    public void Bind() => email.Text = AppServices.UserEmail;
+    public void Bind()
+    {
+        email.Text = AppServices.UserEmail;
+        name.Text = AppConfig.UseServer && SupabaseAuth.Nickname is { } nick ? nick : "WaveEye 사용자";
+    }
 
     /// <summary>
     /// 회원 탈퇴(DELETE /me). 서버가 영상 → 계정 → 측정·동의 기록 순으로 모두 지운다. 되돌릴 수 없어 두 번 확인한다.

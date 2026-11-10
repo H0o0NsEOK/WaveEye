@@ -29,9 +29,11 @@ public sealed class IntroPage : WePage
             Ui.Gap(8),
             Ui.Caption("웰니스용 추정치로, 의료 진단이나 정상·비정상 판단에 사용할 수 없어요."));
 
-        var bottom = Ui.V(4,
-            new ActionButton("로그인으로 이어가기").OnClick(() => _ = Nav.Push(new LoginPage())),
-            Ui.SplitLink("계정이 없으신가요?", "회원가입", () => _ = Nav.Push(new SignupPage())));
+        var bottom = Ui.V(10, new ActionButton("로그인으로 이어가기").OnClick(() => _ = Nav.Push(new LoginPage())));
+        if (AppConfig.UseServer) bottom.Add(new KakaoButton().OnClick(() => _ = KakaoLogin.StartAsync(this)));
+        var signup = Ui.SplitLink("계정이 없으신가요?", "회원가입", () => _ = Nav.Push(new SignupPage()));
+        signup.Margin = new Thickness(0, -6, 0, 0);
+        bottom.Add(signup);
 
         Content = Ui.Screen(null, content, bottom);
     }

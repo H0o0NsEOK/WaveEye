@@ -39,7 +39,13 @@ public sealed class LoginPage : WePage
         password.Entry.TextChanged += (_, _) => Refresh();
         password.Entry.Completed += async (_, _) => await SubmitAsync();
 
-        var bottom = Ui.V(10, submit, new ActionButton("회원가입", false).OnClick(() => _ = Nav.Replace(new SignupPage())));
+        var bottom = Ui.V(10, submit);
+        if (AppConfig.UseServer)
+        {
+            bottom.Add(KakaoButton.OrDivider());
+            bottom.Add(new KakaoButton().OnClick(() => _ = KakaoLogin.StartAsync(this)));
+        }
+        bottom.Add(new ActionButton("회원가입", false).OnClick(() => _ = Nav.Replace(new SignupPage())));
         Content = Ui.Screen(Ui.TopBar("로그인", () => _ = Nav.Pop()), content, bottom);
         Refresh();
     }

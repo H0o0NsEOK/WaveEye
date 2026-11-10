@@ -5,6 +5,12 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <!-- 카카오 로그인: Android 11 이상에서 앱 안 로그인 화면(Custom Tabs)을 열기 위해 필요 -->
+  <queries>
+    <intent>
+      <action android:name="android.support.customtabs.action.CustomTabsService" />
+    </intent>
+  </queries>
   <!-- 앱 아이콘: WaveEye.csproj의 MauiIcon(appicon.png)으로 생성되는 리소스를 지정 -->
   <application android:allowBackup="false"
                android:supportsRtl="true"
