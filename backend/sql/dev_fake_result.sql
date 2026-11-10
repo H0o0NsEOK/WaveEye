@@ -43,7 +43,7 @@ BEGIN
          CASE WHEN s = 25 THEN NULL ELSE 70 + (s % 7) END,
          CASE WHEN s = 25 THEN 'HOLD' ELSE 'VALID' END,
          CASE WHEN s = 25 THEN 0.20 ELSE 0.85 END,
-         CASE WHEN s = 25 THEN 'LOW_SIGNAL_QUALITY' ELSE NULL END
+         CASE WHEN s = 25 THEN 'LOW_PERIODICITY' ELSE NULL END
     FROM generate_series(0, 50, 5) AS s;
 
   -- RR 구간: 시작 0, 10, 20, 30초 (호흡은 느려서 구간을 길게)

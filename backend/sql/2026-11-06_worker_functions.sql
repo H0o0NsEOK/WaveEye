@@ -123,7 +123,7 @@ $$;
 -- 3) 결과 저장 (한 트랜잭션) -------------------------------------------
 --   p_segments 형식(JSON 배열):
 --   [ {"signal_type":"HR","start_ms":0,"end_ms":10000,"value":72.5,"status":"VALID","signal_quality":0.91,"hold_reason":null},
---     {"signal_type":"HR","start_ms":5000,"end_ms":15000,"value":null,"status":"HOLD","signal_quality":0.2,"hold_reason":"LOW_SIGNAL_QUALITY"},
+--     {"signal_type":"HR","start_ms":5000,"end_ms":15000,"value":null,"status":"HOLD","signal_quality":0.2,"hold_reason":"LOW_PERIODICITY"},
 --     {"signal_type":"RR", ...} ]
 --   돌려주는 값:
 --     'SAVED'               저장 완료 (작업 SUCCEEDED, 서비스 작업이면 측정 COMPLETED)

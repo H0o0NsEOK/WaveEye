@@ -135,13 +135,16 @@
   "hr": { "meanValue": 72.60, "validCount": 10, "totalCount": 11, "validRatio": 0.909,
           "segments": [
             { "startMs": 0, "endMs": 10000, "value": 70.00, "status": "VALID", "signalQuality": 0.85, "holdReason": null },
-            { "startMs": 25000, "endMs": 35000, "value": null, "status": "HOLD", "signalQuality": 0.20, "holdReason": "LOW_SIGNAL_QUALITY" } ] },
+            { "startMs": 25000, "endMs": 35000, "value": null, "status": "HOLD", "signalQuality": 0.20, "holdReason": "LOW_PERIODICITY" } ] },
   "rr": { "meanValue": 14.75, "validCount": 4, "totalCount": 4, "validRatio": 1.000, "segments": [ … ] } }
 ```
 - `hr`·`rr`는 `status`가 `COMPLETED`일 때만 채워집니다. 그 외에는 `null`입니다.
 - HR 단위는 bpm, RR 단위는 회/분입니다. `meanValue`는 **VALID 구간만의 평균**이고, 유효 구간이 없으면 `null`입니다.
 - `HOLD` 구간은 신호 품질이 낮아 값을 내지 않은 구간이며, `holdReason`에 이유가 있습니다.
-- `status: FAILED`면 `failureCode`에 실패 이유가 옵니다(목록은 AI 담당과 확정 예정. 예: `VIDEO_UNREADABLE`).
+- `status: FAILED`면 `failureCode`에 실패 이유가 옵니다. 코드는 분석 엔진 기준입니다(전체 목록: `docs/작업자_연동_가이드.md`).
+  - `NO_FACE` → 얼굴 위치 안내
+  - `VIDEO_UNREADABLE`, `VIDEO_TOO_SHORT`, `ANALYSIS_ERROR`, `INVALID_RESULT`, `VIDEO_NOT_FOUND`, `DOWNLOAD_FAILED`, `WORKER_ERROR`, `LEASE_EXPIRED` → "분석하지 못했어요, 다시 측정"
+- 구간의 `holdReason`: `ROI_LOST`(얼굴 위치), `LOW_PERIODICITY`·`OUT_OF_RANGE`·`ANALYSIS_ERROR`(신호 부족). 구간은 20초 길이·5초 간격이라 30초 영상에서 신호별 3개입니다.
 
 **`GET /measurements?limit=20&before=…`** → 200 (최신순)
 ```json
