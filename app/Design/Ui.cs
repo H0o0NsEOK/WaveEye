@@ -190,17 +190,32 @@ public static class Ui
         return g;
     }
 
-    /// <summary>피그마 로고: 청록 둥근 사각 + 맥파 선 + 'WaveEye'. (앱 아이콘 이미지와 별개)</summary>
+    /// <summary>
+    /// 앱 대표 이미지(앱 아이콘)를 화면에 표시한다. 별도 그림·파일 없이 아이콘 원본 하나를 재사용한다.
+    /// "waveeye_logo.png"는 WaveEye.csproj의 MauiSplashScreen(Link)이 appicon.png로 만드는 이미지라,
+    /// 앱 아이콘·시작 화면·이 로고가 모두 같은 파일에서 나온다.
+    /// appicon.png는 둥근 사각형이 캔버스의 66%를 차지하므로(휴대폰 아이콘 모양 자르기 여유),
+    /// 이미지를 그만큼 크게 놓고 바깥 투명 여백을 음수 여백으로 상쇄해 사각형이 box 크기로 보이게 한다.
+    /// </summary>
     public static View LogoMark(double box = 40)
-        => new Border
+    {
+        const double plateRatio = 0.66;
+        double size = box / plateRatio, pad = (size - box) / 2;
+        var image = new Image
         {
-            WidthRequest = box,
-            HeightRequest = box,
-            BackgroundColor = C.Teal,
-            StrokeThickness = 0,
-            StrokeShape = new MShapes.RoundRectangle { CornerRadius = box * 0.27 },
-            Content = Icons.Get("pulse", box * 0.66, Colors.White, 2.4),
+            Source = AppLogoImage,
+            WidthRequest = size,
+            HeightRequest = size,
+            Margin = new Thickness(-pad),
+            Aspect = Aspect.AspectFit,
+            InputTransparent = true,
         };
+        SemanticProperties.SetDescription(image, "WaveEye");
+        return image;
+    }
+
+    /// <summary>앱 대표 이미지의 리소스 이름 (WaveEye.csproj의 MauiSplashScreen Link와 같아야 함)</summary>
+    public const string AppLogoImage = "waveeye_logo.png";
 
     public static View Logo(double box = 40, double fontSize = 23)
     {
