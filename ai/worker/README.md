@@ -49,8 +49,12 @@ r = subprocess.run(cmd, env=env, capture_output=True, text=True)
 print("저장소 준비 완료" if r.returncode == 0 else "실패: " + r.stderr[-300:])
 
 !git clone -q --depth 1 https://github.com/ubicomplab/rPPG-Toolbox /content/rPPG-Toolbox 2>/dev/null
-!pip -q install "psycopg[binary]"
+!pip -q uninstall -y opencv-python opencv-contrib-python opencv-python-headless
+!pip -q install "opencv-python-headless<5" "psycopg[binary]"
 ```
+> **OpenCV는 4.x로 맞춥니다.** Colab에 기본으로 깔린 OpenCV가 5.x이면 엔진이 쓰는 얼굴 검출기(`CascadeClassifier`)가 없어
+> 모든 분석이 `ANALYSIS_ERROR`로 실패합니다(2026-11-11 실제로 발생). 기본 패키지 3개가 같은 `cv2` 폴더를 함께 쓰기 때문에
+> 먼저 모두 지우고 4.x 하나만 설치합니다. 작업자는 시작할 때 이를 확인해, 맞지 않으면 작업을 맡지 않고 멈춥니다.
 > 토큰을 주소(`https://토큰@github.com/...`)에 넣지 않고 git의 인증 도우미로만 넘깁니다.
 > 그래서 오류가 나도 출력에 토큰이 찍히지 않고, `.git/config`에도 남지 않습니다.
 > **`!git clone https://{토큰}@...` 방식은 쓰지 마세요** — 출력·노트북·설정 파일에 토큰이 남습니다.
