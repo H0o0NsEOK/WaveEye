@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using WaveEye.Api.Models.Dtos;
 using WaveEye.Api.Repositories;
 
@@ -9,6 +10,7 @@ namespace WaveEye.Api.Controllers;
 [ApiController]
 [Route("health")]
 [AllowAnonymous] // 기본 정책이 "로그인 필수"이므로 명시적으로 열어 둔다.
+[DisableRateLimiting] // 감시 서비스(UptimeRobot)가 주기적으로 부르므로 요청 횟수 제한에서 뺀다.
 public class HealthController(HealthRepository healthRepository, ILogger<HealthController> logger)
     : ControllerBase
 {
