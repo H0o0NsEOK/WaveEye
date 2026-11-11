@@ -34,6 +34,8 @@ public sealed class LocalAnalysisService : IAnalysisService
                 RrPerMin = Math.Round(13 + rnd.NextDouble() * 4),
                 HrValidRatio = Math.Round(0.82 + rnd.NextDouble() * 0.15, 2),
                 RrValidRatio = Math.Round(0.80 + rnd.NextDouble() * 0.15, 2),
+                HrValidCount = 3, HrTotalCount = 3,
+                RrValidCount = rnd.Next(1, 4), RrTotalCount = 3,
             };
             return new AnalysisOutcome { Record = record };
         }

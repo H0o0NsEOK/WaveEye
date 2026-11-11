@@ -43,6 +43,7 @@ public static class Dialog
     /// <summary>열린 팝업이 있으면 취소로 닫고 true. 안드로이드 뒤로 가기 처리용.</summary>
     public static bool TryDismiss(Page page)
     {
+        page = Resolve(page);
         if (!Open.TryGetValue(page, out var list) || list.Count == 0) return false;
         Close(page, list[^1], list[^1].CancelValue);
         return true;
@@ -51,6 +52,7 @@ public static class Dialog
     static Task<string?> ShowAsync(Page page, string title, string? message, DialogTone tone,
                                    string primary, string? secondary, IReadOnlyList<string> options, string? cancelValue)
     {
+        page = Resolve(page);
         // 화면 바탕이 Grid가 아니면(예외적인 경우) 시스템 기본 알림창으로 대신한다
         if ((page as ContentPage)?.Content is not Grid root) return FallbackAsync(page, title, message, primary, secondary, options);
 
@@ -64,6 +66,17 @@ public static class Dialog
         root.Add(session.Overlay);
         Open.GetOrCreateValue(page).Add(session);
         return session.Result.Task;
+    }
+
+    /// <summary>앱 전체 틀(NavigationPage)이나 창의 페이지가 넘어오면, 지금 보이는 화면을 찾아 그 위에 띄운다.</summary>
+    static Page Resolve(Page page)
+    {
+        while (true)
+        {
+            if (page is NavigationPage nav && nav.CurrentPage is { } current) { page = current; continue; }
+            if (page.Navigation.ModalStack.LastOrDefault() is { } modal && !ReferenceEquals(modal, page)) { page = modal; continue; }
+            return page;
+        }
     }
 
     static void Close(Page page, Session session, string? value)

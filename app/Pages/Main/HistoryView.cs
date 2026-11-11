@@ -82,9 +82,9 @@ public sealed class HistoryView : ContentView
 
     async Task DeleteFailedAsync(PendingMeasurement p)
     {
-        var page = Window?.Page ?? Application.Current?.Windows.FirstOrDefault()?.Page;
+        Page? page = MainTabsPage.Instance ?? Window?.Page;
         if (page is null) return;
-        if (!await page.DisplayAlertAsync("알림 지우기", "분석하지 못한 측정을 지울까요? 결과가 없는 측정이라 기록에는 영향이 없어요.", "지우기", "취소")) return;
+        if (!await Dialog.ConfirmAsync(page, "알림 지우기", "분석하지 못한 측정을 지울까요? 결과가 없는 측정이라 기록에는 영향이 없어요.", "지우기", "취소")) return;
         try
         {
             await AppServices.Records.DeletePendingAsync(p);

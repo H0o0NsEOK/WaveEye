@@ -218,10 +218,20 @@ public static class ServerMapping
             HrHoldReason = MainHoldReason(r.Hr),
             RrHoldReason = MainHoldReason(r.Rr),
         };
+        ApplyCounts(record, r);
         // 두 값 모두 판단 보류면 수치 대신 품질 확인 화면으로
         return record.IsValid
             ? new AnalysisOutcome { Record = record }
             : new AnalysisOutcome { HoldReason = ToHoldReason(record.HrHoldReason ?? record.RrHoldReason) };
+    }
+
+    /// <summary>분석 결과의 구간 개수(유효/전체)를 기록에 채운다. 기록 상세 화면이 결과를 다시 받아올 때도 쓴다.</summary>
+    public static void ApplyCounts(MeasurementRecord record, MeasurementResult r)
+    {
+        record.HrValidCount = r.Hr?.ValidCount ?? 0;
+        record.HrTotalCount = r.Hr?.TotalCount ?? 0;
+        record.RrValidCount = r.Rr?.ValidCount ?? 0;
+        record.RrTotalCount = r.Rr?.TotalCount ?? 0;
     }
 
     /// <summary>HOLD 구간에서 가장 많이 나온 사유</summary>

@@ -5,6 +5,7 @@ namespace WaveEye.Services;
 /// - MeasuredAt        ↔ measurement_sessions.measured_at
 /// - HrBpm / RrPerMin  ↔ measurement_summaries.mean_value (signal_type = HR / RR). 판단 보류면 null
 /// - HrValidRatio 등    ↔ measurement_summaries.valid_ratio
+/// - HrValidCount·HrTotalCount 등 ↔ measurement_summaries.valid_count·total_count (측정 안정도 표시용. 0 = 모름)
 /// - HrHoldReason 등    ↔ analysis_segments.hold_reason (대표 사유)
 /// </summary>
 public sealed class MeasurementRecord
@@ -15,6 +16,13 @@ public sealed class MeasurementRecord
     public double? RrPerMin { get; set; }
     public double HrValidRatio { get; set; }
     public double RrValidRatio { get; set; }
+    public int HrValidCount { get; set; }
+    public int HrTotalCount { get; set; }
+    public int RrValidCount { get; set; }
+    public int RrTotalCount { get; set; }
+
+    /// <summary>구간 개수를 알고 있는지(서버 결과를 받은 기록만 앎. 기록 목록 API는 평균값만 준다)</summary>
+    public bool HasSegmentCounts => HrTotalCount > 0 || RrTotalCount > 0;
     public string? HrHoldReason { get; set; }
     public string? RrHoldReason { get; set; }
 

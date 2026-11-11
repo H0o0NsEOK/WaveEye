@@ -16,10 +16,15 @@ public sealed class ResultPage : WePage
                 Ui.Text("카메라 기반 신호 변화의 개념도예요. 실제 원시 데이터나 심전도(ECG)가 아니에요.", 12, C.Body, false, 1.5)),
             C.Surface, C.Line, 24, new Thickness(20, 18));
 
+        // 측정 안정도: 낮은 값이 있으면 다시 측정 안내, 안정도를 표시했다면 뜻풀이 한 줄
+        var stabilityNotes = new VerticalStackLayout { Spacing = 0 };
+        if (Widgets.LowStabilityNote(record) is { } lowNote) { stabilityNotes.Add(Ui.Gap(12)); stabilityNotes.Add(lowNote); }
+        if (record.HasSegmentCounts) { stabilityNotes.Add(Ui.Gap(10)); stabilityNotes.Add(Widgets.StabilityCaption()); }
+
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Eyebrow("03 / 측정 완료"), Ui.Gap(8), Ui.Title("오늘의 리듬을 확인해 보세요", 24), Ui.Gap(14),
             Ui.Text(Widgets.DateLong(record.MeasuredAt), 14, C.Body), Ui.Gap(14),
-            Widgets.MetricPair(record, true, "BPM", "품질 양호"), Ui.Gap(16),
+            Widgets.MetricPair(record, true, "BPM", "품질 양호", showStability: true), stabilityNotes, Ui.Gap(16),
             signal, Ui.Gap(18),
             Ui.Body("이 결과는 카메라 기반 웰니스 추정값이에요. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
