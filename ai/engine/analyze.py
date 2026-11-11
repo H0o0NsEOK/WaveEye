@@ -54,6 +54,21 @@ def _git_hash(path):
 
 
 # ---------- 영상 읽기 ----------
+def _faces(cascade, gs, s, W, H):
+    """gs(축소 영상)에서 얼굴 후보를 찾고 비율·크기 조건을 통과한 것만 돌려준다."""
+    ms = max(30, int(0.25 * gs.shape[1]))
+    det = cascade.detectMultiScale(gs, scaleFactor=1.05, minNeighbors=2, minSize=(ms, ms))
+    out = []
+    for (x, y, w, h) in det:
+        rx, ry, rw, rh = x / s, y / s, w / s, h / s
+        if not (0.6 <= rw / float(rh) <= 1.5):
+            continue
+        if rw < W * 0.1 or rh < H * 0.1 or rw > W * 0.8 or rh > H * 0.8:
+            continue
+        out.append((x, y, w, h))
+    return out
+
+
 def _scan(path, every):
     """1차 pass: fps, 프레임 수, 얼굴 검출 결과."""
     cap = _open(path)
@@ -74,25 +89,13 @@ def _scan(path, every):
             H, W = f.shape[:2]      # idx=0은 항상 read이므로 f가 있음
         if idx % every == 0:
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-            # 조명 보정(히스토그램 평탄화)으로 인식률 향상
-            g = cv2.equalizeHist(g)
             s = 640.0 / W if W > 640 else 1.0
             gs = cv2.resize(g, (int(W * s), int(H * s))) if s != 1.0 else g
-            # scaleFactor를 1.05로 촘촘하게, minNeighbors를 2로 낮춰 감도 상향
-            det = cascade.detectMultiScale(gs, scaleFactor=1.1, minNeighbors=2, minSize=(30, 30))
-            valid_det = []
-            for (x, y, w, h) in det:
-                rx, ry, rw, rh = x / s, y / s, w / s, h / s
-                # 1. 가로세로 비율 체크 (0.6 ~ 1.5)
-                aspect = rw / float(rh)
-                if not (0.6 <= aspect <= 1.5):
-                    continue
-                # 2. 화면 크기 대비 최소/최대 크기 체크 (10% ~ 80%)
-                if rw < W * 0.1 or rh < H * 0.1:
-                    continue
-                if rw > W * 0.8 or rh > H * 0.8:
-                    continue
-                valid_det.append((x, y, w, h))
+            # 1차: 전처리 없이 검출 (강한 측면 조명에서는 히스토그램 평탄화가 얼굴 특징을 지움)
+            valid_det = _faces(cascade, gs, s, W, H)
+            if not valid_det:
+                # 보조: 어두운 영상 등을 위해 히스토그램 평탄화 후 재시도
+                valid_det = _faces(cascade, cv2.equalizeHist(gs), s, W, H)
 
             if len(valid_det):
                 x, y, w, h = max(valid_det, key=lambda b: b[2] * b[3])
