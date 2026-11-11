@@ -79,12 +79,14 @@ public sealed class MainTabsPage : WePage
         if (current == TabHistory) history.Bind();
         else if (current == TabMy) my.Bind();
         else home.Bind();
+        UpdatePendingPolling();
     }
 
     protected override async void OnAppearing()
     {
         base.OnAppearing();
         Instance = this;
+        onScreen = true;
         RefreshCurrent();   // 가지고 있는 목록으로 먼저 그리고
         try
         {
@@ -95,6 +97,48 @@ public sealed class MainTabsPage : WePage
         {
             await ServerErrors.ShowAsync(this, ex, "기록을 불러오지 못했어요");
         }
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        onScreen = false;   // 타이머는 다음 주기에 스스로 멈춘다
+    }
+
+    // ---- 분석 중인 측정 자동 새로 고침 ----
+    // 기록 탭을 보고 있고 분석 대기·분석 중인 측정이 있을 때만 10초마다 서버 목록을 다시 받는다.
+    // 분석이 끝나면(또는 다른 탭·화면으로 가면) 타이머가 멈추므로 평소에는 요청이 늘지 않는다.
+    static readonly TimeSpan PendingPollInterval = TimeSpan.FromSeconds(10);
+    bool onScreen, polling, pollBusy;
+
+    bool ShouldPoll => onScreen && current == TabHistory && AppServices.Records.Pending.Any(p => !p.Failed);
+
+    void UpdatePendingPolling()
+    {
+        if (polling || !ShouldPoll) return;
+        polling = true;
+        Dispatcher.StartTimer(PendingPollInterval, () =>
+        {
+            if (!ShouldPoll) { polling = false; return false; }
+            _ = PollPendingAsync();
+            return true;
+        });
+    }
+
+    async Task PollPendingAsync()
+    {
+        if (pollBusy) return;
+        pollBusy = true;
+        try
+        {
+            await AppServices.Records.RefreshAsync();
+            if (current == TabHistory) history.Bind(keepDay: true);
+        }
+        catch
+        {
+            // 잠깐의 네트워크 문제는 무시하고 다음 주기에 다시 시도한다(오류 안내는 화면을 다시 열 때 한다)
+        }
+        finally { pollBusy = false; }
     }
 
     /// <summary>화면 전체를 덮는 오버레이(바텀시트)를 띄운다.</summary>
