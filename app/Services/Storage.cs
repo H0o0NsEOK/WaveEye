@@ -108,6 +108,12 @@ public interface IRecordRepository
     /// <summary>서버에서 목록을 새로 받아온다(기기 내 구현은 할 일 없음).</summary>
     Task RefreshAsync();
     Task DeleteAsync(string userEmail, MeasurementRecord record);
+
+    /// <summary>분석 대기·분석 중·최근 실패한 측정(RefreshAsync 때 함께 받음). 기기 내 구현은 항상 비어 있다.</summary>
+    IReadOnlyList<PendingMeasurement> Pending => Array.Empty<PendingMeasurement>();
+
+    /// <summary>결과가 없는 측정 삭제(실패 카드 지우기). 기기 내 구현은 할 일 없음.</summary>
+    Task DeletePendingAsync(PendingMeasurement pending) => Task.CompletedTask;
 }
 
 public sealed class LocalRecordRepository : IRecordRepository

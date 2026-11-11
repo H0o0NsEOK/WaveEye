@@ -58,13 +58,17 @@ public sealed class ServerRecordRepository : IRecordRepository
 {
     const int PageSize = 50;
     const int MaxPages = 10;   // 최대 500건 (최근 1년)
+    static readonly TimeSpan FailedShownFor = TimeSpan.FromHours(24);
     List<MeasurementRecord> cache = new();
+    List<PendingMeasurement> pending = new();
 
     public IReadOnlyList<MeasurementRecord> All(string userEmail) => cache;
+    public IReadOnlyList<PendingMeasurement> Pending => pending;
 
     public async Task RefreshAsync()
     {
         var list = new List<MeasurementRecord>();
+        var waiting = new List<PendingMeasurement>();
         DateTime? before = null;
         var from = DateTimeOffset.UtcNow.AddDays(-366);
         for (int page = 0; page < MaxPages; page++)
@@ -72,7 +76,15 @@ public sealed class ServerRecordRepository : IRecordRepository
             var res = await ApiClient.ListMeasurementsAsync(PageSize, from: from, before: before);
             foreach (var m in res.Items)
             {
-                // 기록 화면에는 분석이 끝나 값이 있는 측정만 보여 준다(분석 중·실패는 제외)
+                // 아직 결과가 없는 측정은 기록 목록(추이·리포트 계산에도 쓰임)과 따로 모은다.
+                // CREATED(업로드 전)는 측정 화면이 처리 중이거나 버려진 것이라 보여 주지 않는다.
+                var at = ServerMapping.ToLocal(m.CreatedAt);
+                if (m.Status is MeasurementStatus.Uploaded or MeasurementStatus.Analyzing)
+                    waiting.Add(new PendingMeasurement { MeasurementId = m.MeasurementId, MeasuredAt = at, Waiting = m.Status == MeasurementStatus.Uploaded });
+                else if (m.Status == MeasurementStatus.Failed && at > DateTime.Now - FailedShownFor)
+                    waiting.Add(new PendingMeasurement { MeasurementId = m.MeasurementId, MeasuredAt = at, Failed = true });
+
+                // 기록 화면에는 분석이 끝나 값이 있는 측정만 보여 준다
                 if (m.Status != MeasurementStatus.Completed || (m.HrMean is null && m.RrMean is null)) continue;
                 list.Add(new MeasurementRecord
                 {
@@ -86,6 +98,13 @@ public sealed class ServerRecordRepository : IRecordRepository
             before = res.NextBefore;
         }
         cache = list.OrderByDescending(r => r.MeasuredAt).ToList();
+        pending = waiting.OrderByDescending(p => p.MeasuredAt).ToList();
+    }
+
+    public async Task DeletePendingAsync(PendingMeasurement item)
+    {
+        await ApiClient.DeleteMeasurementAsync(item.MeasurementId);
+        pending.RemoveAll(p => p.MeasurementId == item.MeasurementId);
     }
 
     public Task SaveAsync(string userEmail, MeasurementRecord record)

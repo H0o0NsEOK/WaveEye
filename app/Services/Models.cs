@@ -22,6 +22,20 @@ public sealed class MeasurementRecord
     public bool QualityGood => HrBpm.HasValue && RrPerMin.HasValue;
 }
 
+/// <summary>
+/// 기록 탭 맨 위에 보여 줄 "아직 결과가 없는" 측정. 서버 measurements.status에 대응한다.
+/// - UPLOADED  → Waiting(분석 대기: 작업자가 아직 가져가지 않음)
+/// - ANALYZING → 분석 중
+/// - FAILED    → Failed(최근 24시간 안에 실패한 측정만. 결과가 없어 기록 목록에는 없으므로 여기서 알려 준다)
+/// </summary>
+public sealed class PendingMeasurement
+{
+    public Guid MeasurementId { get; init; }
+    public DateTime MeasuredAt { get; init; }
+    public bool Waiting { get; init; }
+    public bool Failed { get; init; }
+}
+
 /// <summary>판단 보류 사유 코드(DB: analysis_segments.hold_reason).</summary>
 public static class HoldReason
 {
