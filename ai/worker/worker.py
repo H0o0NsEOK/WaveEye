@@ -59,6 +59,23 @@ def log(message):
     print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
 
 
+def check_opencv():
+    """엔진이 쓰는 얼굴 검출기가 있는지 시작할 때 확인한다.
+    OpenCV 5에는 CascadeClassifier가 없어 모든 분석이 ANALYSIS_ERROR가 되는데,
+    이 코드는 재시도하지 않으므로 그대로 두면 들어오는 측정이 전부 실패로 확정된다.
+    작업을 맡기 전에 멈춰서 측정이 대기 상태로 남게 한다."""
+    try:
+        import cv2
+    except ImportError:
+        sys.exit('OpenCV가 없습니다. 설치: pip install "opencv-python-headless<5"')
+    if not hasattr(cv2, "CascadeClassifier"):
+        sys.exit(
+            f"OpenCV {cv2.__version__}에는 얼굴 검출기(CascadeClassifier)가 없어 분석할 수 없습니다. 4.x로 바꾼 뒤 다시 실행하세요.\n"
+            "  pip uninstall -y opencv-python opencv-contrib-python opencv-python-headless\n"
+            '  pip install "opencv-python-headless<5"'
+        )
+
+
 def load_engine():
     """분석 엔진의 analyze 함수를 가져온다.
     저장소 구조(ai/engine/analyze.py)와, 두 파일을 같은 폴더에 올린 경우를 모두 지원한다."""
@@ -280,6 +297,7 @@ def main():
     parser.add_argument("--file", help="DB 없이 영상 파일 하나만 분석해 결과 출력")
     args = parser.parse_args()
 
+    check_opencv()
     analyze = load_engine()
     if args.file:
         analyze_file(analyze, args.file)
