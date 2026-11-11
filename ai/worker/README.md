@@ -10,15 +10,17 @@
 ## Colab에서 실행하기
 
 ### 0. 처음 한 번: 비밀값 등록
-Colab 왼쪽의 **열쇠 아이콘(보안 비밀)** 에서 아래 3개를 추가하고 "노트북 액세스"를 켭니다.
+Colab 왼쪽의 **열쇠 아이콘(보안 비밀)** 에서 아래 4개를 추가하고 "노트북 액세스"를 켭니다.
 
-| 이름 | 값 |
-|---|---|
-| `GITHUB_TOKEN` | 저장소를 받기 위한 본인 GitHub 토큰 (아래 만드는 법) |
-| `DATABASE_URL` | DB 접속 주소 (백엔드 담당에게 1:1로 받기) |
-| `SUPABASE_SERVICE_ROLE_KEY` | 영상 다운로드용 키 (백엔드 담당에게 1:1로 받기) |
+| 이름 | 값 | 할 수 있는 일 |
+|---|---|---|
+| `GITHUB_TOKEN` | 저장소를 받기 위한 본인 GitHub 토큰 (아래 만드는 법) | — |
+| `DATABASE_URL` | 작업자 전용 DB 계정 주소 (백엔드 담당에게 1:1로 받기) | 작업 함수 4개 호출만 (테이블 직접 조회·수정 불가) |
+| `WORKER_EMAIL` | 작업자 전용 로그인 이메일 (백엔드 담당에게 받기) | 측정 영상 읽기만 |
+| `WORKER_PASSWORD` | 위 계정 비밀번호 (백엔드 담당에게 1:1로 받기) | — |
 
-> ⚠️ 두 값 모두 DB 전체 권한입니다. **노트북 셀에 직접 붙여 넣지 마세요.**
+> 2026-11-11부터 **작업자 전용 계정**을 씁니다. 예전의 `SUPABASE_SERVICE_ROLE_KEY`(최고 권한 키)와 `postgres` 주소는 지워 주세요.
+> 새 계정은 권한이 좁아서, 값이 새더라도 DB를 지우거나 다른 정보를 읽을 수 없습니다. 그래도 **노트북 셀에 직접 붙여 넣지 마세요.**
 > 셀에 쓰면 노트북을 저장·커밋할 때 값이 함께 올라갑니다. GitHub 토큰도 마찬가지입니다(2026-11-10 노트북에 토큰이 들어가 재발급한 일이 있었습니다).
 
 **GitHub 토큰 만드는 법**: GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → Generate new token (classic)
@@ -26,8 +28,10 @@ Colab 왼쪽의 **열쇠 아이콘(보안 비밀)** 에서 아래 3개를 추가
 
 백엔드 담당은 자기 PC에서 아래 명령으로 값을 **화면에 표시하지 않고 클립보드로** 복사할 수 있습니다.
 ```powershell
-backend\scripts\copy-worker-secret.ps1 -Name DatabaseUrl      # DATABASE_URL 값
-backend\scripts\copy-worker-secret.ps1 -Name ServiceRoleKey   # SUPABASE_SERVICE_ROLE_KEY 값
+backend\scripts\setup-worker-account.ps1                       # 처음 한 번: 작업자 계정 만들기 (아래 "작업자 전용 계정" 참고)
+backend\scripts\copy-worker-secret.ps1 -Name WorkerDatabaseUrl # DATABASE_URL 값
+backend\scripts\copy-worker-secret.ps1 -Name WorkerEmail       # WORKER_EMAIL 값
+backend\scripts\copy-worker-secret.ps1 -Name WorkerPassword    # WORKER_PASSWORD 값
 ```
 
 ### 1. 준비 (Colab 세션을 새로 열 때마다)
@@ -55,9 +59,10 @@ print("저장소 준비 완료" if r.returncode == 0 else "실패: " + r.stderr[
 ```python
 import os
 from google.colab import userdata
-os.environ["DATABASE_URL"] = userdata.get("DATABASE_URL")
-os.environ["SUPABASE_SERVICE_ROLE_KEY"] = userdata.get("SUPABASE_SERVICE_ROLE_KEY")
+for name in ("DATABASE_URL", "WORKER_EMAIL", "WORKER_PASSWORD"):
+    os.environ[name] = userdata.get(name)
 ```
+작업자를 실행했을 때 `영상 내려받기: 작업자 전용 계정 사용`이 나오면 새 계정으로 동작하는 것입니다.
 
 ### 3. 실행
 ```python
@@ -104,6 +109,21 @@ os.environ["SUPABASE_SERVICE_ROLE_KEY"] = userdata.get("SUPABASE_SERVICE_ROLE_KE
 | 엔진이 분석 불가로 판단 (`NO_FACE`, `VIDEO_UNREADABLE`, `VIDEO_TOO_SHORT`, `ANALYSIS_ERROR`, `INVALID_RESULT`) | 재시도 없이 최종 실패 | `NO_FACE`는 "얼굴 위치" 안내, 나머지는 "분석하지 못했어요, 다시 측정" |
 | 영상 다운로드 실패 (`DOWNLOAD_FAILED`), 예상 못 한 오류 (`WORKER_ERROR`) | 최대 3회까지 다시 시도 | 계속 분석 중 → 3회 모두 실패하면 "분석하지 못했어요" |
 | 분석 도중 작업자가 꺼짐 | — (5분 뒤 자동으로 대기 상태로 돌아가 다시 처리됨) | 분석 중 |
+
+## 작업자 전용 계정 (2026-11-11)
+
+| 계정 | 종류 | 권한 |
+|---|---|---|
+| `waveeye_worker` | DB 역할 | 작업 함수 4개 실행만. 함수는 `SECURITY DEFINER`라 함수 안에서만 테이블을 다룸 |
+| `waveeye-worker@example.com` | Supabase Auth 사용자 | Storage 정책 `video_select_worker`로 측정 영상 **읽기만** |
+
+**처음 만들 때 (백엔드 담당, 한 번만)**
+1. Supabase SQL Editor 새 창에서 `backend/sql/2026-11-11_worker_role.sql` 실행
+2. 내 PC에서 `backend\scripts\setup-worker-account.ps1` 실행 → 비밀번호를 만들어 user-secrets에 저장하고, Auth 사용자를 만들고, DB에 넣을 SQL을 클립보드에 복사
+3. SQL Editor 새 창에 붙여 넣고 실행(비밀번호는 평문이 아니라 SCRAM 해시로 들어감). 실행 후 창은 저장하지 말고 닫기
+4. `copy-worker-secret.ps1`로 값 3개를 Colab 보안 비밀에 넣기
+
+**값이 새었을 때**: `setup-worker-account.ps1 -Rotate` → 3번 → Colab 값 교체. 이 계정만 바뀌므로 백엔드 서버는 영향이 없습니다.
 
 ## 다른 PC에서 실행할 때 주의
 - **OpenCV는 4.x**를 써야 합니다(`pip install "opencv-python-headless<5"`). 5.0에서는 엔진이 쓰는 얼굴 검출기(`CascadeClassifier`)가 없어 모든 분석이 `ANALYSIS_ERROR`로 실패합니다.
