@@ -7,6 +7,7 @@ using WaveEye.Api.Background;
 using WaveEye.Api.Clients;
 using WaveEye.Api.Errors;
 using WaveEye.Api.Options;
+using WaveEye.Api.RateLimiting;
 using WaveEye.Api.Repositories;
 using WaveEye.Api.Services;
 
@@ -37,6 +38,10 @@ builder.Services.Configure<CleanupOptions>(
     builder.Configuration.GetSection(CleanupOptions.SectionName));
 builder.Services.Configure<KakaoOptions>(
     builder.Configuration.GetSection(KakaoOptions.SectionName));
+
+// 요청 횟수 제한(로그인 사용자별·IP별 1분 한도, 넘으면 429). 설정은 appsettings.json "RateLimit"
+var rateLimitOptions = builder.Configuration.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>() ?? new RateLimitOptions();
+builder.Services.AddWaveEyeRateLimiter(rateLimitOptions);
 
 var supabaseUrl = builder.Configuration[$"{SupabaseOptions.SectionName}:Url"];
 if (string.IsNullOrWhiteSpace(supabaseUrl))
@@ -134,6 +139,7 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseAuthentication(); // 요청의 토큰을 읽어 "누구인지" 확인
+app.UseRateLimiter();    // 요청 횟수 제한 — 인증 뒤에 두어야 로그인 사용자를 사용자 ID별로 셀 수 있다
 app.UseAuthorization();  // 그 사람이 이 API를 써도 되는지 확인
 
 app.MapControllers();

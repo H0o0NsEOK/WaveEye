@@ -13,12 +13,15 @@ internal static class TestHelpers
     /// 테스트가 "코드 기본값"이 아니라 "실제로 서버가 쓰는 값"을 확인하게 하려는 것이다
     /// (누가 appsettings.json의 촬영 기준을 실수로 바꾸면 테스트가 실패한다).
     /// </summary>
-    public static MeasurementOptions LoadMeasurementOptions()
+    public static MeasurementOptions LoadMeasurementOptions() => LoadOptions<MeasurementOptions>(MeasurementOptions.SectionName);
+
+    /// <summary>실제 appsettings.json의 한 섹션을 설정 클래스로 읽는다.</summary>
+    public static T LoadOptions<T>(string sectionName) where T : new()
     {
         var path = FindApiFile("appsettings.json");
         var config = new ConfigurationBuilder().AddJsonFile(path).Build();
-        var options = new MeasurementOptions();
-        config.GetSection(MeasurementOptions.SectionName).Bind(options);
+        var options = new T();
+        config.GetSection(sectionName).Bind(options);
         return options;
     }
 

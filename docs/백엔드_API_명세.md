@@ -39,6 +39,7 @@
 | `INVALID_CAPTURE_INFO` | 400 | captureInfo가 객체가 아니거나 4000자 초과 | 버그 |
 | `TOO_MANY_IN_PROGRESS` | 429 | 진행 중인 측정이 3개 이상 | "이전 측정이 끝난 뒤 다시" |
 | `DAILY_LIMIT_EXCEEDED` | 429 | 24시간 측정 20회 초과 | "내일 다시" |
+| `RATE_LIMITED` | 429 | 1분 요청 한도 초과(로그인 사용자 120회, 비로그인 IP당 30회, `/health` 제외). `Retry-After` 헤더에 기다릴 초 | "잠시 후 다시". 정상 사용(결과 대기 4초 간격 등)으로는 나오지 않음 |
 | `MEASUREMENT_NOT_FOUND` | 404 | 없거나, 남의 것이거나, 삭제된 측정 | 목록 새로고침 |
 | `VIDEO_NOT_UPLOADED` | 409 | 업로드 전에 upload-complete 호출 | 업로드 후 재시도 |
 | `INVALID_VIDEO_METADATA` | 400 | 길이 25~35초 밖, FPS 24~65 밖, 짧은 변 480px 미만 | 다시 촬영 |
