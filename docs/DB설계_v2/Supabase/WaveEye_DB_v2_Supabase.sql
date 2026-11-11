@@ -492,3 +492,29 @@ GRANT  EXECUTE ON FUNCTION public.worker_extend_lease(uuid, integer, integer)   
 GRANT  EXECUTE ON FUNCTION public.worker_save_result(uuid, integer, jsonb, integer) TO service_role;
 GRANT  EXECUTE ON FUNCTION public.worker_fail_job(uuid, integer, varchar, boolean)  TO service_role;
 
+
+
+-- ------------------------------------------------------------------
+-- 분석 작업자 전용 계정 (2026-11-11, 적용 스크립트: backend/sql/2026-11-11_worker_role.sql)
+-- 작업자(Colab)가 postgres·service_role 대신 쓰는 최소 권한 계정.
+--   - 작업 함수 4개를 SECURITY DEFINER로 바꿔, 함수 안에서만 테이블을 다루게 한다(작업자 역할에는 테이블 권한 없음).
+--   - DB 역할 waveeye_worker: 함수 4개 실행만. 비밀번호는 스크립트가 SCRAM 해시로 설정(이 파일에는 없음).
+--   - Storage: 작업자 전용 Auth 사용자만 측정 영상을 읽을 수 있는 정책 video_select_worker.
+--     사용자 ID는 환경마다 달라 backend/scripts/setup-worker-account.ps1이 만든다.
+-- ------------------------------------------------------------------
+ALTER FUNCTION public.worker_claim_job(integer)                         SECURITY DEFINER;
+ALTER FUNCTION public.worker_extend_lease(uuid, integer, integer)       SECURITY DEFINER;
+ALTER FUNCTION public.worker_save_result(uuid, integer, jsonb, integer) SECURITY DEFINER;
+ALTER FUNCTION public.worker_fail_job(uuid, integer, varchar, boolean)  SECURITY DEFINER;
+
+CREATE ROLE waveeye_worker LOGIN NOINHERIT CONNECTION LIMIT 8;
+ALTER ROLE waveeye_worker SET statement_timeout = '60s';
+GRANT USAGE ON SCHEMA public TO waveeye_worker;
+GRANT EXECUTE ON FUNCTION public.worker_claim_job(integer)                         TO waveeye_worker;
+GRANT EXECUTE ON FUNCTION public.worker_extend_lease(uuid, integer, integer)       TO waveeye_worker;
+GRANT EXECUTE ON FUNCTION public.worker_save_result(uuid, integer, jsonb, integer) TO waveeye_worker;
+GRANT EXECUTE ON FUNCTION public.worker_fail_job(uuid, integer, varchar, boolean)  TO waveeye_worker;
+
+-- (환경별로 스크립트가 생성) 작업자 Auth 사용자만 측정 영상 읽기
+-- CREATE POLICY video_select_worker ON storage.objects FOR SELECT TO authenticated
+--   USING (bucket_id = 'measurement-videos' AND (SELECT auth.uid()) = '<작업자 Auth 사용자 ID>'::uuid);

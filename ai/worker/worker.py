@@ -13,9 +13,11 @@
   python worker.py --file a.mp4    DB 없이 영상 파일 하나만 분석해 결과 출력 (엔진 시험용)
 
 필요한 환경 변수 (비밀값 — 코드·노트북 출력·Git에 남기지 말 것):
-  DATABASE_URL                DB 접속 주소
-  SUPABASE_SERVICE_ROLE_KEY   영상 다운로드용 키
+  DATABASE_URL                DB 접속 주소 (작업자 전용 계정 waveeye_worker: 작업 함수 4개만 실행 가능)
+  WORKER_EMAIL                영상 내려받기용 작업자 Auth 사용자 (영상 읽기만 가능)
+  WORKER_PASSWORD             위 사용자의 비밀번호
   SUPABASE_URL                (선택) 기본값은 프로젝트 주소
+  (예전 방식: WORKER_EMAIL 대신 SUPABASE_SERVICE_ROLE_KEY — 최고 권한 키라 쓰지 않는 것을 권장)
 
 자세한 규칙은 docs/작업자_연동_가이드.md, 실행 방법은 ai/worker/README.md.
 """
@@ -32,6 +34,8 @@ import urllib.request
 
 BUCKET = "measurement-videos"
 DEFAULT_SUPABASE_URL = "https://zmxggaqtbqensvzjoflm.supabase.co"
+# 공개용 키(앱에도 들어 있음, 비밀값 아님). 작업자 계정 로그인·영상 요청의 apikey 헤더에 쓴다.
+DEFAULT_PUBLISHABLE_KEY = "sb_publishable_duc6S0Hn3nUHbs6TjHj67g_aBoI68qG"
 
 LEASE_SECONDS = 300      # 작업을 맡아 두는 시간. 이 안에 끝내거나 연장해야 한다
 HEARTBEAT_SECONDS = 60   # 분석 중 이 간격으로 "아직 하는 중"을 알린다 (lease 연장)
@@ -79,15 +83,51 @@ def build_config(hr_config=None, rr_config=None):
     return config
 
 
-def download_video(video_path, dest_file):
-    """비공개 버킷에서 영상을 내려받는다. 키는 헤더로만 보내고 어디에도 출력하지 않는다."""
-    base = os.environ.get("SUPABASE_URL", DEFAULT_SUPABASE_URL).rstrip("/")
-    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
-    url = f"{base}/storage/v1/object/{BUCKET}/{urllib.parse.quote(video_path)}"
+def supabase_url():
+    return os.environ.get("SUPABASE_URL", DEFAULT_SUPABASE_URL).rstrip("/")
+
+
+def uses_worker_account():
+    """작업자 전용 계정(2026-11-11~)이 설정돼 있으면 True. 없으면 예전 service_role 키 방식."""
+    return bool(os.environ.get("WORKER_EMAIL") and os.environ.get("WORKER_PASSWORD"))
+
+
+_token = {"value": None, "expires_at": 0.0}
+
+
+def worker_token():
+    """작업자 전용 Auth 사용자로 로그인해 access token을 받는다(약 1시간 유효, 만료 2분 전에 새로 받음).
+    이 토큰은 Storage 정책 video_select_worker 덕분에 영상 "읽기"만 할 수 있다. 토큰·비밀번호는 출력하지 않는다."""
+    if _token["value"] and time.time() < _token["expires_at"] - 120:
+        return _token["value"]
+    body = json.dumps({"email": os.environ["WORKER_EMAIL"], "password": os.environ["WORKER_PASSWORD"]}).encode()
+    request = urllib.request.Request(
+        f"{supabase_url()}/auth/v1/token?grant_type=password", data=body, method="POST",
+        headers={"apikey": os.environ.get("SUPABASE_PUBLISHABLE_KEY", DEFAULT_PUBLISHABLE_KEY),
+                 "Content-Type": "application/json", "User-Agent": "WaveEye-Worker/1.0"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = json.load(response)
+    _token["value"] = data["access_token"]
+    _token["expires_at"] = time.time() + int(data.get("expires_in", 3600))
+    return _token["value"]
+
+
+def storage_headers():
+    """영상 내려받기 요청에 붙일 인증 헤더."""
+    if uses_worker_account():
+        return {"apikey": os.environ.get("SUPABASE_PUBLISHABLE_KEY", DEFAULT_PUBLISHABLE_KEY),
+                "Authorization": f"Bearer {worker_token()}", "User-Agent": "WaveEye-Worker/1.0"}
+    key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]   # 예전 방식(최고 권한 키) — 작업자 계정으로 옮긴 뒤에는 쓰지 않는다
     headers = {"apikey": key, "User-Agent": "WaveEye-Worker/1.0"}
     if not key.startswith("sb_secret_"):          # 예전 JWT 형식 키는 Bearer도 함께 보낸다
         headers["Authorization"] = f"Bearer {key}"
-    request = urllib.request.Request(url, headers=headers)
+    return headers
+
+
+def download_video(video_path, dest_file):
+    """비공개 버킷에서 영상을 내려받는다. 키·토큰은 헤더로만 보내고 어디에도 출력하지 않는다."""
+    url = f"{supabase_url()}/storage/v1/object/{BUCKET}/{urllib.parse.quote(video_path)}"
+    request = urllib.request.Request(url, headers=storage_headers())
     with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response, open(dest_file, "wb") as out:
         while True:
             chunk = response.read(1024 * 1024)
@@ -245,9 +285,19 @@ def main():
         analyze_file(analyze, args.file)
         return
 
-    missing = [name for name in ("DATABASE_URL", "SUPABASE_SERVICE_ROLE_KEY") if not os.environ.get(name)]
-    if missing:
-        sys.exit(f"환경 변수가 없습니다: {', '.join(missing)} (ai/worker/README.md 참고)")
+    if not os.environ.get("DATABASE_URL"):
+        sys.exit("환경 변수가 없습니다: DATABASE_URL (ai/worker/README.md 참고)")
+    if uses_worker_account():
+        # 비밀번호가 틀렸으면 작업을 맡기 전에 바로 알린다(맡은 뒤 실패하면 재시도 기회만 소모된다)
+        try:
+            worker_token()
+        except urllib.error.HTTPError as ex:
+            sys.exit(f"작업자 계정 로그인 실패(HTTP {ex.code}). WORKER_EMAIL·WORKER_PASSWORD를 확인하세요.")
+        log("영상 내려받기: 작업자 전용 계정 사용")
+    elif os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
+        log("영상 내려받기: service_role 키 사용(예전 방식, 작업자 전용 계정으로 바꾸는 것을 권장)")
+    else:
+        sys.exit("환경 변수가 없습니다: WORKER_EMAIL·WORKER_PASSWORD (ai/worker/README.md 참고)")
     run_forever(analyze, once=args.once)
 
 
