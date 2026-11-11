@@ -12,8 +12,12 @@ namespace WaveEye.Api.Controllers;
 public class HealthController(HealthRepository healthRepository, ILogger<HealthController> logger)
     : ControllerBase
 {
-    // GET /health
+    // GET /health, HEAD /health
+    // HEAD는 본문 없이 상태 코드만 받는 요청이다. UptimeRobot 같은 감시 서비스가 HEAD로 확인하므로 함께 연다.
+    // (HEAD를 열지 않으면 맞는 엔드포인트가 없어 기본 정책 "로그인 필수"에 걸려 401이 나간다)
+    // 본문은 ASP.NET Core가 HEAD 응답에서 자동으로 빼므로 코드는 GET과 같다.
     [HttpGet]
+    [HttpHead]
     [ProducesResponseType<HealthResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<HealthResponse>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<HealthResponse>> Get(CancellationToken cancellationToken)
