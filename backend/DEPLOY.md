@@ -94,6 +94,24 @@
 - 서버가 멈추거나 DB 연결이 끊기면(503) UptimeRobot이 가입 이메일로 알려 줍니다. 시연 전 장애를 미리 알 수 있습니다.
 - Render 무료 요금제는 계정당 한 달 750시간까지 켜 둘 수 있습니다. 서비스 1개를 계속 켜 두면 한 달(최대 744시간) 안에 들어갑니다. 서비스를 더 만들면 시간이 모자랄 수 있습니다.
 
+## 비밀값 교체 (유출이 의심될 때)
+값이 다른 곳에 공유됐거나 유출이 의심되면 새로 발급하고, **Render 환경 변수와 내 PC user-secrets를 함께** 바꿉니다.
+스크립트 `scripts/rotate-secret.ps1`이 클립보드의 새 값을 user-secrets에 넣습니다(화면 출력 없음).
+
+**1) 비밀 키(sb_secret_) — 서버가 멈추지 않음, 먼저 한다**
+1. Supabase → Project Settings → **API Keys** → Secret keys → **New secret key** → 만든 키 복사
+2. `powershell -ExecutionPolicy Bypass -File .\scripts\rotate-secret.ps1 -Name SecretKey`
+3. Render → Environment → `Supabase__ServiceRoleKey`에 붙여 넣고 저장(자동 재배포)
+4. 재배포가 끝나면 Supabase에서 **예전 키를 삭제**(새 키와 헷갈리지 않게 이름·만든 날짜 확인)
+
+**2) DB 비밀번호 — 바꾸는 순간부터 Render 값을 바꿀 때까지 서버의 새 DB 연결이 실패한다(1~2분), 빠르게 이어서 한다**
+1. Supabase → Project Settings → **Database** → **Reset database password** → Generate → 복사
+2. `powershell -ExecutionPolicy Bypass -File .\scripts\rotate-secret.ps1 -Name DbPassword` → 연결 문자열 전체가 클립보드에 들어감
+3. Render → Environment → `ConnectionStrings__Supabase`에 붙여 넣고 저장
+4. `/health`가 200이면 완료
+
+- 작업자 전용 계정(`waveeye_worker`, 작업자 Auth 사용자)은 별도 비밀번호라 영향이 없습니다. 작업자 계정을 바꿀 때는 `setup-worker-account.ps1 -Rotate`.
+
 ## 주의
 - **영상 정리 작업**은 배포 서버에서도 돕니다. 내 PC 서버와 동시에 돌아도 문제는 없지만(삭제는 여러 번 해도 안전), 배포 후에는 내 PC에서 끄는 것을 권합니다: `dotnet user-secrets set "Cleanup:Enabled" "false"`
 - DB 비밀번호나 secret 키를 바꾸면 **Render 환경 변수도 함께 바꿔야** 합니다(Environment → 수정 → 저장하면 자동 재시작).
