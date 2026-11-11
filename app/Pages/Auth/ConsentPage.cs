@@ -77,8 +77,8 @@ public sealed class ConsentPage : WePage
     {
         if (confirm)
         {
-            bool leave = await DisplayAlertAsync("로그인을 취소할까요?",
-                "필수 약관에 동의해야 WaveEye를 이용할 수 있어요.", "로그인 취소", "계속 진행");
+            bool leave = await Dialog.ConfirmAsync(this, "로그인을 취소할까요?",
+                "필수 약관에 동의해야 WaveEye를 이용할 수 있어요.", "로그인 취소", "계속 진행", DialogTone.Danger);
             if (!leave) return;
         }
         AppServices.Auth.SignOut();
@@ -87,6 +87,7 @@ public sealed class ConsentPage : WePage
 
     protected override bool OnBackButtonPressed()
     {
+        if (Dialog.TryDismiss(this)) return true;
         _ = LeaveAsync(true);
         return true;
     }

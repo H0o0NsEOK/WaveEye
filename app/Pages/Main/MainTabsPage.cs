@@ -117,6 +117,7 @@ public sealed class MainTabsPage : WePage
 
     protected override bool OnBackButtonPressed()
     {
+        if (Dialog.TryDismiss(this)) return true;
         if (overlayHost.IsVisible) { HideOverlay(); return true; }
         if (current != TabHome) { SelectTab(TabHome); return true; }
         return base.OnBackButtonPressed();

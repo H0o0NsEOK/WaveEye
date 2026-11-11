@@ -51,14 +51,14 @@ public sealed class MyPageView : ContentView
     async Task DeleteAccountAsync()
     {
         if (!AppConfig.UseServer) return;
-        if (!await host.DisplayAlertAsync("회원 탈퇴할까요?", "계정, 동의 이력, 측정 기록과 영상이 모두 삭제되고 되돌릴 수 없어요.", "계속", "취소")) return;
-        if (!await host.DisplayAlertAsync("정말 탈퇴할까요?", "삭제된 기록은 복구할 수 없어요.", "탈퇴하기", "취소")) return;
+        if (!await Dialog.ConfirmAsync(host, "회원 탈퇴할까요?", "계정, 동의 이력, 측정 기록과 영상이 모두 삭제되고 되돌릴 수 없어요.", "계속", "취소", DialogTone.Danger)) return;
+        if (!await Dialog.ConfirmAsync(host, "정말 탈퇴할까요?", "삭제된 기록은 복구할 수 없어요.", "탈퇴하기", "취소", DialogTone.Danger)) return;
         try
         {
             await ApiClient.DeleteAccountAsync();
             AppServices.Profiles.Save(new UserProfile { Email = AppServices.UserEmail });   // 기기에 둔 연령대·성별도 비움
             SupabaseAuth.ClearSession();
-            await host.DisplayAlertAsync("탈퇴가 완료됐어요", "그동안 WaveEye를 이용해 주셔서 감사해요.", "확인");
+            await Dialog.AlertAsync(host, "탈퇴가 완료됐어요", "그동안 WaveEye를 이용해 주셔서 감사해요.");
             Nav.SetRoot(new IntroPage());
         }
         catch (Exception ex)

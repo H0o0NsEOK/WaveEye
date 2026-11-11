@@ -11,14 +11,14 @@ public static class ServerErrors
     {
         if (ex is ApiException { StatusCode: 401 } expired)
         {
-            await page.DisplayAlertAsync("다시 로그인해 주세요", expired.Message, "확인");
+            await Dialog.AlertAsync(page, "다시 로그인해 주세요", expired.Message);
             SupabaseAuth.ClearSession();
             Nav.SetRoot(new IntroPage());
             return;
         }
         System.Diagnostics.Debug.WriteLine($"[WaveEye] server error: {ex}");
         var message = ex is ApiException api ? api.Message : "잠시 후 다시 시도해 주세요.";
-        await page.DisplayAlertAsync(title, message, "확인");
+        await Dialog.AlertAsync(page, title, message);
     }
 
     /// <summary>
@@ -34,7 +34,7 @@ public static class ServerErrors
             var status = await ApiClient.GetConsentsAsync();
             if (status.RequiredSatisfied) return true;
 
-            bool agree = await page.DisplayAlertAsync(
+            bool agree = await Dialog.ConfirmAsync(page,
                 "측정 전 동의가 필요해요",
                 "측정 영상을 서버에 올려 심박수·호흡수를 분석하고, 결과를 건강 데이터로 저장해요. " +
                 "원본 영상은 분석이 끝나면 삭제돼요.\n\n자세한 내용은 '개인정보 수집·이용 동의'에서 확인할 수 있어요.",

@@ -30,6 +30,7 @@ public static class C
     public static readonly Color WarnFigure = Color.FromArgb("#D7DEE2");
     public static readonly Color WarnFigureStroke = Color.FromArgb("#98A5AE");
     public static readonly Color Error = Color.FromArgb("#B54242");
+    public static readonly Color ErrorBg = Color.FromArgb("#FBECEC");      // 위험 팝업 아이콘 배경
     public static readonly Color InfoBg = Color.FromArgb("#EDF3FA");       // 홈 안내 카드
     public static readonly Color RrBlue = Color.FromArgb("#0A6FB0");       // 호흡수 아이콘 · 로고 하늘색 계열(심박수 로열 블루와 구분)
     public static readonly Color HrLine = Color.FromArgb("#A7C2EE");       // 심박수 그래프 선

@@ -191,7 +191,7 @@ public sealed class MeasuringPage : WePage
             {
                 System.Diagnostics.Debug.WriteLine($"[WaveEye] analysis failed: {ex}");
                 var message = ex is ApiException api ? api.Message : "결과를 받아오지 못했어요.";
-                bool retry = await DisplayAlertAsync("측정 결과를 보내지 못했어요", message, "다시 시도", "홈으로 이동");
+                bool retry = await Dialog.ConfirmAsync(this, "측정 결과를 보내지 못했어요", message, "다시 시도", "홈으로 이동");
                 if (retry) { analyzingText.Text = "다시 보내고 있어요"; continue; }
                 DeleteQuietly(capture.VideoPath);
                 await MainTabsPage.GoHomeAsync();
@@ -203,13 +203,14 @@ public sealed class MeasuringPage : WePage
     async Task ConfirmStopAsync()
     {
         if (finished) return;
-        var choice = await DisplayActionSheetAsync("측정을 중단할까요?", "계속 측정하기", null, "처음부터 다시 측정", "홈으로 이동");
+        var choice = await Dialog.ChooseAsync(this, "측정을 중단할까요?", null, "계속 측정하기", "처음부터 다시 측정", "홈으로 이동");
         if (choice == "처음부터 다시 측정") { cts?.Cancel(); await Nav.Replace(new PrepPage()); }
         else if (choice == "홈으로 이동") { cts?.Cancel(); await MainTabsPage.GoHomeAsync(); }
     }
 
     protected override bool OnBackButtonPressed()
     {
+        if (Dialog.TryDismiss(this)) return true;
         _ = ConfirmStopAsync();
         return true;
     }

@@ -262,6 +262,7 @@ public class ActionButton : Border
     readonly Label label;
     readonly View? icon;
     readonly bool primary;
+    bool danger;
     bool enabled = true;
 
     public event EventHandler? Clicked;
@@ -296,6 +297,9 @@ public class ActionButton : Border
 
     public bool Enabled { get => enabled; set { enabled = value; Apply(); } }
 
+    /// <summary>되돌릴 수 없는 동작(탈퇴 등)의 확인 버튼: 빨간 채움.</summary>
+    public ActionButton AsDanger() { danger = true; Apply(); return this; }
+
     public string Text { get => label.Text; set { label.Text = value; SemanticProperties.SetDescription(this, value); } }
 
     void Apply()
@@ -307,7 +311,8 @@ public class ActionButton : Border
         }
         else if (primary)
         {
-            BackgroundColor = C.Teal; Stroke = C.Teal; StrokeThickness = 0;
+            var fill = danger ? C.Error : C.Teal;
+            BackgroundColor = fill; Stroke = fill; StrokeThickness = 0;
             label.TextColor = Colors.White; Icons.Tint(icon, Colors.White);
         }
         else
