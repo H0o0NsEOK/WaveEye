@@ -37,6 +37,13 @@ internal static class TestHelpers
         options: Microsoft.Extensions.Options.Options.Create(LoadMeasurementOptions()),
         logger: NullLogger<MeasurementService>.Instance);
 
+    /// <summary>backend 폴더 기준 상대 경로의 파일 내용을 읽는다(예: "scripts/smoke-test.ps1").</summary>
+    public static string ReadBackendFile(string relativePath)
+    {
+        var apiDir = Path.GetDirectoryName(FindApiFile("appsettings.json"))!; // backend/WaveEye.Api
+        return File.ReadAllText(Path.Combine(apiDir, "..", relativePath));
+    }
+
     /// <summary>테스트 실행 폴더(bin/...)에서 위로 올라가며 backend/WaveEye.Api/{fileName}을 찾는다.</summary>
     private static string FindApiFile(string fileName)
     {
