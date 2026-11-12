@@ -23,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- 정답지(숫자만, 개인 정보 없는 합성 영상) — 테스트 실행 폴더로 복사 -->
+    <!-- 정답지(숫자만, 영상·얼굴 이미지 없음) — 테스트 실행 폴더로 복사 -->
     <None Include="Golden\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

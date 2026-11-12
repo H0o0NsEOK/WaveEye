@@ -8,6 +8,7 @@
 | `WaveEye.Analysis/` | 계산 라이브러리 (net10.0, 외부 패키지 없음) |
 | `WaveEye.Analysis.Tests/` | 정답지와 비교하는 자동 테스트 (xUnit) |
 | `WaveEye.Analysis.Tests/Golden/synthetic/` | 합성 영상 정답지 (개인 정보 없음, `ai/tools/export_golden.py`로 만듦) |
+| `WaveEye.Analysis.Tests/Golden/real_20261112/` | 실제 측정 영상 3개의 정답지 (AI 담당 촬영, 숫자만, 저장소 포함 동의 받음 2026-11-12). 밝은 곳 30fps · 밝은 곳 60fps · 어두운 곳(실제 30fps로 찍힘) |
 
 ## 실행
 
@@ -16,7 +17,7 @@ cd shared
 dotnet test WaveEye.Shared.slnx          # 통과! 이면 정상 (1~2초)
 ```
 
-내 PC에만 있는 정답지(실제 사람 영상에서 나온 것)도 함께 시험하려면 폴더를 환경 변수로 알려 줍니다(여러 개는 `;`로 구분).
+`Golden/` 아래 폴더는 자동으로 모두 시험합니다. 저장소에 넣지 않은 정답지를 더 시험하려면 폴더를 환경 변수로 알려 줍니다(여러 개는 `;`로 구분).
 
 ```powershell
 $env:WAVEEYE_GOLDEN_DIRS = "C:\...\golden_jh"

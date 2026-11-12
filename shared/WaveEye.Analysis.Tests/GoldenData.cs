@@ -7,9 +7,9 @@ namespace WaveEye.Analysis.Tests;
 /// 정답지(ai/tools/export_golden.py 결과) 읽기.
 ///
 /// 어디서 읽나
-///   - 저장소에 있는 것: Golden/synthetic (합성 영상, 개인 정보 없음)
+///   - 저장소에 있는 것: Golden/ 아래 폴더 전부 (synthetic = 합성 영상, real_20261112 = 실제 측정 3개, 촬영자 동의 받음)
 ///   - 내 PC에만 있는 것: 환경 변수 WAVEEYE_GOLDEN_DIRS에 정답지 폴더를 적으면(여러 개는 ;로 구분) 그것도 함께 시험한다.
-///     실제 사람에게서 나온 정답지는 본인 동의 전에는 저장소에 넣지 않으므로 이렇게 따로 읽는다.
+///     실제 사람에게서 나온 정답지는 본인 동의 전에는 저장소에 넣지 않고 이렇게 따로 읽는다.
 /// </summary>
 public sealed class GoldenVideo
 {
