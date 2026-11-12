@@ -5,6 +5,9 @@
 --          한 번 실행한 뒤 창 이름을 "운영 현황"으로 저장해 두면 다음부터는 열어서 Run만 누르면 된다.
 -- 기간:    바로 아래 "일수"만 바꾼다. 1 = 오늘, 7 = 최근 7일(오늘 포함). 날짜는 한국 시간 기준.
 -- 안전:    SELECT만 한다. 데이터를 바꾸지 않는다. 개인 정보(이메일, 개별 측정값)는 나오지 않는다.
+-- 제외:    실제 앱에서 온 측정만 센다. 앱은 appVersion에 버전 번호(예: 0.3.1)를 보내고, 시험 측정은
+--          글자 이름(smoke-test 점검 스크립트, http-test .http 파일, jobs-test 개발 시험, demo-seed 데모)을 쓴다.
+--          같은 조건이 WaveEye.Api/Repositories/OpsOverviewRepository.cs에도 있다.
 --
 -- 쉬운 말로 바꾼 용어 (원래 코드는 "설명" 칸에 함께 표시)
 --   분석 서버          = Colab에서 실행하는 영상 분석 프로그램(코드에서는 작업자, worker)
@@ -43,7 +46,7 @@ hold_labels (code, label, note) AS (VALUES
   ('LOW_SIGNAL_QUALITY', '신호 품질이 낮음', '예전 시험용 가짜 결과에 쓰던 이유(지금은 쓰지 않음)')
 ),
 
--- 기간 안의 측정(데모 데이터 제외)과 앱에 보여 주는 분석 작업 1개
+-- 기간 안의 측정(실제 앱에서 온 것만, 데모 데이터 제외)과 앱에 보여 주는 분석 작업 1개
 m AS (
   SELECT ms.measurement_id, ms.status, ms.fps,
          (ms.deleted_at IS NOT NULL AND ms.status IN ('CREATED', 'UPLOADED', 'ANALYZING')) AS removed_early,
@@ -54,6 +57,7 @@ m AS (
            ON j.measurement_id = ms.measurement_id AND j.purpose = 'SERVICE'
    WHERE ms.created_at >= (SELECT since FROM period)
      AND coalesce(ms.capture_info->>'demo', 'false') <> 'true'
+     AND coalesce(ms.capture_info->>'appVersion', '') ~ '^[0-9]+\.[0-9]'   -- 앱 버전 번호가 있는 측정만
 ),
 -- 측정별 심박·호흡 요약(유효 구간 수 / 전체 구간 수)
 s AS (
@@ -104,7 +108,7 @@ rows (o1, o2, section, item, value, note) AS (
            || to_char(now() AT TIME ZONE 'Asia/Seoul', 'MM-DD HH24:MI'),
          '맨 위의 "일수"를 바꾸면 기간이 바뀝니다 (한국 시간)'
   UNION ALL
-  SELECT 1, 1, '① 요약', '측정 전체', count(*) || '건', '데모 데이터는 빼고 셉니다' FROM m
+  SELECT 1, 1, '① 요약', '측정 전체', count(*) || '건', '실제 앱에서 온 측정만 셉니다(데모 데이터, 점검 스크립트 같은 시험 측정은 뺌)' FROM m
   UNION ALL
   SELECT 1, 2, '① 요약', '분석 완료', count(*) FILTER (WHERE status = 'COMPLETED') || '건', '코드: COMPLETED' FROM m
   UNION ALL

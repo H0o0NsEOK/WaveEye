@@ -208,6 +208,63 @@ public class AdminTests
         Assert.Equal(60, response.Devices[1].AvgFps);
     }
 
+    // ── 시험 측정 제외 ───────────────────────────────────────
+
+    // 운영 현황은 appVersion이 "숫자.숫자"로 시작하는 측정(= 실제 앱)만 센다.
+    private static bool CountedAsApp(string appVersion) =>
+        System.Text.RegularExpressions.Regex.IsMatch(appVersion, OpsOverviewRepository.AppVersionPattern);
+
+    [Theory]
+    [InlineData("0.3.1")]
+    [InlineData("0.3.0")]
+    [InlineData("1.0")]
+    [InlineData("10.2.3")]
+    public void 앱_버전_번호가_있는_측정은_센다(string appVersion)
+    {
+        Assert.True(CountedAsApp(appVersion));
+    }
+
+    [Theory]
+    [InlineData("smoke-test")]  // scripts/smoke-test.ps1
+    [InlineData("http-test")]   // WaveEye.Api.http
+    [InlineData("jobs-test")]   // 2026-11-06 개발 시험
+    [InlineData("test")]
+    [InlineData("demo-seed")]   // sql/dev_demo_data.sql
+    [InlineData("")]            // appVersion이 없음
+    [InlineData("0")]
+    [InlineData("v0.3.1")]
+    public void 시험용_이름은_세지_않는다(string appVersion)
+    {
+        Assert.False(CountedAsApp(appVersion));
+    }
+
+    [Theory]
+    [InlineData("scripts/smoke-test.ps1", "appVersion = 'smoke-test'")]
+    [InlineData("WaveEye.Api/WaveEye.Api.http", "\"appVersion\": \"http-test\"")]
+    public void 시험용_파일은_버전_번호가_아닌_이름을_보낸다(string file, string sent)
+    {
+        // 점검 스크립트나 .http 파일이 버전 번호처럼 생긴 값을 보내면 운영 현황에 섞인다 → 이 테스트가 알려 준다
+        Assert.Contains(sent, TestHelpers.ReadBackendFile(file));
+        var version = sent.Split(['\'', '"'], StringSplitOptions.RemoveEmptyEntries)[^1];
+        Assert.False(CountedAsApp(version));
+    }
+
+    [Fact]
+    public void 앱은_버전_번호를_appVersion으로_보낸다()
+    {
+        // 앱이 보내는 값이 바뀌면 실제 측정까지 운영 현황에서 빠진다 → 앱 코드와 버전 설정을 함께 확인한다
+        Assert.Contains("appVersion = AppInfo.Current.VersionString", TestHelpers.ReadBackendFile("../app/Services/ApiClient.cs"));
+        var csproj = TestHelpers.ReadBackendFile("../app/WaveEye.csproj");
+        var version = System.Text.RegularExpressions.Regex.Match(csproj, "<ApplicationDisplayVersion>([^<]+)</ApplicationDisplayVersion>").Groups[1].Value;
+        Assert.True(CountedAsApp(version), $"앱 버전 '{version}'이 운영 현황 규칙에 맞지 않습니다.");
+    }
+
+    [Fact]
+    public void SQL_파일도_같은_규칙으로_센다()
+    {
+        Assert.Contains($"~ '{OpsOverviewRepository.AppVersionPattern}'", TestHelpers.ReadBackendFile("sql/ops_overview.sql"));
+    }
+
     // ── 쉬운 말 대응표 ───────────────────────────────────────
 
     [Theory]

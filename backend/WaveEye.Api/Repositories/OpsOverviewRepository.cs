@@ -79,12 +79,19 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         IReadOnlyList<FailureRow> Failures, IReadOnlyList<HoldRow> Holds,
         IReadOnlyList<DeviceRow> Devices, VideoRow Videos);
 
+    /// <summary>
+    /// "실제 앱에서 온 측정"을 가리는 규칙(PostgreSQL 정규식). 앱은 capture_info.appVersion에 버전 번호(예: 0.3.1)를
+    /// 보내고, 시험 측정은 글자 이름(smoke-test, http-test, jobs-test, demo-seed)을 쓴다 → 숫자.숫자로 시작하는 것만 센다.
+    /// 이름을 하나씩 나열하지 않으므로 시험할 때 새 이름을 써도 저절로 빠진다. sql/ops_overview.sql에도 같은 규칙이 있다.
+    /// </summary>
+    internal const string AppVersionPattern = @"^[0-9]+\.[0-9]";
+
     /// <summary>화면에 보여 줄 기기 수 상한(측정이 많은 순)</summary>
     private const int MaxDevices = 30;
 
     // 아래 조회들이 함께 쓰는 "기간 안의 측정" 정의. WITH로 이름을 붙여 두고 뒤에서 표처럼 쓴다.
     //  period : 한국 시간으로 (일수 - 1)일 전 자정. 1이면 오늘 0시, 7이면 6일 전 0시
-    //  m      : 기간 안의 측정(데모 데이터 제외) + 앱에 보여 주는 분석 작업(SERVICE) 1개
+    //  m      : 기간 안의 측정(실제 앱에서 온 것만, 데모 데이터 제외) + 앱에 보여 주는 분석 작업(SERVICE) 1개
     //  s      : 분석이 끝난 측정별 심박·호흡 요약(유효 구간 수 / 전체 구간 수)
     private const string Scope = $"""
         WITH period AS (
@@ -102,6 +109,7 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
                    ON j.measurement_id = ms.measurement_id AND j.purpose = 'SERVICE'
            WHERE ms.created_at >= (SELECT since FROM period)
              AND coalesce(ms.capture_info->>'demo', 'false') <> 'true'
+             AND coalesce(ms.capture_info->>'appVersion', '') ~ @AppVersionPattern
         ),
         s AS (
           SELECT m.measurement_id, m.device,
@@ -202,7 +210,7 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
 
         await using var multi = await connection.QueryMultipleAsync(new CommandDefinition(
-            Sql, new { Days = days }, transaction, cancellationToken: ct));
+            Sql, new { Days = days, AppVersionPattern }, transaction, cancellationToken: ct));
 
         var summary = await multi.ReadSingleAsync<SummaryRow>();
         var server = await multi.ReadSingleAsync<ServerRow>();
