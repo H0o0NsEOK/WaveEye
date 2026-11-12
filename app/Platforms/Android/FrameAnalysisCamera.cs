@@ -164,6 +164,12 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
     {
         byte[] row = Array.Empty<byte>();
 
+        // CameraX가 분석기에 묻는 기본값 3가지. Java 쪽 "기본 구현" 메서드라 C#에서 직접 만들어 주지 않으면
+        // 카메라 연결 때 "abstract method ... getDefaultTargetResolution()" 오류로 멈춘다. 값은 CameraX 기본값 그대로.
+        public Android.Util.Size? DefaultTargetResolution => null;                              // 해상도는 ResolutionSelector가 정함
+        public int TargetCoordinateSystem => ImageAnalysis.CoordinateSystemOriginal;            // 좌표 변환 없음
+        public void UpdateTransform(Android.Graphics.Matrix? matrix) { }                        // 좌표 변환 안 씀
+
         public void Analyze(IImageProxy image)
         {
             var watch = Stopwatch.StartNew();
