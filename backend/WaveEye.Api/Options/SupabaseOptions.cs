@@ -13,4 +13,10 @@ public class SupabaseOptions
 
     /// <summary>RLS를 우회하는 관리자 키. 로그·응답에 절대 남기지 않는다.</summary>
     public string ServiceRoleKey { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 공개용 키(sb_publishable_...). 앱에도 들어 있는 공개 정보라 appsettings.json에 둔다.
+    /// 운영 현황 웹 화면(/admin)이 Supabase 로그인을 할 때 쓴다. 이 키만으로는 RLS가 허용한 것만 할 수 있다.
+    /// </summary>
+    public string PublishableKey { get; set; } = string.Empty;
 }

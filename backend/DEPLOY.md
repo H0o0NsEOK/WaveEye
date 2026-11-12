@@ -45,6 +45,7 @@
    |---|---|
    | `ConnectionStrings__Supabase` | DB 연결 문자열 (`dotnet user-secrets list`로 확인) |
    | `Supabase__ServiceRoleKey` | `sb_secret_...` 키 |
+   | `Admin__UserIds` | (선택) 운영 현황 화면 `/admin/`을 볼 관리자의 사용자 ID. 여러 명이면 쉼표로 구분. 없으면 아무도 볼 수 없음 → 아래 "운영 현황 화면 관리자 등록" |
 
    `ASPNETCORE_ENVIRONMENT=Production`과 포트는 Dockerfile에 이미 들어 있습니다.
 5. **Advanced → Health Check Path**에 `/health`를 입력합니다.
@@ -79,6 +80,18 @@
    ```
    `통과 18 / 실패 0`이면 완료입니다.
 3. 앱 담당에게 배포 주소를 전달합니다. `docs/백엔드_API_명세.md`의 "개발 서버" 주소도 바꿉니다.
+
+## 운영 현황 화면 관리자 등록
+
+`https://waveeye-api.onrender.com/admin/`은 관리자로 등록된 계정만 숫자를 볼 수 있습니다. 등록은 Render 환경 변수로 합니다.
+
+1. 등록할 계정(이메일·비밀번호로 가입한 계정)으로 `/admin/`에 로그인합니다. "볼 수 있는 계정이 아닙니다" 화면에서 **사용자 ID 복사**를 누릅니다.
+2. Render 대시보드 → `waveeye-api` → **Environment** → **Add Environment Variable**
+   - Key: `Admin__UserIds` (밑줄 2개)
+   - Value: 복사한 사용자 ID. 여러 명이면 `ID1,ID2`처럼 쉼표로 이어 붙입니다(따옴표 없이).
+3. **Save Changes** → 서버가 자동으로 다시 시작합니다(1~2분). 화면에서 다시 로그인하면 현황이 보입니다.
+
+사람을 빼려면 값에서 그 ID를 지우고 저장합니다. 사용자 ID는 비밀번호 같은 비밀값은 아니지만, 누가 관리자인지 드러나므로 Git에는 올리지 않습니다.
 
 ## 서버가 잠들지 않게 하기 (UptimeRobot)
 무료 요금제는 15분 동안 요청이 없으면 잠들어, 다음 첫 요청이 1분 정도 걸립니다. 외부 감시 서비스가 5분마다 `/health`를 부르게 하면 계속 깨어 있습니다.

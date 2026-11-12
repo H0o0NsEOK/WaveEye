@@ -37,7 +37,7 @@ dotnet run --project WaveEye.Api --launch-profile http   # http://localhost:5268
 **전체 흐름 한 번에 점검** (서버를 켠 상태에서 다른 터미널로)
 ```powershell
 cd backend
-powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1                   # 18개 항목
+powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1                   # 21개 항목
 powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -WithFakeResult   # 분석 결과까지 (중간에 SQL 1번 실행)
 powershell -ExecutionPolicy Bypass -File .\scripts\smoke-test.ps1 -BaseUrl https://waveeye-api.onrender.com   # 배포 서버 점검
 ```
@@ -70,6 +70,7 @@ WaveEye.Api/
   Models/         Dtos(요청·응답), Entities(DB 행), 상태 상수
   Options/        appsettings 설정 클래스
   Auth/, Errors/  토큰 claim 도우미, 오류 응답 형식
+  wwwroot/admin/  운영 현황 화면 (HTML·CSS·JS 파일 그대로 내려줌, 숫자는 /admin/overview가 줌)
 sql/              DB에 직접 실행하는 SQL (SQL Editor에서 "새 쿼리 창"으로)
 WaveEye.Api.Tests/  자동 테스트 (xUnit, DB 없이 검증 규칙 확인)
 scripts/          smoke-test.ps1 (실제 서버 대상 전체 흐름 점검)
@@ -121,6 +122,36 @@ scripts/          smoke-test.ps1 (실제 서버 대상 전체 흐름 점검)
 | 분석 프로그램 오류 | `ANALYSIS_ERROR` | 분석 서버의 프로그램·설치 문제 |
 | 영상 내려받기 실패 / 영상 파일이 없음 | `DOWNLOAD_FAILED` / `VIDEO_NOT_FOUND` | 분석 서버가 영상을 받지 못함 |
 | 분석이 끝나지 않고 멈춤 | `LEASE_EXPIRED` | 3번 시도하는 동안 매번 도중에 끊김 |
+
+### 운영 현황 화면 (`/admin/`)
+
+위 조회와 같은 숫자를 **브라우저 화면**으로 봅니다(개발팀 전용). SQL Editor에 들어갈 필요가 없고, 30초마다 스스로 새로 고칩니다.
+
+- 주소: 배포 서버 `https://waveeye-api.onrender.com/admin/` · 내 PC `http://localhost:5268/admin/`
+- 로그인: **관리자로 등록된 계정**의 이메일·비밀번호(앱 로그인과 같은 Supabase 계정). 카카오 로그인은 이 화면에서 지원하지 않습니다.
+- 기간: 오늘 / 최근 7일 / 최근 30일 (한국 시간)
+- 나오는 것: 개수와 비율뿐입니다. 이메일·개별 측정값 같은 개인 정보는 나오지 않습니다.
+
+**관리자 등록 방법**
+
+1. 등록할 계정으로 `/admin/`에 로그인합니다. 아직 관리자가 아니면 "볼 수 있는 계정이 아닙니다" 화면에 **사용자 ID**가 나옵니다 → `사용자 ID 복사`.
+2. 그 값을 서버 설정 `Admin:UserIds`에 넣습니다. 여러 명이면 쉼표로 구분합니다.
+   - 배포 서버: Render → Environment → `Admin__UserIds` (저장하면 자동으로 다시 시작)
+   - 내 PC: `dotnet user-secrets set "Admin:UserIds" "<사용자 ID>"` (`WaveEye.Api` 폴더에서) 후 서버를 다시 실행
+3. 화면에서 `다른 계정으로 로그인` → 다시 로그인하면 현황이 보입니다.
+
+목록이 비어 있으면 아무도 볼 수 없습니다(설정을 빠뜨려도 열리지 않게 한 기본값). `appsettings.json`에는 넣지 않습니다.
+
+**어떻게 동작하나**
+
+| 단계 | 하는 일 |
+|---|---|
+| 화면 파일 | `WaveEye.Api/wwwroot/admin/`의 `index.html`·`admin.css`·`admin.js`. 데이터는 들어 있지 않아 누구나 열 수 있음 |
+| `GET /admin/config` | 화면이 로그인에 쓰는 공개 정보(Supabase 주소, 공개용 키 `sb_publishable_`). 비밀 키는 절대 내보내지 않음 |
+| 로그인 | 화면이 Supabase에 직접 로그인해 토큰을 받음(비밀번호는 우리 서버를 거치지 않음) |
+| `GET /admin/overview?days=1~31` | 토큰 확인(없으면 401) → 관리자 목록 확인(없으면 403 `ADMIN_ONLY`) → 숫자 응답 |
+
+쉬운 말 대응표는 `Models/OpsLabels.cs`에 있고 `sql/ops_overview.sql`과 내용이 같아야 합니다(새 코드가 생기면 두 곳 모두 추가. 표에 없는 코드는 화면에 코드 그대로 나옵니다).
 
 ## 6. 배포할 때
 
