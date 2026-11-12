@@ -9,8 +9,24 @@
 
 ## 정답지 만들기 (Colab)
 
+이 도구는 시험판 브랜치 `proto/on-device`에만 있다(main에는 병합하지 않음).
+
 1. "영상 분석 서버" 노트북(`ai/영상_분석_서버.ipynb`)의 **1번 준비 셀**만 실행한다(저장소·rPPG-Toolbox·OpenCV 4.x 준비). 2·3번 셀(분석 서버 실행)은 필요 없다.
-2. 새 셀을 만들어 아래를 실행한다. 영상 선택 창이 뜨면 영상 3~5개를 고른다.
+2. 새 셀에서 시험판 브랜치의 도구 폴더만 받아 온다. 준비 셀과 같은 방식으로 토큰을 넘기고(화면·파일에 남지 않음), 나머지 코드는 main 그대로 둔다.
+
+```python
+import os, subprocess
+from google.colab import userdata
+env = dict(os.environ, GIT_TOKEN=userdata.get("GITHUB_TOKEN"), GIT_TERMINAL_PROMPT="0")
+helper = "credential.helper=!f() { echo username=x-access-token; echo password=$GIT_TOKEN; }; f"
+r = subprocess.run(["git", "-C", "/content/WaveEye", "-c", helper, "fetch", "-q", "--depth", "1", "origin", "proto/on-device"],
+                   env=env, capture_output=True, text=True)
+if r.returncode == 0:
+    subprocess.run(["git", "-C", "/content/WaveEye", "checkout", "FETCH_HEAD", "--", "ai/tools"], check=True)
+print("도구 준비 완료" if r.returncode == 0 else "실패: " + r.stderr[-300:])
+```
+
+3. 새 셀을 만들어 아래를 실행한다. 영상 선택 창이 뜨면 영상 3~5개를 고른다.
 
 ```python
 from google.colab import files
@@ -20,7 +36,7 @@ names = " ".join(f'"{n}"' for n in up)
 files.download("/content/golden.zip")     # 결과 내려받기
 ```
 
-3. 기기 이름이나 스마트워치 심박수를 함께 남기려면 `info.csv`도 올리고 `--info info.csv`를 붙인다.
+4. 기기 이름이나 스마트워치 심박수를 함께 남기려면 `info.csv`도 올리고 `--info info.csv`를 붙인다.
 
 ```
 file,device,reference_hr,note
