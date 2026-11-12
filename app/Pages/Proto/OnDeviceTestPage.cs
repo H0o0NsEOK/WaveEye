@@ -186,9 +186,10 @@ public sealed class OnDeviceTestPage : WePage
         string fileMs = "-", hrText = "-", hrMs = "-";
         try
         {
-            var csv = OnDeviceCsv.Write(samples, camera.LastFrame, stats, startedAt);
-            savedPath = Path.Combine(FileSystem.CacheDirectory, OnDeviceCsv.FileName(startedAt));
-            await File.WriteAllTextAsync(savedPath, csv);
+            var path = Path.Combine(FileSystem.CacheDirectory, OnDeviceCsv.FileName(startedAt));
+            var frame = camera.LastFrame;
+            await Task.Run(() => OnDeviceCsv.SaveZip(path, samples, frame, stats, startedAt));   // rgb.csv + meta.json
+            savedPath = path;
             fileMs = $"{stopwatch.Elapsed.TotalMilliseconds:0}";
         }
         catch (Exception ex) { detail.Text += $"\n파일 저장 실패: {ex.Message}"; }
@@ -235,7 +236,7 @@ public sealed class OnDeviceTestPage : WePage
         await Share.Default.RequestAsync(new ShareFileRequest
         {
             Title = "WaveEye 온디바이스 시험 파일",
-            File = new ShareFile(savedPath, "text/csv"),
+            File = new ShareFile(savedPath, "application/zip"),
         });
     }
 

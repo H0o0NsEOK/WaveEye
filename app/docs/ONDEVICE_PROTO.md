@@ -26,35 +26,37 @@ GitHub에서 PR을 만들지 않거나, 만들더라도 **Merge 버튼은 누르
 |---|---|
 | ② 미리보기 + 프레임 분석 | 카메라 화면 왼쪽 위 **"초당 처리 N 장"** (목표 60, 안 되면 30) |
 | ③ 얼굴 맞춤 원 | 가운데 점선 원 안의 평균 R·G·B, 초록 값 그래프(최근 5초). 기록 중 **쌓인 장수·가장 긴 간격·끊김 횟수** |
-| ④ 파일 | 30초가 끝나면 자동 저장 → **파일 공유** 버튼으로 팀 채팅에 올리기 |
+| ④ 파일 | 30초가 끝나면 자동 저장(`rgb.csv` + `meta.json` zip) → **파일 공유** 버튼으로 팀 채팅에 올리기 |
 | ⑤ 심박수 + 걸린 시간 | 결과 카드에 심박수와 **촬영 종료 → 결과까지 걸린 시간** (라이브러리 연결 전에는 파일 저장까지의 시간만) |
 | ⑥ 시험표 | **시험표 한 줄 복사** → 아래 표에 붙여 넣기 |
 
 끊김 기준: 프레임 간격이 보통 간격의 2.5배를 넘으면 1회로 셉니다. 시간은 카메라 센서 시각 기준이라, 화면이 잠깐 버벅여도 값은 끊기지 않고 쌓입니다.
 
-## 3. 파일 형식 (임시 v0)
+## 3. 파일 형식 (정답지 형식에 맞춤)
 
-팀이 형식을 정하면 `Services/OnDevice/OnDeviceTrace.cs`의 `OnDeviceCsv`만 고치면 됩니다.
+분석 담당의 정답지 도구(`ai/tools/export_golden.py`)가 영상마다 만드는 폴더와 같은 모양입니다.
+**파일 공유**를 누르면 `waveeye_ondevice_{기기}_{시각}.zip` 하나가 나가고, 안에 두 파일이 있습니다.
+
+| 파일 | 내용 |
+|---|---|
+| `rgb.csv` | `frame, t_sec, r, g, b` — 정답지 `rgb.csv`와 **같은 열, 같은 숫자 표기, 머리말 없음** |
+| `meta.json` | 정답지 `meta.json`과 같은 이름의 값(`device`, `fps`, `n_frames`, `width`, `height`, `duration_sec`, `reference_hr`, `note`) + `on_device`(목표 fps, 원 크기, 끊김, 프레임당 계산 시간) |
 
 ```text
-# format=waveeye-ondevice-rgb v0 (임시)
-# device=samsung SM-S948N, android=16, app=0.3.1
-# started=2026-11-12T16:30:00, duration_s=29.983, frames=1789
-# target_fps=60, avg_fps=59.63, frame=640x480, rotation=270, roi=center_circle, roi_radius_px=95, roi_step=2
-# max_gap_ms=200.0, gaps=1, face_detection=none
-t_ms,r,g,b,n_px,process_ms
-0.000,150.0000,120.0249,100.0000,17000,1.20
-16.667,150.0000,120.0863,100.0000,17000,1.20
+frame,t_sec,r,g,b
+0,0.0,150.0,120.0248668584157,100.0
+1,0.016666667,150.0,120.0862743378567,100.0
 ```
 
-| 열 | 뜻 |
-|---|---|
-| `t_ms` | 첫 프레임부터 지난 시간(ms, 카메라 센서 시각) |
-| `r`, `g`, `b` | 가운데 원 안 평균 색(0~255). 얼굴 검출 없이 원 안만 사용 |
-| `n_px` | 평균에 쓴 픽셀 수(2픽셀 간격) |
-| `process_ms` | 그 프레임의 색 계산에 걸린 시간 |
+정답지와 다른 점 (같은 코드로 읽을 수 있지만 값의 뜻이 조금 다름)
 
-파이썬에서 읽기: `pandas.read_csv(path, comment="#")`
+| | 정답지 | 휴대폰 시험판 |
+|---|---|---|
+| `t_sec` | `frame / fps` (일정 간격) | 카메라 센서 시각, 첫 프레임 = 0 (끊김이 있으면 실제 시각이 보임) |
+| `r, g, b` | 얼굴 상자를 72×72로 줄인 뒤 평균(float32) | 화면 가운데 원 안 평균(2픽셀 간격, double), 얼굴 검출 없음 |
+| `fps` | 영상 fps | 실제 평균 fps |
+
+파이썬에서 읽기: `pandas.read_csv("rgb.csv")` (정답지와 같음)
 
 ## 4. 심박수 라이브러리 붙이기 (5번)
 
@@ -102,7 +104,7 @@ OnDeviceHeartRate.Estimator = new BackendHrAdapter();
 | 파일 | 내용 |
 |---|---|
 | `Platforms/Android/FrameAnalysisCamera.cs` (새) | 시험 화면 전용 카메라: 미리보기 + 프레임 분석(녹화 없음), 원 안 평균 색 |
-| `Services/OnDevice/OnDeviceTrace.cs` (새) | 30초 기록기, 끊김 통계, 파일 형식, 심박수 라이브러리 자리 |
+| `Services/OnDevice/OnDeviceTrace.cs` (새) | 30초 기록기, 끊김 통계, 파일 형식(정답지 형식), 심박수 라이브러리 자리 |
 | `Pages/Proto/OnDeviceTestPage.cs` (새) | 숨은 시험 화면 |
 | `MauiProgram.cs` | 시험 화면 카메라 등록 1줄 |
 | `Design/Ui.cs` | 로고 7번 누르기 → 시험 화면 (모양 변화 없음) |

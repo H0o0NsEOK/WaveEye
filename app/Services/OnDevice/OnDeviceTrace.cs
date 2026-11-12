@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace WaveEye.Services.OnDevice;
 
@@ -17,7 +20,7 @@ namespace WaveEye.Services.OnDevice;
 /// <param name="ProcessMs">이 프레임의 색 계산에 걸린 시간(ms)</param>
 public readonly record struct RgbSample(long TimestampNs, double R, double G, double B, int Pixels, double ProcessMs);
 
-/// <summary>카메라 프레임 정보(파일 머리말에 기록).</summary>
+/// <summary>카메라 프레임 정보(meta.json에 기록).</summary>
 public sealed record FrameInfo(int Width, int Height, int RotationDegrees, int RoiRadiusPx, int TargetFps);
 
 /// <summary>
@@ -87,43 +90,118 @@ public sealed record TraceStats(int Frames, double Seconds, double AvgFps, doubl
 }
 
 /// <summary>
-/// 파일 형식(임시 v0). 팀이 정한 형식을 받으면 이 클래스만 고치면 된다.
-///   - 맨 위 '#' 줄: 측정 정보(기기·앱 버전·시각·목표 fps·원 크기 등)
-///   - 표: t_ms(첫 프레임 기준 ms, 센서 시각), r, g, b(원 안 평균, 0~255), n_px, process_ms
-/// 파이썬에서 읽기: pandas.read_csv(path, comment="#")
+/// 내보내는 파일. 분석 담당의 정답지 도구(ai/tools/export_golden.py)가 영상마다 만드는 폴더와 같은 모양으로 맞춘다.
+///   rgb.csv   : frame, t_sec, r, g, b  (정답지 rgb.csv와 같은 열·같은 숫자 표기·머리말 없음 → 같은 코드로 바로 비교)
+///   meta.json : fps, n_frames, width, height, duration_sec, device … (정답지 meta.json과 같은 이름) + 휴대폰 기록 정보
+/// 두 파일을 zip 하나로 묶어 공유한다. 파이썬에서 읽기: pandas.read_csv("rgb.csv")
 /// </summary>
 public static class OnDeviceCsv
 {
-    public const string FormatVersion = "waveeye-ondevice-rgb v0 (임시)";
+    public const string FormatVersion = "waveeye-ondevice v1 (정답지 rgb.csv 형식)";
 
-    /// <summary>기기 정보 한 줄(머리말용).</summary>
-    public static string DeviceLine()
-        => $"device={DeviceInfo.Current.Manufacturer} {DeviceInfo.Current.Model}, android={DeviceInfo.Current.VersionString}, app={AppInfo.Current.VersionString}";
+    /// <summary>기기 정보(meta.json용). 휴대폰 밖 시험에서는 직접 넣는다.</summary>
+    public sealed record DeviceText(string Device, string Android, string App);
 
-    public static string Write(IReadOnlyList<RgbSample> samples, FrameInfo? frame, TraceStats stats, DateTime startedAt, string? deviceLine = null)
+    public static DeviceText CurrentDevice()
+        => new($"{DeviceInfo.Current.Manufacturer} {DeviceInfo.Current.Model}", DeviceInfo.Current.VersionString, AppInfo.Current.VersionString);
+
+    /// <summary>rgb.csv: 정답지와 같은 열(frame, t_sec, r, g, b), 줄바꿈 \n, 머리말 없음.
+    /// t_sec는 카메라 센서 시각(첫 프레임 = 0). 정답지는 frame/fps라서, 끊김이 있으면 이 값이 실제 시각을 더 정확히 보여 준다.</summary>
+    public static string RgbCsv(IReadOnlyList<RgbSample> samples)
     {
-        var inv = CultureInfo.InvariantCulture;
-        var sb = new StringBuilder();
-        sb.AppendLine($"# format={FormatVersion}");
-        sb.AppendLine($"# {deviceLine ?? DeviceLine()}");
-        sb.AppendLine($"# started={startedAt:yyyy-MM-ddTHH:mm:ssK}, duration_s={stats.Seconds.ToString("0.000", inv)}, frames={stats.Frames}");
-        if (frame != null)
-            sb.AppendLine($"# target_fps={frame.TargetFps}, avg_fps={stats.AvgFps.ToString("0.00", inv)}, frame={frame.Width}x{frame.Height}, rotation={frame.RotationDegrees}, roi=center_circle, roi_radius_px={frame.RoiRadiusPx}, roi_step=2");
-        sb.AppendLine($"# max_gap_ms={stats.MaxGapMs.ToString("0.0", inv)}, gaps={stats.Gaps}, face_detection=none");
-        sb.AppendLine("t_ms,r,g,b,n_px,process_ms");
+        var sb = new StringBuilder(samples.Count * 64);
+        sb.Append("frame,t_sec,r,g,b\n");
         long t0 = samples.Count > 0 ? samples[0].TimestampNs : 0;
-        foreach (var s in samples)
-            sb.Append(((s.TimestampNs - t0) / 1e6).ToString("0.000", inv)).Append(',')
-              .Append(s.R.ToString("0.0000", inv)).Append(',')
-              .Append(s.G.ToString("0.0000", inv)).Append(',')
-              .Append(s.B.ToString("0.0000", inv)).Append(',')
-              .Append(s.Pixels).Append(',')
-              .AppendLine(s.ProcessMs.ToString("0.00", inv));
+        for (int i = 0; i < samples.Count; i++)
+        {
+            var s = samples[i];
+            sb.Append(i).Append(',')
+              .Append(Num((s.TimestampNs - t0) / 1e9)).Append(',')
+              .Append(Num(s.R)).Append(',')
+              .Append(Num(s.G)).Append(',')
+              .Append(Num(s.B)).Append('\n');
+        }
         return sb.ToString();
     }
 
+    /// <summary>meta.json: 정답지 meta.json과 같은 이름의 값 + 휴대폰 기록 정보.</summary>
+    public static byte[] MetaJson(IReadOnlyList<RgbSample> samples, FrameInfo? frame, TraceStats stats, DateTime startedAt, DeviceText? device = null)
+    {
+        device ??= CurrentDevice();
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            w.WriteStartObject();
+            w.WriteString("format", FormatVersion);
+            w.WriteString("source", "on-device");
+            w.WriteString("device", device.Device);
+            w.WriteNull("reference_hr");
+            w.WriteNull("note");
+            w.WriteNumber("fps", Math.Round(stats.AvgFps, 4));
+            w.WriteNumber("n_frames", stats.Frames);
+            if (frame != null) { w.WriteNumber("width", frame.Width); w.WriteNumber("height", frame.Height); }
+            else { w.WriteNull("width"); w.WriteNull("height"); }
+            w.WriteNumber("duration_sec", Math.Round(stats.Seconds, 6));
+
+            w.WriteStartObject("on_device");
+            w.WriteString("started_at", startedAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture));
+            w.WriteString("android", device.Android);
+            w.WriteString("app", device.App);
+            if (frame != null)
+            {
+                w.WriteNumber("target_fps", frame.TargetFps);
+                w.WriteNumber("rotation_degrees", frame.RotationDegrees);
+            }
+            w.WriteStartObject("roi");
+            w.WriteString("type", "center_circle");
+            if (frame != null) w.WriteNumber("radius_px", frame.RoiRadiusPx);
+            w.WriteNumber("step_px", 2);
+            w.WriteBoolean("face_detection", false);
+            w.WriteString("rgb_mean", "원 안 픽셀 평균(2픽셀 간격), RGB 순서, double");
+            w.WriteEndObject();
+            w.WriteStartObject("timing");
+            w.WriteString("t_sec", "카메라 센서 시각, 첫 프레임 = 0");
+            w.WriteNumber("median_interval_ms", Math.Round(stats.MedianIntervalMs, 3));
+            w.WriteNumber("max_gap_ms", Math.Round(stats.MaxGapMs, 3));
+            w.WriteNumber("gaps", stats.Gaps);
+            w.WriteString("gap_rule", "프레임 간격 > 보통 간격 × 2.5");
+            w.WriteNumber("process_ms_avg", Math.Round(stats.AvgProcessMs, 3));
+            w.WriteEndObject();
+            w.WriteEndObject();
+
+            w.WriteEndObject();
+        }
+        ms.WriteByte((byte)'\n');
+        return ms.ToArray();
+    }
+
+    /// <summary>rgb.csv + meta.json을 zip 하나로 저장한다.</summary>
+    public static void SaveZip(string path, IReadOnlyList<RgbSample> samples, FrameInfo? frame, TraceStats stats, DateTime startedAt, DeviceText? device = null)
+    {
+        using var fs = File.Create(path);
+        using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+        using (var e = zip.CreateEntry("rgb.csv").Open())
+        {
+            var bytes = new UTF8Encoding(false).GetBytes(RgbCsv(samples));
+            e.Write(bytes, 0, bytes.Length);
+        }
+        using (var e = zip.CreateEntry("meta.json").Open())
+        {
+            var bytes = MetaJson(samples, frame, stats, startedAt, device);
+            e.Write(bytes, 0, bytes.Length);
+        }
+    }
+
     public static string FileName(DateTime startedAt)
-        => $"waveeye_ondevice_{Safe(DeviceInfo.Current.Model)}_{startedAt:yyyyMMdd_HHmmss}.csv";
+        => $"waveeye_ondevice_{Safe(DeviceInfo.Current.Model)}_{startedAt:yyyyMMdd_HHmmss}.zip";
+
+    /// <summary>정답지와 같은 숫자 표기: 다시 읽어도 값이 그대로인 가장 짧은 표기(파이썬 repr처럼 정수도 ".0").</summary>
+    public static string Num(double x)
+    {
+        if (!double.IsFinite(x)) return "";
+        var t = x.ToString("R", CultureInfo.InvariantCulture);
+        return t.Contains('.') || t.Contains('E') ? t : t + ".0";
+    }
 
     static string Safe(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c == '-' ? c : '_').ToArray());
 }
