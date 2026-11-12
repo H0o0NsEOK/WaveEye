@@ -1,0 +1,76 @@
+# 휴대폰 분석 라이브러리 (시험판)
+
+서버 분석 엔진(`ai/engine/analyze.py`)의 심박·호흡 계산을 C#으로 옮긴 것입니다. 앱(MAUI)이 가져다 써서, 영상을 서버로 보내지 않고 휴대폰 안에서 결과를 냅니다.
+**시험판 브랜치 `proto/on-device`에만 있습니다(main에 병합하지 않음).**
+
+| 폴더 | 내용 |
+|---|---|
+| `WaveEye.Analysis/` | 계산 라이브러리 (net10.0, 외부 패키지 없음) |
+| `WaveEye.Analysis.Tests/` | 정답지와 비교하는 자동 테스트 (xUnit) |
+| `WaveEye.Analysis.Tests/Golden/synthetic/` | 합성 영상 정답지 (개인 정보 없음, `ai/tools/export_golden.py`로 만듦) |
+
+## 실행
+
+```powershell
+cd shared
+dotnet test WaveEye.Shared.slnx          # 통과! 이면 정상 (1~2초)
+```
+
+내 PC에만 있는 정답지(실제 사람 영상에서 나온 것)도 함께 시험하려면 폴더를 환경 변수로 알려 줍니다(여러 개는 `;`로 구분).
+
+```powershell
+$env:WAVEEYE_GOLDEN_DIRS = "C:\...\golden_jh"
+dotnet test WaveEye.Shared.slnx
+```
+
+## 쓰는 법 (앱에서)
+
+```csharp
+using WaveEye.Analysis;
+
+// 프레임마다 얼굴 영역 평균 색(R, G, B)을 모아 둔다
+var frames = new List<Rgb>();               // 30초 × 초당 장 수
+// ... 카메라 프레임마다 frames.Add(new Rgb(r, g, b));
+
+var result = RppgAnalyzer.Analyze(new AnalysisInput(Fps: 60, FrameCount: frames.Count, Rgb: frames));
+var hr = result.Summary.Single(s => s.SignalType == "HR");   // hr.MeanValue, hr.ValidCount / hr.TotalCount
+```
+
+결과 형식(구간 3개의 판정·값·이유, 평균)은 서버 엔진·DB(`analysis_segments`, `measurement_summaries`)와 같습니다.
+
+## 계산 순서
+
+| 단계 | 파일 | 하는 일 | 파이썬 대응 |
+|---|---|---|---|
+| 1 | `Butterworth.cs` | 대역 필터 계수 | `scipy.signal.butter` |
+| 2 | `Filters.cs` | 앞뒤로 필터링(끝부분 점대칭 확장) | `scipy.signal.filtfilt` |
+| 3 | `Detrend.cs` | 느린 흐름 제거(λ=100). 역행렬 대신 띠 행렬 풀이 → 휴대폰에서 빠름 | `rPPG-Toolbox utils.detrend` |
+| 4 | `Pos.cs` | 1.6초 창 색 정규화 → POS 맥박 신호 | `rPPG-Toolbox POS_WANG` |
+| 5 | `RateEstimator.cs` | 주파수 분석 → 분당 횟수, peak_ratio | 엔진 `_estimate` |
+| 6 | `RppgAnalyzer.cs` | 구간 나누기(20초 창, 5초 간격) → 판정 → 평균 | 엔진 `analyze`, `_judge` |
+
+`NumPyMath.cs`는 NumPy와 같은 순서로 더하고(pairwise sum) 파이썬 `round`와 같게 반올림하는 도우미입니다.
+
+## 검증 결과 (2026-11-12)
+
+정답지 5개(합성 2 + 실제 3, 60fps·30fps, "유효"·"값이 범위를 벗어남"·"얼굴 인식 부족" 포함)와 비교:
+
+| 단계 | 엔진과의 차이 |
+|---|---|
+| 필터 계수 | 1e-16 수준 |
+| POS 원신호 | **0 (완전히 같음)** |
+| 추세 제거 · POS 필터 | 1e-13 수준 |
+| 심박 추정 필터 · peak_ratio | 1e-10 이하 |
+| 호흡 추정 필터 · peak_ratio | 1e-6 이하 (아래 참고) |
+| **심박수·호흡수 값, 판정, 이유, 평균** | **모두 완전히 같음** |
+
+- 테스트 49개 통과. 정답을 아는 가짜 신호(심박 55~110, 호흡 12~20)도 ±1 안에서 찾음.
+- 속도: 30초 영상 분석 1회 **60fps 21ms, 30fps 13ms** (이 PC 기준. 휴대폰은 이보다 몇 배 느려도 1초 안).
+
+**호흡 필터가 민감한 이유**: 호흡 대역(0.1~0.5Hz)은 초당 30~60장에 비해 아주 느려서, 엔진이 쓰는 3차 필터(b, a 계수 형태)가 계수의 아주 작은 차이(1e-16)에도 결과가 1e-7~1e-6만큼 흔들립니다. 파이썬끼리도 컴퓨터가 다르면 같은 정도로 다를 수 있습니다. 판정에는 영향이 없지만, 엔진을 고칠 기회가 있으면 필터를 2차 구간 묶음(SOS) 형태로 바꾸는 것을 AI 담당과 검토할 만합니다(결과가 조금 바뀌므로 정확도 실험과 함께).
+
+## 아직 안 한 것
+
+- 앱 카메라 연결(프레임마다 얼굴 영역 평균 색 뽑기)
+- 휴대폰에서 얼굴 영역 정하기(지금은 서버처럼 얼굴 검출 결과를 넣거나, 넣지 않으면 모든 구간을 얼굴이 있는 것으로 봄)
+- 휴대폰용 호흡 신호(서버는 가슴 optical flow. 휴대폰 방법은 따로 정함)
