@@ -222,7 +222,26 @@ public static class Ui
         var row = H(10, LogoMark(box), Text("WaveEye", fontSize, C.Ink, true));
         row.VerticalOptions = LayoutOptions.Center;
         ((Label)row.Children[1]).VerticalOptions = LayoutOptions.Center;
+        AddHiddenTestEntry(row);
         return row;
+    }
+
+    /// <summary>
+    /// [시험판 proto/on-device] 로고를 3초 안에 7번 누르면 숨은 시험 화면(OnDeviceTestPage)을 연다.
+    /// 화면 모양과 기존 동작은 바뀌지 않는다. 이 브랜치는 main에 병합하지 않는다.
+    /// </summary>
+    static void AddHiddenTestEntry(View logo)
+    {
+        var taps = new Queue<DateTime>();
+        OnTap(logo, () =>
+        {
+            var now = DateTime.UtcNow;
+            taps.Enqueue(now);
+            while (taps.Count > 0 && now - taps.Peek() > TimeSpan.FromSeconds(3)) taps.Dequeue();
+            if (taps.Count < 7) return;
+            taps.Clear();
+            _ = Nav.Push(new OnDeviceTestPage());
+        });
     }
 
     /// <summary>

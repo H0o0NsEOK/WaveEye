@@ -7,7 +7,12 @@ public static class MauiProgram
         var builder = MauiApp.CreateBuilder();
         builder.UseMauiApp<App>()
                // 전면 카메라 미리보기·녹화(CameraX 직접 사용, Platforms/Android/NativeCamera.cs)
-               .ConfigureMauiHandlers(h => h.AddHandler<NativeCameraView, NativeCameraViewHandler>());
+               .ConfigureMauiHandlers(h =>
+               {
+                   h.AddHandler<NativeCameraView, NativeCameraViewHandler>();
+                   // [시험판 proto/on-device] 숨은 시험 화면 전용 카메라(미리보기 + 프레임 분석, Platforms/Android/FrameAnalysisCamera.cs)
+                   h.AddHandler<FrameAnalysisCameraView, FrameAnalysisCameraHandler>();
+               });
         return builder.Build();
     }
 }
