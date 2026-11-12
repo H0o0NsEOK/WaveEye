@@ -1,0 +1,70 @@
+# 분석 도구
+
+| 파일 | 하는 일 |
+|---|---|
+| `export_golden.py` | **정답지 추출**: 영상을 분석 엔진과 똑같이 계산하면서 단계별 중간값(얼굴 평균 색, POS 신호, 필터 결과, 구간 판정)을 숫자 파일로 남긴다. 휴대폰 분석 시험판에서 C#으로 옮긴 계산이 맞는지 확인하는 기준 |
+| `make_synthetic_video.py` | 정답(HR·RR)을 아는 합성 영상 만들기. 실제 사람 영상이 아니라 개인 정보가 없다 |
+
+둘 다 분석 엔진(`ai/engine/analyze.py`)을 **고치지 않고** 그대로 불러 쓴다.
+
+## 정답지 만들기 (Colab)
+
+1. "영상 분석 서버" 노트북(`ai/영상_분석_서버.ipynb`)의 **1번 준비 셀**만 실행한다(저장소·rPPG-Toolbox·OpenCV 4.x 준비). 2·3번 셀(분석 서버 실행)은 필요 없다.
+2. 새 셀을 만들어 아래를 실행한다. 영상 선택 창이 뜨면 영상 3~5개를 고른다.
+
+```python
+from google.colab import files
+up = files.upload()                       # 영상 선택 (mp4/mov)
+names = " ".join(f'"{n}"' for n in up)
+!python /content/WaveEye/ai/tools/export_golden.py --out /content/golden --zip {names}
+files.download("/content/golden.zip")     # 결과 내려받기
+```
+
+3. 기기 이름이나 스마트워치 심박수를 함께 남기려면 `info.csv`도 올리고 `--info info.csv`를 붙인다.
+
+```
+file,device,reference_hr,note
+a.mp4,samsung SM-S948N,72,밝은 곳 정면
+b.mp4,samsung SM-F711N,,30fps 기기 · 약간 움직임
+```
+
+영상 1개에 1~2분 걸린다(엔진으로 한 번, 단계별로 한 번 계산해서 서로 비교하기 때문).
+
+### 화면에 나오는 것
+
+```
+[v01] a.mp4 분석 중...
+[v01] fps 60.00 · 30.0초 · HR 72.1 (3/3) · RR 14.9 (3/3)
+자체 확인: 26/26 통과
+폴더 ↔ 영상
+  v01 = a.mp4
+```
+
+- **자체 확인**: 단계별로 다시 계산한 값이 엔진 결과와 소수점 끝자리까지 같은지 확인한 것이다. "실패"가 있으면 정답지로 쓰지 말고 알려 줄 것.
+- **폴더 ↔ 영상** 대응은 화면에만 나온다. 파일 이름에 이름·날짜가 있을 수 있어 정답지 파일에는 남기지 않는다(대신 `meta.json`의 `source_sha256_12`로 같은 영상인지 확인할 수 있다).
+
+## 정답지에 들어 있는 것
+
+영상 폴더(`v01`, `v02`, ...)마다 아래 파일이 있다. 자세한 설명은 정답지 안의 `README.md`에 자동으로 적힌다.
+
+| 파일 | 내용 |
+|---|---|
+| `meta.json` | fps, 프레임 수, 얼굴·가슴 상자, 실제 설정값(분석 서버 `SEGMENT_CONFIG`를 그대로 읽음), 계산 상수, 기기 |
+| `rgb.csv` | 프레임마다 얼굴 평균 RGB (POS에 실제로 들어간 값) |
+| `face_checks.csv` | 얼굴 검출을 한 프레임과 결과 |
+| `hr_segments.json` / `rr_segments.json` | 구간별 반올림 전 bpm, peak_ratio, 판정, 이유, 필터 계수 |
+| `hr_segK.csv` | POS 원신호 → 추세 제거 → POS 필터 → 추정 필터 |
+| `rr_flow.csv`, `rr_segK.csv` | 가슴 움직임 신호와 필터 결과 |
+| `result.json` | 엔진 `analyze()` 결과 그대로 |
+
+**영상과 얼굴 이미지는 들어 있지 않다.** 숫자만 있어 개인을 알아볼 수 없다.
+
+## 합성 영상으로 먼저 시험해 보기
+
+```python
+!pip -q install scikit-image
+!python /content/WaveEye/ai/tools/make_synthetic_video.py /content/syn60.mp4 60 30 72 15
+!python /content/WaveEye/ai/tools/export_golden.py --out /content/golden_syn /content/syn60.mp4
+```
+
+HR 72 근처, RR 15 근처가 나오면 정상이다(2026-11-12 확인: 60fps HR 72.1·RR 14.9, 30fps HR 72.1·RR 14.8, 자체 확인 26/26).
