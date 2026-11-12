@@ -1,0 +1,243 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using WaveEye.Api.Errors;
+using WaveEye.Api.Models;
+using WaveEye.Api.Options;
+using WaveEye.Api.Repositories;
+using WaveEye.Api.Services;
+
+namespace WaveEye.Api.Tests;
+
+/// <summary>
+/// 운영 현황(관리자 전용): 관리자만 통과하는지, 기간 검사, 분석 서버 상태 판단, 쉬운 말 대응표.
+/// 저장소는 null이라 DB까지 가면 테스트가 실패한다 → 관리자가 아니면 DB 조회 전에 막힌다는 것도 함께 확인된다.
+/// </summary>
+public class AdminTests
+{
+    private static readonly Guid AdminId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid OtherId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+    private static AdminService CreateService(string adminUserIds, string publishableKey = "sb_publishable_test") => new(
+        repository: null!,
+        adminOptions: Microsoft.Extensions.Options.Options.Create(new AdminOptions { UserIds = adminUserIds }),
+        supabaseOptions: Microsoft.Extensions.Options.Options.Create(new SupabaseOptions
+        {
+            Url = "https://example.supabase.co/",
+            PublishableKey = publishableKey,
+        }),
+        logger: NullLogger<AdminService>.Instance);
+
+    // ── 관리자 목록 ──────────────────────────────────────────
+
+    [Fact]
+    public void 관리자_목록은_쉼표로_구분하고_공백과_틀린_값은_무시한다()
+    {
+        var options = new AdminOptions { UserIds = $" {AdminId} , not-a-guid,,{OtherId.ToString().ToUpperInvariant()} " };
+        var set = options.GetUserIdSet();
+        Assert.Equal(2, set.Count);
+        Assert.Contains(AdminId, set);
+        Assert.Contains(OtherId, set);
+    }
+
+    [Fact]
+    public void 관리자_목록에_있으면_통과한다()
+    {
+        CreateService(AdminId.ToString()).EnsureAdmin(AdminId);
+    }
+
+    [Fact]
+    public void 관리자_목록에_없으면_403_ADMIN_ONLY()
+    {
+        var ex = Assert.Throws<ApiException>(() => CreateService(AdminId.ToString()).EnsureAdmin(OtherId));
+        Assert.Equal(403, ex.StatusCode);
+        Assert.Equal("ADMIN_ONLY", ex.Code);
+    }
+
+    [Fact]
+    public void 관리자_목록이_비어_있으면_아무도_볼_수_없다()
+    {
+        var ex = Assert.Throws<ApiException>(() => CreateService("").EnsureAdmin(AdminId));
+        Assert.Equal("ADMIN_ONLY", ex.Code);
+    }
+
+    [Fact]
+    public async Task 관리자가_아니면_DB를_조회하기_전에_막힌다()
+    {
+        var ex = await Assert.ThrowsAsync<ApiException>(() =>
+            CreateService(AdminId.ToString()).GetOverviewAsync(OtherId, 1, CancellationToken.None));
+        Assert.Equal("ADMIN_ONLY", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(32)]
+    public async Task 기간이_1에서_31일_밖이면_INVALID_DAYS(int days)
+    {
+        var ex = await Assert.ThrowsAsync<ApiException>(() =>
+            CreateService(AdminId.ToString()).GetOverviewAsync(AdminId, days, CancellationToken.None));
+        Assert.Equal(400, ex.StatusCode);
+        Assert.Equal("INVALID_DAYS", ex.Code);
+    }
+
+    [Fact]
+    public void 서버_설정_파일에는_관리자_ID를_넣지_않는다()
+    {
+        // 관리자 ID는 환경 변수(Admin__UserIds)·user-secrets로만 넣는다. 파일에 들어가면 Git에 올라간다.
+        var options = TestHelpers.LoadOptions<AdminOptions>(AdminOptions.SectionName);
+        Assert.Empty(options.GetUserIdSet());
+    }
+
+    // ── 화면 로그인용 공개 정보 ───────────────────────────────
+
+    [Fact]
+    public void 로그인_설정은_주소와_공개용_키를_준다()
+    {
+        var config = CreateService("").GetLoginConfig();
+        Assert.Equal("https://example.supabase.co", config.SupabaseUrl); // 끝의 / 는 뗀다
+        Assert.Equal("sb_publishable_test", config.SupabaseKey);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("sb_secret_abc")]   // 비밀 키가 잘못 들어가 있어도 절대 내보내지 않는다
+    [InlineData("eyJhbGciOi.xxx")]  // 예전 JWT 형식 키(service_role일 수 있음)도 내보내지 않는다
+    public void 공개용_키가_아니면_503으로_막는다(string key)
+    {
+        var ex = Assert.Throws<ApiException>(() => CreateService("", key).GetLoginConfig());
+        Assert.Equal(503, ex.StatusCode);
+        Assert.Equal("ADMIN_PAGE_NOT_CONFIGURED", ex.Code);
+    }
+
+    [Fact]
+    public void 서버_설정_파일의_키는_공개용_키다()
+    {
+        var options = TestHelpers.LoadOptions<SupabaseOptions>(SupabaseOptions.SectionName);
+        Assert.True(AdminService.IsPublishableKey(options.PublishableKey));
+        Assert.Equal(string.Empty, options.ServiceRoleKey); // 비밀 키 자리는 항상 비어 있어야 한다
+    }
+
+    // ── 분석 서버 상태 판단 ───────────────────────────────────
+
+    [Fact]
+    public void 분석_중인_측정이_있으면_정상()
+    {
+        var server = AdminService.DescribeServer(new() { Running = 1, Waiting = 2, OldestWaitingSeconds = 600 });
+        Assert.Equal("RUNNING", server.State);
+        Assert.Equal("good", server.Level);
+    }
+
+    [Fact]
+    public void 대기가_3분을_넘으면_꺼져_있는_것으로_본다()
+    {
+        var server = AdminService.DescribeServer(new() { Waiting = 1, OldestWaitingSeconds = 181 });
+        Assert.Equal("LIKELY_OFF", server.State);
+        Assert.Equal("warning", server.Level);
+        Assert.Equal(4, server.OldestWaitingMinutes); // 181초 = 4분째
+    }
+
+    [Fact]
+    public void 대기가_3분_이내면_곧_시작()
+    {
+        var server = AdminService.DescribeServer(new() { Waiting = 1, OldestWaitingSeconds = 180 });
+        Assert.Equal("STARTING_SOON", server.State);
+    }
+
+    [Fact]
+    public void 맡은_시간이_지난_작업만_있으면_도중에_멈춘_것()
+    {
+        var server = AdminService.DescribeServer(new() { Stuck = 1 });
+        Assert.Equal("STUCK", server.State);
+        Assert.Equal("warning", server.Level);
+    }
+
+    [Fact]
+    public void 기다리는_측정이_없으면_알_수_없음()
+    {
+        var server = AdminService.DescribeServer(new());
+        Assert.Equal("IDLE", server.State);
+        Assert.Equal("neutral", server.Level);
+        Assert.Null(server.OldestWaitingMinutes);
+    }
+
+    // ── 숫자 정리 ────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(26, 39, 67)]
+    [InlineData(1, 3, 33)]
+    [InlineData(3, 3, 100)]
+    [InlineData(0, 3, 0)]
+    public void 비율은_정수_퍼센트로_반올림한다(int part, int total, int expected)
+    {
+        Assert.Equal(expected, AdminService.Percent(part, total));
+    }
+
+    [Fact]
+    public void 전체가_0이면_비율은_없음()
+    {
+        Assert.Null(AdminService.Percent(0, 0));
+    }
+
+    [Fact]
+    public void 응답에_쉬운_말과_비율이_붙는다()
+    {
+        var snapshot = new OpsOverviewRepository.Snapshot(
+            new() { Total = 4, Completed = 3, Failed = 1, HrMeasured = 3, RrMeasured = 2, HrValid = 7, HrTotal = 9, RrValid = 4, RrTotal = 9, AvgProcessingSec = 95 },
+            new(),
+            [new() { Code = "ANALYSIS_ERROR", Count = 1 }],
+            [new() { Code = "ROI_LOST", Hr = 2, Rr = 3 }, new() { Code = "NEW_CODE", Hr = 0, Rr = 2 }],
+            [new() { Device = "SM-F711N", Total = 2, Completed = 1, Failed = 1, HrValid = 1, HrTotal = 3, RrValid = 0, RrTotal = 0, AvgFps = 30.0 },
+             new() { Device = "SM-S948N", Total = 2, Completed = 2, HrValid = 6, HrTotal = 6, RrValid = 4, RrTotal = 6, AvgFps = 59.94 }],
+            new() { Stored = 1, DeleteFailed = 0 });
+
+        var response = AdminService.ToResponse(7, snapshot);
+
+        Assert.Equal(7, response.Days);
+        Assert.Equal("분석 프로그램 오류", response.Failures[0].Label);
+        Assert.Equal("얼굴 인식 부족", response.Segments.Holds[0].Label);
+        Assert.Equal("NEW_CODE", response.Segments.Holds[1].Label); // 표에 없는 코드는 코드 그대로 보여 준다
+        Assert.Equal(78, response.Segments.HrValidPercent);
+        Assert.Equal(44, response.Segments.RrValidPercent);
+
+        var lowFps = response.Devices[0];
+        Assert.True(lowFps.LowFps);
+        Assert.Equal(30, lowFps.AvgFps);
+        Assert.Equal(33, lowFps.HrValidPercent);
+        Assert.Null(lowFps.RrValidPercent); // 구간이 없으면 비율도 없음
+
+        Assert.False(response.Devices[1].LowFps);
+        Assert.Equal(60, response.Devices[1].AvgFps);
+    }
+
+    // ── 쉬운 말 대응표 ───────────────────────────────────────
+
+    [Theory]
+    // 분석 프로그램(엔진)이 내는 실패 코드
+    [InlineData("NO_FACE")]
+    [InlineData("VIDEO_UNREADABLE")]
+    [InlineData("VIDEO_TOO_SHORT")]
+    [InlineData("ANALYSIS_ERROR")]
+    [InlineData("INVALID_RESULT")]
+    // 분석 서버(작업자)·DB 함수가 내는 실패 코드
+    [InlineData("VIDEO_NOT_FOUND")]
+    [InlineData("DOWNLOAD_FAILED")]
+    [InlineData("WORKER_ERROR")]
+    [InlineData("LEASE_EXPIRED")]
+    [InlineData(OpsLabels.NoUpload)]
+    [InlineData(OpsLabels.Unknown)]
+    public void 실패_코드마다_쉬운_말이_있다(string code)
+    {
+        Assert.True(OpsLabels.HasFailureLabel(code));
+        Assert.NotEqual(code, OpsLabels.ForFailure(code).Name);
+    }
+
+    [Theory]
+    [InlineData("ROI_LOST")]
+    [InlineData("LOW_PERIODICITY")]
+    [InlineData("OUT_OF_RANGE")]
+    [InlineData("ANALYSIS_ERROR")]
+    public void 값을_내지_못한_이유마다_쉬운_말이_있다(string code)
+    {
+        Assert.True(OpsLabels.HasHoldLabel(code));
+        Assert.NotEqual(code, OpsLabels.ForHold(code).Name);
+    }
+}

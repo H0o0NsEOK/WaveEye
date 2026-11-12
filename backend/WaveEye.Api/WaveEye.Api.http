@@ -170,6 +170,24 @@ DELETE {{host}}/measurements/{{createMeasurement.response.body.measurementId}}
 Authorization: Bearer {{login.response.body.access_token}}
 
 
+######## 운영 현황 (관리자 전용. 화면은 브라우저에서 {{host}}/admin/ ) ########
+
+### 화면이 로그인에 쓰는 공개 정보 (로그인 불필요)
+GET {{host}}/admin/config
+
+### 운영 현황 숫자: 오늘 (관리자 아니면 403 ADMIN_ONLY, user-secrets의 Admin:UserIds에 내 사용자 ID를 넣어야 200)
+GET {{host}}/admin/overview?days=1
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 최근 7일
+GET {{host}}/admin/overview?days=7
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 잘못된 기간 → 400 INVALID_DAYS (1~31)
+GET {{host}}/admin/overview?days=0
+Authorization: Bearer {{login.response.body.access_token}}
+
+
 ######## 회원 탈퇴 (⚠️ 실행하면 로그인한 계정이 영구 삭제됨. .env의 테스트 계정으로는 실행하지 말 것) ########
 
 ### 회원 탈퇴 → 204. 영상 파일 삭제 → Auth 사용자 삭제 → DB 데이터 CASCADE 삭제

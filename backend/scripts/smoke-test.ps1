@@ -138,6 +138,19 @@ Write-Result ($r.Status -eq 204) 'DELETE /measurements/{id} → 204' "($($r.Stat
 $r = Invoke-Api GET "$BaseUrl/measurements/$id" $auth
 Write-Result ($r.Status -eq 404) '삭제 후 조회 → 404' "($($r.Status))"
 
+# ── 6. 운영 현황 (관리자 전용) ────────────────────────
+Write-Host "`n[6] 운영 현황 화면"
+$r = Invoke-Api GET "$BaseUrl/admin/"
+Write-Result ($r.Status -eq 200) 'GET /admin/ → 200 (로그인 화면은 누구나 열 수 있음)' "($($r.Status))"
+$r = Invoke-Api GET "$BaseUrl/admin/overview"
+Write-Result ($r.Status -eq 401) '토큰 없이 GET /admin/overview → 401' "($($r.Status))"
+$r = Invoke-Api GET "$BaseUrl/admin/overview?days=1" $auth
+# 테스트 계정이 관리자 목록(Admin:UserIds)에 있으면 200, 없으면 403. 둘 다 정상 동작이다.
+$adminOk = ($r.Status -eq 200 -and $null -ne $r.Body.summary) -or ($r.Status -eq 403 -and $r.Body.code -eq 'ADMIN_ONLY')
+Write-Result $adminOk 'GET /admin/overview → 관리자면 200, 아니면 403 ADMIN_ONLY' "($($r.Status))"
+if ($r.Status -eq 200) { Write-Host ("    테스트 계정은 관리자입니다. 오늘 측정 {0}건" -f $r.Body.summary.total) }
+elseif ($r.Status -eq 403) { Write-Host '    테스트 계정은 관리자가 아닙니다(403으로 막힘).' }
+
 # ── 결과 ─────────────────────────────────────────────
 $color = if ($script:failed -eq 0) { 'Green' } else { 'Red' }
 Write-Host "`n=== 결과: 통과 $($script:passed) / 실패 $($script:failed) ===" -ForegroundColor $color

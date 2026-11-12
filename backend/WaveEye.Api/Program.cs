@@ -38,6 +38,8 @@ builder.Services.Configure<CleanupOptions>(
     builder.Configuration.GetSection(CleanupOptions.SectionName));
 builder.Services.Configure<KakaoOptions>(
     builder.Configuration.GetSection(KakaoOptions.SectionName));
+builder.Services.Configure<AdminOptions>(
+    builder.Configuration.GetSection(AdminOptions.SectionName));
 
 // 요청 횟수 제한(로그인 사용자별·IP별 1분 한도, 넘으면 429). 설정은 appsettings.json "RateLimit"
 var rateLimitOptions = builder.Configuration.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>() ?? new RateLimitOptions();
@@ -93,6 +95,8 @@ builder.Services.AddScoped<AnalysisResultRepository>();
 builder.Services.AddScoped<VideoCleanupRepository>();
 builder.Services.AddScoped<AccountRepository>();
 builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<OpsOverviewRepository>();
+builder.Services.AddScoped<AdminService>();
 
 // Supabase 관리 API(Storage·Auth) 호출용 HttpClient (AddHttpClient: 연결을 재사용하도록 HttpClient를 관리해 준다)
 builder.Services.AddHttpClient<SupabaseStorageClient>();
@@ -137,6 +141,28 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// ── 운영 현황 화면 (wwwroot/admin/ 의 HTML·CSS·JS 파일) ─────────────
+// 정적 파일: 서버가 계산하지 않고 파일 그대로 내려주는 것. 인증 확인(UseAuthorization)보다 앞에 두어
+// 로그인 화면은 누구나 열 수 있게 한다. 화면에는 데이터가 없고, 숫자는 /admin/overview가 관리자 토큰을 확인한 뒤에만 준다.
+// 보안 헤더: 이 화면은 우리 서버의 스크립트만 실행하고(CSP), 우리 서버와 Supabase(로그인)에만 접속할 수 있으며,
+// 다른 사이트 안에 끼워 넣을 수 없다(frame-ancestors). 고친 화면이 바로 보이도록 매번 새 파일인지 확인하게 한다(no-cache).
+var adminPageCsp =
+    $"default-src 'self'; connect-src 'self' {new Uri(supabaseUrl).GetLeftPart(UriPartial.Authority)}; " +
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+app.UseDefaultFiles(); // 폴더 주소(/admin/)로 오면 그 안의 index.html을 보여 준다
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        var headers = context.Context.Response.Headers;
+        headers.ContentSecurityPolicy = adminPageCsp;
+        headers.XContentTypeOptions = "nosniff";
+        headers.XFrameOptions = "DENY";
+        headers["Referrer-Policy"] = "no-referrer";
+        headers.CacheControl = "no-cache";
+    },
+});
 
 app.UseAuthentication(); // 요청의 토큰을 읽어 "누구인지" 확인
 app.UseRateLimiter();    // 요청 횟수 제한 — 인증 뒤에 두어야 로그인 사용자를 사용자 ID별로 셀 수 있다
