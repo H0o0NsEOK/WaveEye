@@ -220,6 +220,7 @@ public sealed class OnDeviceTestPage : WePage
         // 호흡수: 가슴 상자 프레임으로 계산하는 라이브러리가 붙으면 표시(시간은 위 '결과까지'에 넣지 않고 따로)
         int chestFrames = chest.Count(c => c != null);
         var rrEstimator = OnDeviceRespiration.Estimator;
+        string rrText = "연결 전";   // 시험표 '호흡수' 칸
         if (rrEstimator is null)
             resultRr.Text = $"호흡수 · 라이브러리 연결 전 (가슴 상자 {chestFrames}장 모음, 파일에 포함)";
         else
@@ -228,6 +229,7 @@ public sealed class OnDeviceTestPage : WePage
             double? rpm = null;
             try { rpm = await Task.Run(() => rrEstimator.EstimateRpm(chest, samples, stats.AvgFps)); }
             catch (Exception ex) { detail.Text += $"\n호흡수 계산 오류: {ex.Message}"; }
+            rrText = rpm?.ToString("0.0", CultureInfo.InvariantCulture) ?? "계산 불가";
             resultRr.Text = $"호흡수 {(rpm?.ToString("0.0") ?? "계산 불가")} 회/분 · 계산 {rrWatch.Elapsed.TotalMilliseconds:0}ms · {rrEstimator.Name}";
         }
 
@@ -246,7 +248,7 @@ public sealed class OnDeviceTestPage : WePage
             "", DeviceInfo.Current.Model, runNumber.ToString(), DateTime.Now.ToString("MM-dd HH:mm"),
             camera.TargetFps.ToString(), stats.AvgFps.ToString("0.0", inv), stats.Frames.ToString(),
             stats.MaxGapMs.ToString("0", inv), stats.Gaps.ToString(), savedPath != null ? "O" : "X",
-            hrText, totalMs.ToString("0", inv), "",
+            hrText, rrText, totalMs.ToString("0", inv), "",
         }).Trim();
 
         status.Text = savedPath != null ? "저장했어요 · 공유 버튼으로 내보내세요" : "기록 끝 (파일 저장 실패)";
