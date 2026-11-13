@@ -28,7 +28,7 @@ DEFAULT_CONFIG = {
     "face_check_every": 30,
     "face_det_ok_min": 0.5,
     "hr": {"band": (0.7, 3.0), "bpm_range": (40, 180), "peak_width": 0.15, "peak_ratio_min": 0.25},
-    "rr": {"band": (0.1, 0.5), "bpm_range": (8, 28), "peak_width": 0.05, "peak_ratio_min": 0.25},
+    "rr": {"band": (0.12, 0.5), "bpm_range": (8, 28), "peak_width": 0.05, "peak_weight": 1.0, "peak_ratio_min": 0.25},
 }
 
 # hold_reason 코드 (varchar(30) 이내). 팀 합의 전 초안입니다.
@@ -172,6 +172,7 @@ def _estimate(sig, fs, p):
     fm, pm = f[m], pw[m]
     if pm.sum() <= 0:
         return None, 0.0
+    pm = pm / np.maximum(fm, 1e-9) ** p.get("peak_weight", 0.0)
     fpk = fm[int(np.argmax(pm))]
     ratio = float(pm[np.abs(fm - fpk) <= p["peak_width"]].sum() / pm.sum())
     return float(fpk * 60.0), ratio
