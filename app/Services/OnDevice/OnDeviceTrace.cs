@@ -21,7 +21,39 @@ namespace WaveEye.Services.OnDevice;
 public readonly record struct RgbSample(long TimestampNs, double R, double G, double B, int Pixels, double ProcessMs);
 
 /// <summary>카메라 프레임 정보(meta.json에 기록).</summary>
-public sealed record FrameInfo(int Width, int Height, int RotationDegrees, int RoiRadiusPx, int TargetFps);
+/// <param name="FaceCenterUpright">얼굴 원 중심(바로 세운 프레임 기준 x, y 픽셀)</param>
+/// <param name="ChestBoxUpright">가슴 상자(바로 세운 프레임 기준 x, y, 너비, 높이 픽셀). 화면 밖이면 null</param>
+/// <param name="Mirrored">미리보기가 좌우 반전(거울)으로 보이는지(전면 카메라)</param>
+public sealed record FrameInfo(int Width, int Height, int RotationDegrees, int RoiRadiusPx, int TargetFps,
+    int[]? FaceCenterUpright = null, int[]? ChestBoxUpright = null, bool Mirrored = false);
+
+/// <summary>
+/// 화면의 얼굴 원·가슴 상자 배치(화면 단위 dp). 화면 그리기와 카메라 계산이 같은 값을 쓴다.
+/// 가슴 상자는 서버 엔진(ai/engine/analyze.py _chest_box)과 같은 규칙: 얼굴 상자(원을 감싸는 정사각형) 기준
+///   위 = 턱 끝(얼굴 상자 아래), 아래 = 얼굴 위에서 얼굴 높이 × 2.2, 좌우 = 얼굴 폭 양쪽으로 0.2배씩 넓힘(전체 1.4배)
+/// </summary>
+public sealed record RoiLayout(double FaceRadius = 80, double TopPad = 56, double BottomPad = 24)
+{
+    public const double ChestBottomFaceHeights = 2.2;   // 엔진: y + h * 2.2
+    public const double ChestSideMargin = 0.2;          // 엔진: margin = w * 0.2
+
+    /// <summary>카메라 화면(무대) 높이: 위 여백 + 얼굴(2r) + 가슴(1.2 × 2r) + 아래 여백</summary>
+    public double StageHeight => TopPad + FaceRadius * 2 * ChestBottomFaceHeights + BottomPad;
+
+    public Point FaceCenter(double stageWidth) => new(stageWidth / 2, TopPad + FaceRadius);
+
+    public Rect ChestBox(double stageWidth)
+    {
+        double side = FaceRadius * 2, x = stageWidth / 2 - FaceRadius, y = TopPad, margin = side * ChestSideMargin;
+        return new Rect(x - margin, y + side, side + margin * 2, side * (ChestBottomFaceHeights - 1));
+    }
+}
+
+/// <summary>가슴 상자 흑백 이미지 크기(엔진: cv2.resize(g, (96, 48)) → 가로 96, 세로 48).</summary>
+public static class ChestImage
+{
+    public const int Width = 96, Height = 48, Size = Width * Height;
+}
 
 /// <summary>
 /// 30초 기록기. 카메라 분석 스레드가 Add를 부르고, 화면은 Snapshot으로 상태를 읽는다.
@@ -32,6 +64,7 @@ public sealed class OnDeviceRecorder
     public const int DurationSeconds = 30;
     readonly object gate = new();
     readonly List<RgbSample> samples = new(DurationSeconds * 65);
+    readonly List<byte[]?> chest = new(DurationSeconds * 65);     // samples와 같은 순서(같은 프레임)
     long firstNs = -1;
     bool recording;
 
@@ -41,7 +74,7 @@ public sealed class OnDeviceRecorder
 
     public void Start()
     {
-        lock (gate) { samples.Clear(); firstNs = -1; recording = true; }
+        lock (gate) { samples.Clear(); chest.Clear(); firstNs = -1; recording = true; }
     }
 
     public void Cancel()
@@ -50,7 +83,7 @@ public sealed class OnDeviceRecorder
     }
 
     /// <summary>분석 스레드에서 호출. 30초가 지나면 스스로 멈추고 Completed를 알린다.</summary>
-    public void Add(RgbSample s)
+    public void Add(RgbSample s, byte[]? chestGray = null)
     {
         bool done = false;
         lock (gate)
@@ -58,12 +91,15 @@ public sealed class OnDeviceRecorder
             if (!recording) return;
             if (firstNs < 0) firstNs = s.TimestampNs;
             if (s.TimestampNs - firstNs > DurationSeconds * 1_000_000_000L) { recording = false; done = true; }
-            else samples.Add(s);
+            else { samples.Add(s); chest.Add(chestGray); }
         }
         if (done) Completed?.Invoke();
     }
 
     public IReadOnlyList<RgbSample> Snapshot() { lock (gate) return samples.ToArray(); }
+
+    /// <summary>프레임마다 가슴 상자 흑백 96×48(가로×세로, 위→아래 줄 순서). 상자가 화면 밖이던 프레임은 null.</summary>
+    public IReadOnlyList<byte[]?> ChestSnapshot() { lock (gate) return chest.ToArray(); }
 
     public double ElapsedSeconds
     {
@@ -125,7 +161,8 @@ public static class OnDeviceCsv
     }
 
     /// <summary>meta.json: 정답지 meta.json과 같은 이름의 값 + 휴대폰 기록 정보.</summary>
-    public static byte[] MetaJson(IReadOnlyList<RgbSample> samples, FrameInfo? frame, TraceStats stats, DateTime startedAt, DeviceText? device = null)
+    public static byte[] MetaJson(IReadOnlyList<RgbSample> samples, FrameInfo? frame, TraceStats stats, DateTime startedAt, DeviceText? device = null,
+        IReadOnlyList<byte[]?>? chest = null)
     {
         device ??= CurrentDevice();
         using var ms = new MemoryStream();
@@ -152,9 +189,11 @@ public static class OnDeviceCsv
                 w.WriteNumber("target_fps", frame.TargetFps);
                 w.WriteNumber("rotation_degrees", frame.RotationDegrees);
             }
+            if (frame != null) w.WriteBoolean("preview_mirrored", frame.Mirrored);
             w.WriteStartObject("roi");
-            w.WriteString("type", "center_circle");
+            w.WriteString("type", "circle");
             if (frame != null) w.WriteNumber("radius_px", frame.RoiRadiusPx);
+            if (frame?.FaceCenterUpright is { } fc) { w.WriteStartArray("center_upright_xy"); w.WriteNumberValue(fc[0]); w.WriteNumberValue(fc[1]); w.WriteEndArray(); }
             w.WriteNumber("step_px", 2);
             w.WriteBoolean("face_detection", false);
             w.WriteString("rgb_mean", "원 안 픽셀 평균(2픽셀 간격), RGB 순서, double");
@@ -167,6 +206,26 @@ public static class OnDeviceCsv
             w.WriteString("gap_rule", "프레임 간격 > 보통 간격 × 2.5");
             w.WriteNumber("process_ms_avg", Math.Round(stats.AvgProcessMs, 3));
             w.WriteEndObject();
+            if (chest is { Count: > 0 })
+            {
+                w.WriteStartObject("chest");
+                w.WriteString("file", ChestFileName);
+                w.WriteStartArray("shape"); w.WriteNumberValue(chest.Count); w.WriteNumberValue(ChestImage.Height); w.WriteNumberValue(ChestImage.Width); w.WriteEndArray();
+                w.WriteString("dtype", "uint8");
+                w.WriteNumber("missing_frames", chest.Count(c => c is null));
+                w.WriteString("missing_rule", "가슴 상자가 화면 밖이던 프레임은 0으로 채움");
+                w.WriteString("gray", "OpenCV COLOR_BGR2GRAY와 같은 계수 (0.299R + 0.587G + 0.114B)");
+                w.WriteString("resize", "가슴 상자 → 가로 96 × 세로 48, 양선형(cv2.resize 기본 INTER_LINEAR와 같은 좌표 규칙)");
+                w.WriteString("box_rule", "엔진 _chest_box: 얼굴 상자(원을 감싸는 정사각형) 아래부터 얼굴 높이 2.2배까지, 좌우 1.4배");
+                w.WriteString("orientation", "바로 세운 화면 기준(위 = 머리 쪽, 아래 = 배 쪽), 좌우 반전 없음");
+                if (frame?.ChestBoxUpright is { } cb)
+                {
+                    w.WriteStartArray("box_upright_xywh");
+                    foreach (var v in cb) w.WriteNumberValue(v);
+                    w.WriteEndArray();
+                }
+                w.WriteEndObject();
+            }
             w.WriteEndObject();
 
             w.WriteEndObject();
@@ -175,9 +234,14 @@ public static class OnDeviceCsv
         return ms.ToArray();
     }
 
-    /// <summary>rgb.csv + meta.json을 zip 하나로 저장한다.</summary>
-    public static void SaveZip(string path, IReadOnlyList<RgbSample> samples, FrameInfo? frame, TraceStats stats, DateTime startedAt, DeviceText? device = null)
+        public const string ChestFileName = "chest_u8.bin";
+
+    /// <summary>rgb.csv + meta.json (+ 가슴 상자가 있으면 chest_u8.bin)을 zip 하나로 저장한다.
+    /// chest_u8.bin: 프레임 수 × 48 × 96 uint8를 그대로 이어 붙인 것. 파이썬: np.fromfile(path, np.uint8).reshape(-1, 48, 96)</summary>
+    public static void SaveZip(string path, IReadOnlyList<RgbSample> samples, FrameInfo? frame, TraceStats stats, DateTime startedAt, DeviceText? device = null,
+        IReadOnlyList<byte[]?>? chest = null)
     {
+        if (chest is { Count: 0 } || chest?.All(c => c is null) == true) chest = null;
         using var fs = File.Create(path);
         using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
         using (var e = zip.CreateEntry("rgb.csv").Open())
@@ -187,8 +251,14 @@ public static class OnDeviceCsv
         }
         using (var e = zip.CreateEntry("meta.json").Open())
         {
-            var bytes = MetaJson(samples, frame, stats, startedAt, device);
+            var bytes = MetaJson(samples, frame, stats, startedAt, device, chest);
             e.Write(bytes, 0, bytes.Length);
+        }
+        if (chest != null)
+        {
+            using var e = zip.CreateEntry(ChestFileName).Open();
+            var empty = new byte[ChestImage.Size];
+            foreach (var c in chest) e.Write(c ?? empty, 0, ChestImage.Size);
         }
     }
 
@@ -222,4 +292,21 @@ public static class OnDeviceHeartRate
 {
     /// <summary>연결된 라이브러리. null이면 '라이브러리 연결 전'으로 표시한다.</summary>
     public static IHeartRateEstimator? Estimator { get; set; }
+}
+
+/// <summary>
+/// 호흡수 라이브러리를 붙일 자리. 서버는 가슴 상자 흑백 96×48 프레임 사이의 세로 움직임(optical flow 중앙값)으로 호흡수를 잰다.
+/// 휴대폰용 계산이 준비되면 이 인터페이스를 구현해 OnDeviceRespiration.Estimator = new (어댑터)(); 한 줄로 연결한다.
+/// </summary>
+public interface IRespirationEstimator
+{
+    string Name { get; }
+    /// <param name="chest">프레임마다 가슴 상자 흑백 96×48 (samples와 같은 순서, 상자가 화면 밖이던 프레임은 null)</param>
+    double? EstimateRpm(IReadOnlyList<byte[]?> chest, IReadOnlyList<RgbSample> samples, double fps);
+}
+
+public static class OnDeviceRespiration
+{
+    /// <summary>연결된 라이브러리. null이면 '라이브러리 연결 전'으로 표시한다.</summary>
+    public static IRespirationEstimator? Estimator { get; set; }
 }

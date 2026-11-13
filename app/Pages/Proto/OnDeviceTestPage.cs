@@ -9,17 +9,18 @@ namespace WaveEye.Pages;
 /// [시험판 proto/on-device 전용] 숨은 시험 화면. 들어가는 법: 로고(소개·로그인·홈 상단 WaveEye)를 빠르게 7번 누르기.
 /// 서버 측정 흐름과 별개다(업로드·분석 서버·DB를 쓰지 않음). 기존 측정 화면은 그대로다.
 ///   ② 미리보기 + 프레임 분석, 초당 처리 장수 표시
-///   ③ 가운데 얼굴 맞춤 원 안의 평균 색을 30초 동안 쌓기(끊김 확인)
+///   ③ 얼굴 맞춤 원 안의 평균 색을 30초 동안 쌓기(끊김 확인)
+///      + 원 아래 '어깨·가슴 상자'를 흑백 96×48로 줄여 함께 쌓기(호흡수 계산용, 서버 엔진과 같은 크기)
 ///   ④ 30초가 끝나면 파일로 저장 → 공유
 ///   ⑤ 심박수 라이브러리 결과와 '촬영 종료 → 결과'까지 걸린 시간
 ///   ⑥ 시험표에 붙일 한 줄 복사
 /// </summary>
 public sealed class OnDeviceTestPage : WePage
 {
-    const double RoiRadius = 105;   // 화면의 얼굴 맞춤 원 반지름(dp)
+    static readonly RoiLayout Guide = new(FaceRadius: 80, TopPad: 56, BottomPad: 24);   // 얼굴 원 위, 가슴 상자 아래
     static int runNumber;           // 앱을 켠 뒤 몇 번째 기록인지(시험표 '회차')
 
-    readonly FrameAnalysisCameraView camera = new() { RoiRadius = RoiRadius };
+    readonly FrameAnalysisCameraView camera = new() { Roi = Guide };
     readonly OnDeviceRecorder recorder = new();
     readonly Label fpsBadge = Ui.Text("초당 처리 -- 장", 13, Colors.White, true);
     readonly Label status = Ui.Text("카메라를 준비하고 있어요", 14, C.Ink, true);
@@ -27,6 +28,9 @@ public sealed class OnDeviceTestPage : WePage
     readonly Label rgb = Ui.Text("R -- · G -- · B --", 12, C.Body);
     readonly ProgressBar progress = new() { ProgressColor = C.Teal, Progress = 0 };
     readonly SparkLine spark = new();
+    readonly ChestThumb chestThumb = new();
+    readonly Label chestInfo = Ui.Text("가슴 상자 -- (흑백 96×48)", 12, C.Body);
+    readonly Label resultRr = Ui.Text("", 13, C.Body);
     readonly ActionButton start = new("30초 기록 시작", true, "camera");
     readonly ActionButton share = new("파일 공유", false, "report");
     readonly ActionButton copyRow = new("시험표 한 줄 복사", false, "check");
@@ -46,9 +50,10 @@ public sealed class OnDeviceTestPage : WePage
     public OnDeviceTestPage()
     {
         // ── 카메라 + 얼굴 맞춤 원 + 초당 처리 장수
-        var stage = new Grid { HeightRequest = 380, BackgroundColor = Color.FromArgb("#1E2D3C") };
+        // 카메라 화면을 아래로 늘려(얼굴 + 어깨·가슴) 얼굴 원은 위, 가슴 상자는 그 아래에 둔다
+        var stage = new Grid { HeightRequest = Guide.StageHeight, BackgroundColor = Color.FromArgb("#1E2D3C") };
         stage.Add(camera);
-        stage.Add(new GraphicsView { Drawable = new RoiCircle(RoiRadius), InputTransparent = true });
+        stage.Add(new GraphicsView { Drawable = new RoiGuide(Guide), InputTransparent = true });
         var badge = new Border
         {
             BackgroundColor = C.DarkBand, StrokeThickness = 0, Padding = new Thickness(12, 6),
@@ -59,12 +64,12 @@ public sealed class OnDeviceTestPage : WePage
         stage.Add(badge);
         var stageBorder = new Border { Content = stage, StrokeThickness = 0, StrokeShape = new MShapes.RoundRectangle { CornerRadius = 24 } };
 
-        var info = Ui.Card(Ui.V(8, status, progress, detail, rgb, spark), C.Surface, C.Line, 20, new Thickness(18, 16));
+        var info = Ui.Card(Ui.V(8, status, progress, detail, rgb, spark, Ui.Gap(2), chestInfo, chestThumb), C.Surface, C.Line, 20, new Thickness(18, 16));
 
         resultCard = Ui.Card(Ui.V(6,
                 Ui.Text("심박수 (기기 안 계산)", 13, C.Body),
                 Ui.H(6, resultHr, Ui.Text("bpm", 13, C.Body)),
-                resultTime),
+                resultTime, resultRr),
             C.Mint, Colors.Transparent, 20, new Thickness(18, 16));
         resultCard.IsVisible = false;
 
@@ -76,7 +81,7 @@ public sealed class OnDeviceTestPage : WePage
         var content = Ui.V(0,
             Ui.Gap(4), Ui.Eyebrow("시험판 · proto/on-device"), Ui.Gap(6),
             Ui.Title("기기 안 프레임 분석 시험", 22), Ui.Gap(6),
-            Ui.Body("녹화·업로드 없이, 원 안의 평균 색을 30초 동안 모아요. 얼굴을 원에 맞추고 움직이지 마세요."),
+            Ui.Body("녹화·업로드 없이 30초 동안 모아요. 얼굴은 원에, 어깨·가슴은 아래 상자에 맞추고 움직이지 마세요."),
             Ui.Gap(14), stageBorder, Ui.Gap(12), info, Ui.Gap(12), resultCard);
 
         Content = Ui.Screen(Ui.TopBar("온디바이스 시험", () => _ = Nav.Pop()), content, Ui.V(10, start, share, copyRow));
@@ -124,7 +129,7 @@ public sealed class OnDeviceTestPage : WePage
     }
 
     /// <summary>카메라 분석 스레드에서 호출: 처리 장수 세기 + 기록기에 넘기기.</summary>
-    void OnSample(RgbSample s)
+    void OnSample(RgbSample s, byte[]? chest)
     {
         lock (recentTicks)
         {
@@ -133,8 +138,9 @@ public sealed class OnDeviceTestPage : WePage
             while (recentTicks.Count > 0 && now - recentTicks.Peek() > 1000) recentTicks.Dequeue();
         }
         last = s;
-        recorder.Add(s);
+        recorder.Add(s, chest);
         spark.Push(s.G);
+        chestThumb.Set(chest);
     }
 
     /// <summary>초당 4번 화면 갱신(분석 스레드와 분리해 화면이 무거워도 값은 계속 쌓인다).</summary>
@@ -150,6 +156,11 @@ public sealed class OnDeviceTestPage : WePage
         fpsBadge.Text = $"초당 처리 {fps} 장";
         if (last.Pixels > 0) rgb.Text = $"R {last.R:0.0} · G {last.G:0.0} · B {last.B:0.0} · 처리 {last.ProcessMs:0.0}ms";
         spark.Invalidate();
+        chestThumb.Invalidate();
+        var box = camera.LastFrame?.ChestBoxUpright;
+        chestInfo.Text = box is null
+            ? "가슴 상자 -- (화면 밖이에요)"
+            : $"가슴 상자 {box[2]}×{box[3]}px → 흑백 96×48 · 아래 그림이 화면과 같은 방향(머리 위·배 아래)이면 정상";
 
         if (recorder.IsRecording)
         {
@@ -178,6 +189,7 @@ public sealed class OnDeviceTestPage : WePage
     {
         var stopwatch = Stopwatch.StartNew();   // 촬영 종료 → 결과까지
         var samples = recorder.Snapshot();
+        var chest = recorder.ChestSnapshot();
         var stats = TraceStats.From(samples);
         progress.Progress = 1;
         status.Text = "기록 끝 · 파일을 만들고 있어요";
@@ -188,7 +200,7 @@ public sealed class OnDeviceTestPage : WePage
         {
             var path = Path.Combine(FileSystem.CacheDirectory, OnDeviceCsv.FileName(startedAt));
             var frame = camera.LastFrame;
-            await Task.Run(() => OnDeviceCsv.SaveZip(path, samples, frame, stats, startedAt));   // rgb.csv + meta.json
+            await Task.Run(() => OnDeviceCsv.SaveZip(path, samples, frame, stats, startedAt, chest: chest));   // rgb.csv + meta.json + chest_u8.bin
             savedPath = path;
             fileMs = $"{stopwatch.Elapsed.TotalMilliseconds:0}";
         }
@@ -204,6 +216,20 @@ public sealed class OnDeviceTestPage : WePage
             hrMs = $"{hrWatch.Elapsed.TotalMilliseconds:0}";
         }
         var totalMs = stopwatch.Elapsed.TotalMilliseconds;
+
+        // 호흡수: 가슴 상자 프레임으로 계산하는 라이브러리가 붙으면 표시(시간은 위 '결과까지'에 넣지 않고 따로)
+        int chestFrames = chest.Count(c => c != null);
+        var rrEstimator = OnDeviceRespiration.Estimator;
+        if (rrEstimator is null)
+            resultRr.Text = $"호흡수 · 라이브러리 연결 전 (가슴 상자 {chestFrames}장 모음, 파일에 포함)";
+        else
+        {
+            var rrWatch = Stopwatch.StartNew();
+            double? rpm = null;
+            try { rpm = await Task.Run(() => rrEstimator.EstimateRpm(chest, samples, stats.AvgFps)); }
+            catch (Exception ex) { detail.Text += $"\n호흡수 계산 오류: {ex.Message}"; }
+            resultRr.Text = $"호흡수 {(rpm?.ToString("0.0") ?? "계산 불가")} 회/분 · 계산 {rrWatch.Elapsed.TotalMilliseconds:0}ms · {rrEstimator.Name}";
+        }
 
         resultHr.Text = estimator is null ? "라이브러리 연결 전" : bpm?.ToString("0.0") ?? "계산 불가";
         resultHr.FontSize = estimator is null ? 18 : 28;
@@ -240,19 +266,62 @@ public sealed class OnDeviceTestPage : WePage
         });
     }
 
-    /// <summary>화면 가운데 얼굴 맞춤 원(점선) + 가운데 십자.</summary>
-    sealed class RoiCircle(double radius) : IDrawable
+    /// <summary>얼굴 맞춤 원(점선, 위) + 어깨·가슴 상자(점선, 아래). 위치는 RoiLayout 하나로 카메라 계산과 같게 맞춘다.</summary>
+    sealed class RoiGuide(RoiLayout layout) : IDrawable
     {
         public void Draw(ICanvas canvas, RectF r)
         {
+            var fc = layout.FaceCenter(r.Width);
+            float cx = (float)fc.X, cy = (float)fc.Y, rad = (float)layout.FaceRadius;
             canvas.StrokeColor = C.CameraGuide;
             canvas.StrokeSize = 3;
             canvas.StrokeDashPattern = new float[] { 8, 6 };
-            canvas.DrawCircle(r.Center.X, r.Center.Y, (float)radius);
+            canvas.DrawCircle(cx, cy, rad);
+            var box = layout.ChestBox(r.Width);
+            canvas.DrawRoundedRectangle((float)box.X, (float)box.Y + 6, (float)box.Width, (float)box.Height - 6, 14);
             canvas.StrokeDashPattern = null;
             canvas.StrokeSize = 1.5f;
-            canvas.DrawLine(r.Center.X - 8, r.Center.Y, r.Center.X + 8, r.Center.Y);
-            canvas.DrawLine(r.Center.X, r.Center.Y - 8, r.Center.X, r.Center.Y + 8);
+            canvas.DrawLine(cx - 8, cy, cx + 8, cy);
+            canvas.DrawLine(cx, cy - 8, cx, cy + 8);
+
+            canvas.FontColor = C.CameraGuide;
+            canvas.FontSize = 12;
+            canvas.DrawString("얼굴", cx + rad - 4, cy - rad, 60, 16, HorizontalAlignment.Left, VerticalAlignment.Top);
+            canvas.DrawString("어깨·가슴", (float)box.X, (float)box.Bottom - 22, (float)box.Width, 16, HorizontalAlignment.Center, VerticalAlignment.Top);
+        }
+    }
+
+    /// <summary>카메라가 넘기는 가슴 상자 흑백 96×48을 그대로 보여 준다(2×2씩 묶어 그림). 방향이 맞는지 눈으로 확인하는 용도.</summary>
+    sealed class ChestThumb : GraphicsView, IDrawable
+    {
+        const float Cell = 4f;   // 2×2 픽셀 묶음 하나 = 4dp → 192×96dp
+        byte[]? image;
+        readonly object gate = new();
+
+        public ChestThumb()
+        {
+            Drawable = this; InputTransparent = true;
+            WidthRequest = ChestImage.Width / 2 * Cell; HeightRequest = ChestImage.Height / 2 * Cell;
+            HorizontalOptions = LayoutOptions.Start;
+        }
+
+        public void Set(byte[]? gray) { lock (gate) image = gray; }
+
+        public void Draw(ICanvas canvas, RectF r)
+        {
+            byte[]? img;
+            lock (gate) img = image;
+            canvas.FillColor = Color.FromArgb("#1E2D3C");
+            canvas.FillRectangle(0, 0, r.Width, r.Height);
+            if (img is null) return;
+            const int W = ChestImage.Width;
+            for (int y = 0; y < ChestImage.Height; y += 2)
+                for (int x = 0; x < W; x += 2)
+                {
+                    int v = (img[y * W + x] + img[y * W + x + 1] + img[(y + 1) * W + x] + img[(y + 1) * W + x + 1]) / 4;
+                    canvas.FillColor = Color.FromRgb(v, v, v);
+                    canvas.FillRectangle(x / 2 * Cell, y / 2 * Cell, Cell + 0.5f, Cell + 0.5f);
+                }
         }
     }
 

@@ -20,24 +20,26 @@ namespace WaveEye.Design;
 /// [시험판 proto/on-device 전용] 전면 카메라 "화면 미리보기 + 프레임 분석"(녹화 없음).
 /// 기존 측정 화면의 카메라(NativeCamera.cs, 미리보기 + 녹화)와는 별개의 부품이라 서로 영향을 주지 않는다.
 ///
-/// 프레임마다 화면 가운데 '얼굴 맞춤 원'에 해당하는 영역의 평균 R·G·B를 계산해 SampleReady로 알린다.
+/// 프레임마다 (1) 화면의 '얼굴 맞춤 원' 영역의 평균 R·G·B, (2) '가슴 상자' 영역을 흑백 96×48로 줄인 이미지를 만들어 SampleReady로 알린다.
 ///   - 프레임 형식: RGBA_8888(색을 바로 읽을 수 있음), 크기 640×480 근처(가벼움), 미리보기와 같은 4:3
 ///   - 속도: 60fps(전면 카메라가 지원할 때), 아니면 30fps. 실제 처리 장수는 화면에 따로 표시
-///   - 얼굴 검출은 아직 없음(원 안의 색만 사용)
+///   - 얼굴 검출은 아직 없음(화면에 그린 원·상자 자리를 그대로 사용)
+///   - 카메라 프레임은 센서 방향(보통 옆으로 누운 채)으로 들어온다. 화면 좌표 → 바로 세운 프레임 → 원래 프레임 순서로
+///     좌표를 바꿔서, 화면에서 '아래쪽'이 가슴 이미지에서도 '아래쪽'이 되게 맞춘다.
 /// </summary>
 public sealed class FrameAnalysisCameraView : View
 {
     internal FrameAnalysisCameraHandler? Native => Handler as FrameAnalysisCameraHandler;
 
-    /// <summary>화면에 그린 얼굴 맞춤 원의 반지름(화면 단위 dp). 프레임에서 같은 영역을 계산하는 데 쓴다.</summary>
-    public double RoiRadius { get; set; } = 110;
+    /// <summary>화면에 그린 얼굴 원·가슴 상자 배치(dp). 프레임에서 같은 영역을 계산하는 데 쓴다.</summary>
+    public RoiLayout Roi { get; set; } = new();
 
-    /// <summary>프레임 1장 분석이 끝날 때마다(카메라 분석 스레드에서) 호출된다.</summary>
-    public event Action<RgbSample>? SampleReady;
+    /// <summary>프레임 1장 분석이 끝날 때마다(카메라 분석 스레드에서) 호출된다. 두 번째 값은 가슴 상자 흑백 96×48(상자가 화면 밖이면 null).</summary>
+    public event Action<RgbSample, byte[]?>? SampleReady;
 
     public FrameInfo? LastFrame { get; internal set; }
 
-    internal void Raise(RgbSample s) => SampleReady?.Invoke(s);
+    internal void Raise(RgbSample s, byte[]? chest) => SampleReady?.Invoke(s, chest);
 
     public Task StartAsync() => Native?.StartAsync() ?? Task.FromException(new InvalidOperationException("카메라 화면이 아직 준비되지 않았어요."));
     public void Stop() => Native?.Unbind();
@@ -143,26 +145,20 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
         IsBound = false;
     }
 
-    /// <summary>
-    /// 화면에 그린 원(화면 가운데, 반지름 RoiRadius dp)이 프레임에서는 몇 픽셀인지 계산한다.
-    /// 미리보기는 화면을 꽉 채우도록 확대·잘라내기(FillCenter)되므로, 그 배율만큼 나눈다.
-    /// 가운데 점은 회전·좌우 반전과 상관없이 같으므로 원의 중심은 프레임 가운데로 둔다.
-    /// </summary>
-    int RoiRadiusPx(int frameW, int frameH, int rotation)
+    FrameMapping? MakeMapping(int w, int h, int rotation)
     {
         double viewW = PlatformView.Width, viewH = PlatformView.Height;
-        double imgW = rotation % 180 == 0 ? frameW : frameH;
-        double imgH = rotation % 180 == 0 ? frameH : frameW;
-        if (viewW <= 0 || viewH <= 0) return (int)(Math.Min(frameW, frameH) * 0.3);
-        double scale = Math.Max(viewW / imgW, viewH / imgH);
-        double radiusViewPx = VirtualView.RoiRadius * Context.Resources!.DisplayMetrics!.Density;
-        return (int)Math.Clamp(radiusViewPx / scale, 8, Math.Min(frameW, frameH) / 2.0);
+        if (viewW <= 0 || viewH <= 0) return null;
+        return new FrameMapping(w, h, rotation, viewW, viewH, mirror: true);   // 전면 카메라 미리보기 = 거울
     }
 
-    /// <summary>프레임마다 원 안 평균 색을 계산한다(2픽셀 간격). 카메라 분석 스레드에서 실행된다.</summary>
+    float Density => Context.Resources!.DisplayMetrics!.Density;
+
+    /// <summary>프레임마다 원 안 평균 색 + 가슴 상자 흑백 96×48을 만든다. 카메라 분석 스레드에서 실행된다.</summary>
     sealed class RoiAnalyzer(FrameAnalysisCameraHandler owner) : Java.Lang.Object, ImageAnalysis.IAnalyzer
     {
-        byte[] row = Array.Empty<byte>();
+        byte[] frame = Array.Empty<byte>();
+        readonly ChestResizer resizer = new();
 
         // CameraX가 분석기에 묻는 기본값 3가지. Java 쪽 "기본 구현" 메서드라 C#에서 직접 만들어 주지 않으면
         // 카메라 연결 때 "abstract method ... getDefaultTargetResolution()" 오류로 멈춘다. 값은 CameraX 기본값 그대로.
@@ -180,32 +176,60 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
                 if (planes.Length == 0) return;
                 var plane = planes[0];
                 var buffer = plane.Buffer;
-                int rowStride = plane.RowStride, pixelStride = plane.PixelStride;
+                int rowStride = plane.RowStride, ps = plane.PixelStride;
                 IntPtr basePtr = JNIEnv.GetDirectBufferAddress(buffer.Handle);
                 if (basePtr == IntPtr.Zero) return;
+                var map = owner.MakeMapping(w, h, rotation);
+                if (map is null) return;   // 화면 배치 전
 
-                int r = owner.RoiRadiusPx(w, h, rotation), cx = w / 2, cy = h / 2, r2 = r * r;
+                // 프레임 전체를 한 번에 복사(약 1.2MB, 1ms 미만) → 얼굴·가슴 둘 다 여기서 읽는다
+                int length = Math.Min(buffer.Capacity(), rowStride * (h - 1) + w * ps);
+                if (frame.Length < length) frame = new byte[length];
+                Marshal.Copy(basePtr, frame, 0, length);
+
+                var layout = owner.VirtualView.Roi;
+                double d = owner.Density;
+                double stageW = owner.PlatformView.Width / d;
+
+                // (1) 얼굴 원: 화면 원 → 바로 세운 프레임 → 원래 프레임 (회전·확대만 있으므로 원은 원 그대로)
+                var fcView = layout.FaceCenter(stageW);
+                var fcU = map.ViewToUpright(fcView.X * d, fcView.Y * d);
+                var fcR = map.UprightToRaw(fcU.X, fcU.Y);
+                int r = (int)Math.Clamp(layout.FaceRadius * d / map.Scale, 8, Math.Min(w, h) / 2.0);
+                int cx = (int)Math.Round(fcR.X), cy = (int)Math.Round(fcR.Y), r2 = r * r;
                 int x0 = Math.Max(0, cx - r), x1 = Math.Min(w - 1, cx + r);
                 int y0 = Math.Max(0, cy - r), y1 = Math.Min(h - 1, cy + r);
-                int span = (x1 - x0 + 1) * pixelStride;
-                if (row.Length < span) row = new byte[span];
-
                 long sr = 0, sg = 0, sb = 0; int n = 0;
                 for (int y = y0; y <= y1; y += 2)
                 {
-                    int dy = y - cy;
-                    Marshal.Copy(basePtr + y * rowStride + x0 * pixelStride, row, 0, span);
+                    int dy = y - cy, rowBase = y * rowStride;
                     for (int x = x0; x <= x1; x += 2)
                     {
                         int dx = x - cx;
                         if (dx * dx + dy * dy > r2) continue;
-                        int o = (x - x0) * pixelStride;   // RGBA 순서
-                        sr += row[o]; sg += row[o + 1]; sb += row[o + 2]; n++;
+                        int o = rowBase + x * ps;   // RGBA 순서
+                        sr += frame[o]; sg += frame[o + 1]; sb += frame[o + 2]; n++;
                     }
                 }
                 if (n == 0) return;
-                owner.VirtualView.LastFrame = new FrameInfo(w, h, rotation, r, owner.Fps);
-                owner.VirtualView.Raise(new RgbSample(image.ImageInfo.Timestamp, (double)sr / n, (double)sg / n, (double)sb / n, n, watch.Elapsed.TotalMilliseconds));
+
+                // (2) 가슴 상자: 화면 상자 → 바로 세운 프레임의 상자 → 흑백 96×48 (위·아래 방향은 화면과 같게)
+                int[]? chestBox = null;
+                byte[]? chest = null;
+                var cbView = layout.ChestBox(stageW);
+                var a = map.ViewToUpright(cbView.Left * d, cbView.Top * d);
+                var b = map.ViewToUpright(cbView.Right * d, cbView.Bottom * d);
+                int ux0 = (int)Math.Round(Math.Max(0, Math.Min(a.X, b.X))), ux1 = (int)Math.Round(Math.Min(map.Wu, Math.Max(a.X, b.X)));
+                int uy0 = (int)Math.Round(Math.Max(0, Math.Min(a.Y, b.Y))), uy1 = (int)Math.Round(Math.Min(map.Hu, Math.Max(a.Y, b.Y)));
+                if (ux1 - ux0 >= 20 && uy1 - uy0 >= 10)
+                {
+                    chestBox = new[] { ux0, uy0, ux1 - ux0, uy1 - uy0 };
+                    chest = resizer.Resize(frame, rowStride, ps, map, ux0, uy0, ux1 - ux0, uy1 - uy0);
+                }
+
+                owner.VirtualView.LastFrame = new FrameInfo(w, h, rotation, r, owner.Fps,
+                    new[] { (int)Math.Round(fcU.X), (int)Math.Round(fcU.Y) }, chestBox, Mirrored: true);
+                owner.VirtualView.Raise(new RgbSample(image.ImageInfo.Timestamp, (double)sr / n, (double)sg / n, (double)sb / n, n, watch.Elapsed.TotalMilliseconds), chest);
             }
             catch (Exception ex) { Debug.WriteLine($"[WaveEye/proto] analyze failed: {ex.Message}"); }
             finally { image.Close(); }
