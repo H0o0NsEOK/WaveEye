@@ -13,5 +13,10 @@ public class MainApplication : MauiApplication
     {
     }
 
-    protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
+    protected override MauiApp CreateMauiApp()
+    {
+        // [시험 proto/opencv-spike] OpenCV Farneback 자체 시험(화면·카메라 안 씀, 결과는 logcat "WaveEye/opencv")
+        WaveEye.Platforms.Android.OpenCvSpike.RunInBackground();
+        return MauiProgram.CreateMauiApp();
+    }
 }
