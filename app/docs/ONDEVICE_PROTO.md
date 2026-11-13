@@ -27,7 +27,7 @@ GitHub에서 PR을 만들지 않거나, 만들더라도 **Merge 버튼은 누르
 | ② 미리보기 + 프레임 분석 | 카메라 화면 왼쪽 위 **"초당 처리 N 장"** (목표 60, 안 되면 30) |
 | ③ 얼굴 맞춤 원 | 가운데 점선 원 안의 평균 R·G·B, 초록 값 그래프(최근 5초). 기록 중 **쌓인 장수·가장 긴 간격·끊김 횟수** |
 | ④ 파일 | 30초가 끝나면 자동 저장(`rgb.csv` + `meta.json` zip) → **파일 공유** 버튼으로 팀 채팅에 올리기 |
-| ⑤ 심박수 + 걸린 시간 | 결과 카드에 심박수와 **촬영 종료 → 결과까지 걸린 시간** (라이브러리 연결 전에는 파일 저장까지의 시간만) |
+| ⑤ 심박수 + 걸린 시간 | 결과 카드에 심박수와 **촬영 종료 → 결과까지 걸린 시간** |
 | ⑥ 시험표 | **시험표 한 줄 복사** → 아래 표에 붙여 넣기 |
 
 끊김 기준: 프레임 간격이 보통 간격의 2.5배를 넘으면 1회로 셉니다. 시간은 카메라 센서 시각 기준이라, 화면이 잠깐 버벅여도 값은 끊기지 않고 쌓입니다.
@@ -58,28 +58,20 @@ frame,t_sec,r,g,b
 
 파이썬에서 읽기: `pandas.read_csv("rgb.csv")` (정답지와 같음)
 
-## 4. 심박수 라이브러리 붙이기 (5번)
+## 4. 심박수 라이브러리 (5번, 연결됨)
 
-백엔드에서 C# 라이브러리를 받으면, `IHeartRateEstimator`를 구현하는 어댑터 하나를 만들고 한 줄로 연결합니다.
+백엔드가 만든 `shared/WaveEye.Analysis`(서버 엔진의 심박 계산을 C#으로 옮긴 것)를 연결했습니다.
 
-```csharp
-using WaveEye.Services.OnDevice;
+| 파일 | 내용 |
+|---|---|
+| `WaveEye.csproj` | `..\shared\WaveEye.Analysis\WaveEye.Analysis.csproj` 참조 추가 |
+| `Services/OnDevice/BackendHrAdapter.cs` | 원 안 평균 색 → 라이브러리 입력(`Rgb`)으로 바꿔 `RppgAnalyzer.Analyze` 호출, HR 평균 반환 |
+| `MauiProgram.cs` | `OnDeviceHeartRate.Estimator = new BackendHrAdapter();` 한 줄 |
 
-public sealed class BackendHrAdapter : IHeartRateEstimator
-{
-    public string Name => "백엔드 라이브러리 v?";
-    public double? EstimateBpm(IReadOnlyList<RgbSample> samples, double fps)
-    {
-        // samples[i].R / .G / .B, 시각은 samples[i].TimestampNs → 라이브러리 입력 형식으로 바꿔서 호출
-        return null;
-    }
-}
-
-// 연결 (예: MauiProgram.CreateMauiApp 안)
-OnDeviceHeartRate.Estimator = new BackendHrAdapter();
-```
-
-계산은 화면이 멈추지 않도록 백그라운드에서 실행되고, 걸린 시간은 자동으로 표시됩니다.
+- 30초 기록이 끝나면 결과 카드에 심박수와 "촬영 종료 → 결과까지 N ms (파일 Xms + 계산 Yms)"가 나옵니다.
+- 3개 구간(20초 창, 5초 간격) 중 "유효"가 하나도 없으면 "계산 불가"로 나옵니다.
+- 얼굴 검출 결과는 아직 넣지 않습니다(라이브러리는 모든 구간을 얼굴이 있는 것으로 봄). 호흡수는 계산하지 않습니다.
+- 계산은 화면이 멈추지 않도록 백그라운드에서 실행됩니다.
 
 ## 5. 시험표 (6번: 기기 3대 × 3회 이상)
 
@@ -108,3 +100,5 @@ OnDeviceHeartRate.Estimator = new BackendHrAdapter();
 | `Pages/Proto/OnDeviceTestPage.cs` (새) | 숨은 시험 화면 |
 | `MauiProgram.cs` | 시험 화면 카메라 등록 1줄 |
 | `Design/Ui.cs` | 로고 7번 누르기 → 시험 화면 (모양 변화 없음) |
+| `Services/OnDevice/BackendHrAdapter.cs` (새) | 백엔드 분석 라이브러리 연결 어댑터 |
+| `WaveEye.csproj` | 분석 라이브러리 참조 1줄 |

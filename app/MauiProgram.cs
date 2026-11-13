@@ -13,6 +13,8 @@ public static class MauiProgram
                    // [시험판 proto/on-device] 숨은 시험 화면 전용 카메라(미리보기 + 프레임 분석, Platforms/Android/FrameAnalysisCamera.cs)
                    h.AddHandler<FrameAnalysisCameraView, FrameAnalysisCameraHandler>();
                });
+        // [시험판 proto/on-device] 5번: 백엔드 분석 라이브러리를 시험 화면에 연결
+        WaveEye.Services.OnDevice.OnDeviceHeartRate.Estimator = new WaveEye.Services.OnDevice.BackendHrAdapter();
         return builder.Build();
     }
 }

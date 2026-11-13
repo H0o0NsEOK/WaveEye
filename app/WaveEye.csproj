@@ -34,5 +34,9 @@
     <PackageReference Include="Xamarin.AndroidX.Camera.Video" Version="1.4.2.3" />
     <PackageReference Include="Xamarin.AndroidX.Camera.View" Version="1.4.2.3" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- [시험판 proto/on-device] 휴대폰 분석 라이브러리(서버 엔진의 심박·호흡 계산을 C#으로 옮긴 것). main에는 없음 -->
+    <ProjectReference Include="..\shared\WaveEye.Analysis\WaveEye.Analysis.csproj" />
+  </ItemGroup>
 </Project>
 
