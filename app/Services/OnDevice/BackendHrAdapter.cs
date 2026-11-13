@@ -14,7 +14,9 @@ public sealed class BackendHrAdapter : IHeartRateEstimator
     public double? EstimateBpm(IReadOnlyList<RgbSample> samples, double fps)
     {
         var rgb = samples.Select(s => new Rgb((float)s.R, (float)s.G, (float)s.B)).ToArray();
-        var result = RppgAnalyzer.Analyze(new AnalysisInput(fps, rgb.Length, rgb));
+        // 카메라 센서 시각(초, 첫 프레임 = 0)을 함께 넘기면 라이브러리가 끊김·간격 흔들림을 보정해 1/fps 간격으로 다시 채운 뒤 계산한다
+        var times = samples.Select(s => (s.TimestampNs - samples[0].TimestampNs) / 1e9).ToArray();
+        var result = RppgAnalyzer.Analyze(new AnalysisInput(fps, rgb.Length, rgb, TimestampsSec: times));
         // 분석 실패(너무 짧음 등)면 Summary가 비어 있을 수 있어 FirstOrDefault로 받는다 → 화면에 "계산 불가"
         return result.Summary.FirstOrDefault(x => x.SignalType == "HR")?.MeanValue;
     }
