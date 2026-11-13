@@ -167,6 +167,8 @@ def estimate_stages(np, sig, fs, p):
            "band_power_sum": float(pm.sum()), "freq_resolution_hz": float(f[1] - f[0]) if len(f) > 1 else None}
     if pm.sum() <= 0:
         return out
+    # engine-0.2(PR #28): 힘을 주파수^peak_weight로 나눈 뒤 최고점·비율을 계산한다(설정에 없으면 0 → 그대로)
+    pm = pm / np.maximum(fm, 1e-9) ** p.get("peak_weight", 0.0)
     fpk = fm[int(np.argmax(pm))]
     out["peak_freq_hz"] = float(fpk)
     out["bpm"] = float(fpk * 60.0)
@@ -194,6 +196,8 @@ def export_video(engine, pos_module, utils, np, path, out_dir, cfg, info_row, ch
             "pos_filter": "butter 1차 bandpass 0.75~3.0 Hz, filtfilt",
             "estimate_filter": "butter 3차 bandpass (hr.band / rr.band), filtfilt, 입력에서 평균을 먼저 뺌",
             "periodogram": "scipy.signal.periodogram(nfft=16384, window=boxcar, detrend=constant, scaling=density)",
+            "peak_weighting": "대역 안 힘을 max(f, 1e-9)^peak_weight로 나눈 뒤 최고점·peak_ratio 계산 (config의 hr/rr peak_weight, 없으면 0)",
+            "band_power_sum": "가중 전 대역 안 힘의 합",
             "chest_resize_gray": [96, 48],
             "chest_flow": "cv2.calcOpticalFlowFarneback(prev, curr, None, 0.5, 3, 15, 3, 5, 1.2, 0) 세로 성분 중앙값",
             "segment_frames": "i0 = round(start*fps), i1 = min(round(end*fps), n_used)",

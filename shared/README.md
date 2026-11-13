@@ -1,14 +1,17 @@
 # 휴대폰 분석 라이브러리 (시험판)
 
-서버 분석 엔진(`ai/engine/analyze.py`)의 심박·호흡 계산을 C#으로 옮긴 것입니다. 앱(MAUI)이 가져다 써서, 영상을 서버로 보내지 않고 휴대폰 안에서 결과를 냅니다.
+서버 분석 엔진(`ai/engine/analyze.py`)의 심박·호흡 계산을 C#으로 옮긴 것입니다. **현재 engine-0.2와 같은 계산**입니다(2026-11-13, PR #28: 호흡 대역 하한 0.12Hz, 호흡 최고점 1/f 가중). 기본 설정 `AnalysisConfig.Default` = engine-0.2, 옛 버전은 `AnalysisConfig.Engine01`. 앱(MAUI)이 가져다 써서, 영상을 서버로 보내지 않고 휴대폰 안에서 결과를 냅니다.
 **시험판 브랜치 `proto/on-device`에만 있습니다(main에 병합하지 않음).**
 
 | 폴더 | 내용 |
 |---|---|
 | `WaveEye.Analysis/` | 계산 라이브러리 (net10.0, 외부 패키지 없음) |
 | `WaveEye.Analysis.Tests/` | 정답지와 비교하는 자동 테스트 (xUnit) |
-| `WaveEye.Analysis.Tests/Golden/synthetic/` | 합성 영상 정답지 (개인 정보 없음, `ai/tools/export_golden.py`로 만듦) |
-| `WaveEye.Analysis.Tests/Golden/real_20261112/` | 실제 측정 영상 3개의 정답지 (AI 담당 촬영, 숫자만, 저장소 포함 동의 받음 2026-11-12). 밝은 곳 30fps · 밝은 곳 60fps · 어두운 곳(실제 30fps로 찍힘) |
+| `WaveEye.Analysis.Tests/Golden/synthetic_engine01/` | 합성 영상 정답지 2개, engine-0.1로 만듦 (개인 정보 없음, `ai/tools/export_golden.py`) |
+| `WaveEye.Analysis.Tests/Golden/synthetic_engine02/` | 합성 영상 정답지 3개, engine-0.2로 만듦 (60fps · 30fps · 얼굴이 작게 찍힌 영상) |
+| `WaveEye.Analysis.Tests/Golden/real_20261112/` | 실제 측정 영상 3개의 정답지, engine-0.1로 만듦 (AI 담당 촬영, 숫자만, 저장소 포함 동의 받음 2026-11-12). 밝은 곳 30fps · 밝은 곳 60fps · 어두운 곳(실제 30fps로 찍힘) |
+
+**각 정답지는 만들 때 쓴 엔진 설정(`meta.json`의 `config`)으로 계산해 비교합니다.** 그래서 옛 버전 정답지와 새 버전 정답지를 함께 시험할 수 있습니다. 실제 영상 정답지의 가슴 움직임 신호를 engine-0.2로 다시 계산한 값도 파이썬 새 엔진과 같은지 따로 확인합니다(`EngineVersionTests`).
 
 ## 실행
 
@@ -75,7 +78,7 @@ var result = RppgAnalyzer.Analyze(new AnalysisInput(fps, rgb.Length, rgb, Timest
 | 호흡 추정 필터 · peak_ratio | 1e-6 이하 (아래 참고) |
 | **심박수·호흡수 값, 판정, 이유, 평균** | **모두 완전히 같음** |
 
-- 테스트 55개 통과(프레임 간격 보정 6개 포함, 2026-11-13). 정답을 아는 가짜 신호(심박 55~110, 호흡 12~20)도 ±1 안에서 찾음.
+- 테스트 78개 통과(2026-11-13: 프레임 간격 보정, engine-0.2 정답지·버전 비교 포함). 정답을 아는 가짜 신호(심박 55~110, 호흡 12~20)도 ±1 안에서 찾음.
 - 속도: 30초 영상 분석 1회 **60fps 21ms, 30fps 13ms** (이 PC 기준. 휴대폰은 이보다 몇 배 느려도 1초 안).
 
 **호흡 필터가 민감한 이유**: 호흡 대역(0.1~0.5Hz)은 초당 30~60장에 비해 아주 느려서, 엔진이 쓰는 3차 필터(b, a 계수 형태)가 계수의 아주 작은 차이(1e-16)에도 결과가 1e-7~1e-6만큼 흔들립니다. 파이썬끼리도 컴퓨터가 다르면 같은 정도로 다를 수 있습니다. 판정에는 영향이 없지만, 엔진을 고칠 기회가 있으면 필터를 2차 구간 묶음(SOS) 형태로 바꾸는 것을 AI 담당과 검토할 만합니다(결과가 조금 바뀌므로 정확도 실험과 함께).

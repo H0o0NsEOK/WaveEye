@@ -7,6 +7,7 @@ namespace WaveEye.Analysis;
 ///   1) 평균을 빼고 3차 대역 필터(앞뒤로)
 ///   2) 주파수 분석(periodogram, nfft=16384): 어떤 빠르기의 반복이 얼마나 강한지
 ///   3) 대역 안에서 가장 강한 빠르기 = 결과. 그 주변(±PeakWidthHz) 힘이 전체에서 차지하는 비율 = peak_ratio(뚜렷함)
+///      engine-0.2부터 호흡은 힘을 주파수로 나눈(1/f 가중) 값으로 고른다(BandConfig.PeakWeight).
 /// </summary>
 public static class RateEstimator
 {
@@ -76,8 +77,12 @@ public static class RateEstimator
         }
 
         var pm = power.ToArray();
+        if (!(NumPyMath.PairwiseSum(pm) > 0)) return new Estimate(null, 0.0, null, filtered, b, a);
+
+        // (engine-0.2) 힘을 주파수^PeakWeight로 나눈다. 엔진과 같은 순서: 힘이 0인지 먼저 본 뒤 가중 →
+        // 최고점·비율은 가중한 값으로 계산. PeakWeight가 0이면 1로 나누는 것이라 값이 그대로다.
+        for (int i = 0; i < pm.Length; i++) pm[i] = pm[i] / Math.Pow(Math.Max(freqs[i], 1e-9), p.PeakWeight);
         double total = NumPyMath.PairwiseSum(pm);
-        if (!(total > 0)) return new Estimate(null, 0.0, null, filtered, b, a);
 
         // 3) 가장 강한 빠르기 (np.argmax: 같은 값이면 앞의 것)
         int best = 0;

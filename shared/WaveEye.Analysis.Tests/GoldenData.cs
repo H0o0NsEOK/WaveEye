@@ -25,7 +25,27 @@ public sealed class GoldenVideo
     public required JsonElement Result { get; init; }
     public required JsonElement Meta { get; init; }
 
+    /// <summary>
+    /// 이 정답지를 만들 때 엔진이 쓴 설정(meta.json의 config). 정답지마다 엔진 버전이 다를 수 있어서
+    /// (engine-0.1로 만든 것, 0.2로 만든 것) 각 정답지는 자기 설정으로 계산해 비교한다.
+    /// </summary>
+    public AnalysisConfig Config => ConfigFromMeta(Meta.GetProperty("config"));
+
     public override string ToString() => Label;
+
+    /// <summary>엔진 config(JSON) → AnalysisConfig. peak_weight가 없으면 0(engine-0.1)</summary>
+    public static AnalysisConfig ConfigFromMeta(JsonElement c)
+    {
+        static BandConfig Band(JsonElement b) => new(
+            b.GetProperty("band")[0].GetDouble(), b.GetProperty("band")[1].GetDouble(),
+            b.GetProperty("bpm_range")[0].GetDouble(), b.GetProperty("bpm_range")[1].GetDouble(),
+            b.GetProperty("peak_width").GetDouble(), b.GetProperty("peak_ratio_min").GetDouble(),
+            b.TryGetProperty("peak_weight", out var w) ? w.GetDouble() : 0.0);
+        return new AnalysisConfig(
+            c.GetProperty("win_sec").GetDouble(), c.GetProperty("hop_sec").GetDouble(),
+            c.GetProperty("min_seg_sec").GetDouble(), c.GetProperty("face_det_ok_min").GetDouble(),
+            Band(c.GetProperty("hr")), Band(c.GetProperty("rr")));
+    }
 
     /// <summary>시험할 정답지 영상 폴더 목록 (xUnit MemberData용)</summary>
     public static TheoryData<string> All()

@@ -5,6 +5,7 @@ namespace WaveEye.Analysis.Tests;
 
 /// <summary>
 /// 정답지와 단계별 비교. 단계마다 나눠서 보면 결과가 다를 때 어느 단계에서 달라졌는지 바로 알 수 있다.
+/// 각 정답지는 만들 때 쓴 엔진 설정(meta.json의 config, 예: engine-0.1 / 0.2)으로 계산해 비교한다.
 ///
 /// 허용 오차(상대 오차 = 가장 큰 차이 ÷ 정답 값의 최대 크기)
 ///   - 필터 계수: 1e-12   (같은 공식, cos·sin 함수 차이 정도만)
@@ -32,7 +33,7 @@ public class GoldenStageTests(ITestOutputHelper output)
     public void 필터_계수가_scipy와_같다(string dir)
     {
         var v = GoldenVideo.Load(dir);
-        var cfg = AnalysisConfig.Default;
+        var cfg = v.Config;
         foreach (var seg in Measured(v.HrSegments))
         {
             var (pb, pa) = Butterworth.Bandpass(1, 0.75 / v.Fps * 2, 3.0 / v.Fps * 2);
@@ -77,9 +78,9 @@ public class GoldenStageTests(ITestOutputHelper output)
         foreach (var seg in Measured(v.HrSegments))
         {
             var csv = Path.Combine(dir, seg.GetProperty("csv").GetString()!);
-            var est = RateEstimator.Run(GoldenVideo.Column(csv, 3), v.Fps, AnalysisConfig.Default.Hr);
+            var est = RateEstimator.Run(GoldenVideo.Column(csv, 3), v.Fps, v.Config.Hr);
             AssertClose(GoldenVideo.Column(csv, 4), est.Filtered, SignalTol, $"{v} 구간{Index(seg)} 추정 필터");
-            AssertEstimate(seg, est, AnalysisConfig.Default.Hr, $"{v} 심박 구간{Index(seg)}");
+            AssertEstimate(seg, est, v.Config.Hr, $"{v} 심박 구간{Index(seg)}");
         }
     }
 
@@ -91,9 +92,9 @@ public class GoldenStageTests(ITestOutputHelper output)
         foreach (var seg in Measured(v.RrSegments))
         {
             var csv = Path.Combine(dir, seg.GetProperty("csv").GetString()!);
-            var est = RateEstimator.Run(GoldenVideo.Column(csv, 1), v.Fps, AnalysisConfig.Default.Rr);
+            var est = RateEstimator.Run(GoldenVideo.Column(csv, 1), v.Fps, v.Config.Rr);
             AssertClose(GoldenVideo.Column(csv, 2), est.Filtered, RrSignalTol, $"{v} 호흡 구간{Index(seg)} 추정 필터");
-            AssertEstimate(seg, est, AnalysisConfig.Default.Rr, $"{v} 호흡 구간{Index(seg)}", RrRatioTol);
+            AssertEstimate(seg, est, v.Config.Rr, $"{v} 호흡 구간{Index(seg)}", RrRatioTol);
         }
     }
 
@@ -103,7 +104,7 @@ public class GoldenStageTests(ITestOutputHelper output)
     {
         // 평균 색 + 얼굴 검출 기록 + 가슴 움직임만 넣고 처음부터 끝까지 계산 → 엔진 result.json과 비교
         var v = GoldenVideo.Load(dir);
-        var result = RppgAnalyzer.Analyze(new AnalysisInput(v.Fps, v.FrameCount, v.Rgb, v.FaceChecks, v.Flow));
+        var result = RppgAnalyzer.Analyze(new AnalysisInput(v.Fps, v.FrameCount, v.Rgb, v.FaceChecks, v.Flow), v.Config);
 
         Assert.Equal(v.Result.GetProperty("status").GetString(), result.Status);
         var expected = v.Result.GetProperty("segments").EnumerateArray().ToList();
