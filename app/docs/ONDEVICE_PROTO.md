@@ -131,3 +131,5 @@ chest = np.fromfile("chest_u8.bin", np.uint8).reshape(-1, 48, 96)   # rgb.csv와
 | `Platforms/Android/OpenCvFlow.cs` (새, 백엔드) | 휴대폰 호흡수용 OpenCV Farneback 직접 호출 (설명: `docs/OPENCV_SPIKE.md`) |
 | `scripts/get-opencv.ps1` (새, 백엔드) | OpenCV 파일(123MB, Git 제외) 내려받기 — **처음 한 번 실행** |
 | `Services/OnDevice/FrameGeometry.cs` (새) | 화면 ↔ 카메라 프레임 좌표 변환(회전·거울), 가슴 상자 흑백 96×48 축소 |
+| `Platforms/Android/BackendRrAdapter.cs` (새, 백엔드) | **호흡수 어댑터**: 가슴 상자 프레임 쌍마다 OpenCV Farneback(서버와 같은 설정, 여러 코어로 동시 계산) → 카메라 시각으로 끊김 보정 → 라이브러리 호흡 계산(engine-0.2). 가슴 상자가 화면 밖이던 프레임이 구간의 절반을 넘으면 그 구간은 "얼굴 인식 부족". 구간별 값은 logcat `WaveEye/rr` |
+| `MauiProgram.cs` | 호흡수 어댑터 연결 1줄 (`OnDeviceRespiration.Estimator`) |

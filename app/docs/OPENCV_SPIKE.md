@@ -52,8 +52,8 @@ float motion = OpenCvFlow.MedianVerticalFlow(prevChest, currChest, 96, 48);
 
 ## 다음
 
-1. 시험 화면: 얼굴 원을 위로 올리고 가슴 상자 안내 (앱 담당)
-2. 카메라 프레임에서 가슴 상자를 흑백 96×48로 줄이기 — 프레임 회전 방향 맞추기 포함 (앱 담당)
-3. 프레임마다 `MedianVerticalFlow` → 라이브러리 `ChestMotion` → 호흡수, 어댑터에서 심박·호흡 함께 (백엔드 담당)
+1. ~~시험 화면: 얼굴 원 위로, 가슴 상자 안내~~ → 완료(앱 담당, 2026-11-13)
+2. ~~카메라: 가슴 상자 흑백 96×48~~ → 완료(앱 담당, 2026-11-13, `Services/OnDevice/FrameGeometry.cs`)
+3. ~~프레임마다 `MedianVerticalFlow` → 라이브러리 `ChestMotion` → 호흡수~~ → **완료(2026-11-13)**: `Platforms/Android/BackendRrAdapter.cs`, 시험 화면 결과 카드에 호흡수 표시
 4. 실제 측정으로 서버 호흡수와 비교 (기기 3대), 11-21 결정
 5. 팀원용 APK는 폰용(arm64)만 넣어 크기 줄이기
