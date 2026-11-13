@@ -102,3 +102,5 @@ frame,t_sec,r,g,b
 | `Design/Ui.cs` | 로고 7번 누르기 → 시험 화면 (모양 변화 없음) |
 | `Services/OnDevice/BackendHrAdapter.cs` (새) | 백엔드 분석 라이브러리 연결 어댑터 |
 | `WaveEye.csproj` | 분석 라이브러리 참조 1줄 |
+| `Platforms/Android/OpenCvFlow.cs` (새, 백엔드) | 휴대폰 호흡수용 OpenCV Farneback 직접 호출 (설명: `docs/OPENCV_SPIKE.md`) |
+| `scripts/get-opencv.ps1` (새, 백엔드) | OpenCV 파일(123MB, Git 제외) 내려받기 — **처음 한 번 실행** |

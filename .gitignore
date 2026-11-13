@@ -437,3 +437,6 @@ groundtruth/
 results/
 external/
 .ipynb_checkpoints/
+
+# [시험] OpenCV 안드로이드판(123MB, GitHub 100MB 제한 초과) — app/scripts/get-opencv.ps1로 내려받음
+app/libs/*.aar
