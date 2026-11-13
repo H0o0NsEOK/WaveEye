@@ -39,6 +39,15 @@ var hr = result.Summary.Single(s => s.SignalType == "HR");   // hr.MeanValue, hr
 
 결과 형식(구간 3개의 판정·값·이유, 평균)은 서버 엔진·DB(`analysis_segments`, `measurement_summaries`)와 같습니다.
 
+**휴대폰 카메라에서는 프레임마다 실제 시각도 넘기세요**(`TimestampsSec`, 초 단위). 카메라는 간격이 조금씩 흔들리고 가끔 몇 장을 건너뛰는데(끊김), 시각을 주면 1/Fps 간격으로 다시 채운 뒤(선형 보간) 분석합니다. 주지 않으면 간격이 일정하다고 보고 그대로 분석합니다(영상 파일·정답지와 같음).
+
+```csharp
+var times = samples.Select(s => (s.TimestampNs - samples[0].TimestampNs) / 1e9).ToArray();
+var result = RppgAnalyzer.Analyze(new AnalysisInput(fps, rgb.Length, rgb, TimestampsSec: times));
+```
+
+시험(합성 신호): 30초 동안 60장(3.3%)이 빠지면 보정 없이 74.6 → 보정 후 72.1 (정답 72). 간격이 일정하면 보정 전후 결과가 완전히 같습니다.
+
 ## 계산 순서
 
 | 단계 | 파일 | 하는 일 | 파이썬 대응 |
@@ -49,6 +58,7 @@ var hr = result.Summary.Single(s => s.SignalType == "HR");   // hr.MeanValue, hr
 | 4 | `Pos.cs` | 1.6초 창 색 정규화 → POS 맥박 신호 | `rPPG-Toolbox POS_WANG` |
 | 5 | `RateEstimator.cs` | 주파수 분석 → 분당 횟수, peak_ratio | 엔진 `_estimate` |
 | 6 | `RppgAnalyzer.cs` | 구간 나누기(20초 창, 5초 간격) → 판정 → 평균 | 엔진 `analyze`, `_judge` |
+| (앞) | `Resampler.cs` | 프레임 간격 보정: 실제 시각으로 1/Fps 간격 다시 채우기 | (휴대폰 전용, 엔진에는 없음) |
 
 `NumPyMath.cs`는 NumPy와 같은 순서로 더하고(pairwise sum) 파이썬 `round`와 같게 반올림하는 도우미입니다.
 
@@ -65,7 +75,7 @@ var hr = result.Summary.Single(s => s.SignalType == "HR");   // hr.MeanValue, hr
 | 호흡 추정 필터 · peak_ratio | 1e-6 이하 (아래 참고) |
 | **심박수·호흡수 값, 판정, 이유, 평균** | **모두 완전히 같음** |
 
-- 테스트 49개 통과. 정답을 아는 가짜 신호(심박 55~110, 호흡 12~20)도 ±1 안에서 찾음.
+- 테스트 55개 통과(프레임 간격 보정 6개 포함, 2026-11-13). 정답을 아는 가짜 신호(심박 55~110, 호흡 12~20)도 ±1 안에서 찾음.
 - 속도: 30초 영상 분석 1회 **60fps 21ms, 30fps 13ms** (이 PC 기준. 휴대폰은 이보다 몇 배 느려도 1초 안).
 
 **호흡 필터가 민감한 이유**: 호흡 대역(0.1~0.5Hz)은 초당 30~60장에 비해 아주 느려서, 엔진이 쓰는 3차 필터(b, a 계수 형태)가 계수의 아주 작은 차이(1e-16)에도 결과가 1e-7~1e-6만큼 흔들립니다. 파이썬끼리도 컴퓨터가 다르면 같은 정도로 다를 수 있습니다. 판정에는 영향이 없지만, 엔진을 고칠 기회가 있으면 필터를 2차 구간 묶음(SOS) 형태로 바꾸는 것을 AI 담당과 검토할 만합니다(결과가 조금 바뀌므로 정확도 실험과 함께).
@@ -75,3 +85,4 @@ var hr = result.Summary.Single(s => s.SignalType == "HR");   // hr.MeanValue, hr
 - 앱 카메라 연결(프레임마다 얼굴 영역 평균 색 뽑기)
 - 휴대폰에서 얼굴 영역 정하기(지금은 서버처럼 얼굴 검출 결과를 넣거나, 넣지 않으면 모든 구간을 얼굴이 있는 것으로 봄)
 - 휴대폰용 호흡 신호(서버는 가슴 optical flow. 휴대폰 방법은 따로 정함)
+  - 2026-11-13 실험: 실제 정답지 3개에서 **얼굴 색만으로는 호흡수를 잴 수 없었음**. 서버(가슴 움직임) 16~22회/분인데 밝기·초록·POS 원신호는 6.6~12.7회/분(호흡이 아니라 느린 조명·자세 변화를 잡음). 휴대폰에서도 얼굴 아래(가슴) 영역의 움직임을 직접 재야 함

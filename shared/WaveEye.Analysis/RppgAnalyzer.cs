@@ -24,10 +24,15 @@ public static class HoldReason
 /// <param name="Rgb">프레임마다 얼굴 영역 평균 색</param>
 /// <param name="FaceChecks">얼굴 검출 결과(프레임 번호, 찾았는지). null이면 모든 구간을 얼굴이 있는 것으로 본다</param>
 /// <param name="ChestMotion">프레임 k와 k+1 사이 가슴 세로 움직임(길이 = 프레임 수 - 1). null이면 호흡은 "얼굴 인식 부족"</param>
+/// <param name="TimestampsSec">
+/// 프레임마다 실제 시각(초, 카메라 센서 시각). 주면 끊김·흔들림을 보정해 1/Fps 간격으로 다시 채운 뒤 분석한다(휴대폰 카메라용).
+/// null이면 프레임이 일정한 간격이라고 보고 그대로 분석한다(영상 파일·정답지와 같음).
+/// </param>
 public sealed record AnalysisInput(
     double Fps, int FrameCount, IReadOnlyList<Rgb> Rgb,
     IReadOnlyList<(int Frame, bool Detected)>? FaceChecks = null,
-    IReadOnlyList<double>? ChestMotion = null);
+    IReadOnlyList<double>? ChestMotion = null,
+    IReadOnlyList<double>? TimestampsSec = null);
 
 public sealed record SegmentResult(
     string SignalType, int StartMs, int EndMs, string Status, double? Value, string? HoldReason,
@@ -48,6 +53,10 @@ public static class RppgAnalyzer
     public static AnalysisResult Analyze(AnalysisInput input, AnalysisConfig? config = null)
     {
         var cfg = config ?? AnalysisConfig.Default;
+        if (input.TimestampsSec is not null && input.Fps > 0 && double.IsFinite(input.Fps) && input.Rgb.Count >= 2)
+        {
+            input = ToUniformInput(input);
+        }
         double fps = input.Fps;
         int n = input.FrameCount;
         if (!(fps > 0) || !double.IsFinite(fps) || n < 2)
@@ -142,6 +151,38 @@ public static class RppgAnalyzer
             if (detected) found++;
         }
         return total == 0 ? 0.0 : (double)found / total;
+    }
+
+    /// <summary>
+    /// 실제 시각을 이용해 입력 전체를 1/Fps 간격으로 다시 채운다.
+    /// 평균 색·가슴 움직임은 직선으로 이어 채우고, 얼굴 검출 기록은 원래 시각에 가장 가까운 새 프레임 번호로 옮긴다.
+    /// </summary>
+    private static AnalysisInput ToUniformInput(AnalysisInput input)
+    {
+        var times = input.TimestampsSec!;
+        var rgb = Resampler.ToUniform(times, input.Rgb, input.Fps);
+        double t0 = times.Where(double.IsFinite).DefaultIfEmpty(0).First();
+
+        IReadOnlyList<double>? chest = null;
+        if (input.ChestMotion is { } motion && motion.Count == input.Rgb.Count - 1 && rgb.Length >= 2)
+        {
+            // 가슴 움직임 k는 프레임 k → k+1 사이 값이므로 프레임 k의 시각에 둔다
+            chest = Resampler.ToUniform(times.Take(motion.Count).ToArray(), motion, input.Fps, rgb.Length - 1);
+        }
+
+        List<(int Frame, bool Detected)>? checks = null;
+        if (input.FaceChecks is { } original)
+        {
+            checks = [];
+            foreach (var (frame, detected) in original)
+            {
+                if (frame < 0 || frame >= times.Count || !double.IsFinite(times[frame])) continue;
+                int k = Resampler.ToGridIndex(times[frame], t0, input.Fps);
+                if (k >= 0 && k < rgb.Length) checks.Add((k, detected));
+            }
+        }
+
+        return input with { FrameCount = rgb.Length, Rgb = rgb, FaceChecks = checks, ChestMotion = chest, TimestampsSec = null };
     }
 
     private static SegmentResult Hold(string type, int startMs, int endMs, string reason, double det) =>
