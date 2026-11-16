@@ -17,8 +17,8 @@ using Range = Android.Util.Range;
 namespace WaveEye.Design;
 
 /// <summary>
-/// 휴대폰 분석용 전면 카메라 "화면 미리보기 + 프레임 분석"(녹화 없음). 시험판(proto/on-device)에서 옮김.
-/// 기존 측정 화면의 카메라(NativeCamera.cs, 미리보기 + 녹화)와는 별개의 부품이라 서로 영향을 주지 않는다.
+/// 실시간 측정(MeasuringPage)용 전면 카메라 "화면 미리보기 + 프레임 분석"(녹화 없음).
+/// 서버 분석 측정(ServerMeasuringPage)·측정 준비 화면의 카메라(NativeCamera.cs, 미리보기 + 녹화)와는 별개의 부품이라 서로 영향을 주지 않는다.
 ///
 /// 프레임마다 (1) 화면의 '얼굴 맞춤 원' 영역의 평균 R·G·B, (2) '가슴 상자' 영역을 흑백 96×48로 줄인 이미지를 만들어 SampleReady로 알린다.
 ///   - 프레임 형식: RGBA_8888(색을 바로 읽을 수 있음), 크기 640×480 근처(가벼움), 미리보기와 같은 4:3
@@ -87,7 +87,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
         try { Bind(owner, selector, fps); }
         catch (Exception ex) when (fps != FallbackFps)
         {
-            Debug.WriteLine($"[WaveEye/camera] {fps}fps bind failed, retry {FallbackFps}fps: {ex.Message}");
+            Debug.WriteLine($"[WaveEye/proto] {fps}fps bind failed, retry {FallbackFps}fps: {ex.Message}");
             Bind(owner, selector, FallbackFps);
         }
     }
@@ -123,7 +123,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
         provider.BindToLifecycle(owner, selector, preview, analysis);
         IsBound = true;
         Fps = fps;
-        Debug.WriteLine($"[WaveEye/camera] camera bound: preview + analysis, {fps}fps");
+        Debug.WriteLine($"[WaveEye/proto] camera bound: preview + analysis, {fps}fps");
     }
 
     bool SupportsFps(CameraSelector selector, int fps)
@@ -135,7 +135,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
                     if (((JInteger)r.Lower!).IntValue() == fps && ((JInteger)r.Upper!).IntValue() == fps)
                         return true;
         }
-        catch (Exception ex) { Debug.WriteLine($"[WaveEye/camera] fps check failed: {ex.Message}"); }
+        catch (Exception ex) { Debug.WriteLine($"[WaveEye/proto] fps check failed: {ex.Message}"); }
         return false;
     }
 
@@ -231,7 +231,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
                     new[] { (int)Math.Round(fcU.X), (int)Math.Round(fcU.Y) }, chestBox, Mirrored: true);
                 owner.VirtualView.Raise(new RgbSample(image.ImageInfo.Timestamp, (double)sr / n, (double)sg / n, (double)sb / n, n, watch.Elapsed.TotalMilliseconds), chest);
             }
-            catch (Exception ex) { Debug.WriteLine($"[WaveEye/camera] analyze failed: {ex.Message}"); }
+            catch (Exception ex) { Debug.WriteLine($"[WaveEye/proto] analyze failed: {ex.Message}"); }
             finally { image.Close(); }
         }
     }

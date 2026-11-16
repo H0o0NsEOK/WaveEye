@@ -13,6 +13,10 @@
     <ApplicationVersion>4</ApplicationVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
   </PropertyGroup>
+  <!-- 시험용 빌드: -p:LocalApi=true → 앱이 내 PC 서버(http://localhost:5268, adb reverse)로 연결 (Services/AppConfig.cs) -->
+  <PropertyGroup Condition="'$(LocalApi)' == 'true'">
+    <DefineConstants>$(DefineConstants);WAVEEYE_LOCAL_API</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <!-- 앱 아이콘: 앱의 대표 이미지는 이 파일 하나뿐입니다(아이콘·시작 화면·화면 상단 로고 공용).
          appicon.png = 원본 로고의 그라데이션 둥근 사각형(바깥 흰 배경만 제거),
@@ -44,6 +48,14 @@
          파일이 커서(123MB, GitHub 파일당 100MB 제한) Git에 올리지 않는다 → app/scripts/get-opencv.ps1로 한 번 내려받는다 -->
     <AndroidLibrary Include="libs\opencv-4.14.0.aar" Bind="false" />
   </ItemGroup>
+  <!-- (가을 작성, 2026-11-16) OpenCV는 C#으로 변환(바인딩)하지 않는다. Android SDK는 obj\...\library_project_jars에 남아 있는 jar를 설정과 상관없이
+       변환 대상에 넣는데(AddLibraryJarsToBind), VS Code 분석 빌드 등이 그 폴더에 OpenCV jar를 남기면 변환된 코드가
+       컴파일 오류(CS0507)를 낸다. 그래서 변환 대상 목록에서 OpenCV jar를 뺀다. -->
+  <Target Name="WaveEyeSkipOpenCvBinding" AfterTargets="AddLibraryJarsToBind">
+    <ItemGroup>
+      <InputJar Remove="@(InputJar)" Condition="$([System.String]::Copy('%(InputJar.FullPath)').Contains('opencv-4.14.0.aar'))" />
+    </ItemGroup>
+  </Target>
   <!-- OpenCV 파일이 없으면 빌드를 멈추고 받는 방법을 알려 준다(없이 빌드되면 앱의 호흡수가 모두 "보류"로 나와 원인을 찾기 어렵다) -->
   <Target Name="WaveEyeCheckOpenCv" BeforeTargets="PrepareForBuild" Condition="!Exists('$(MSBuildProjectDirectory)\libs\opencv-4.14.0.aar')">
     <Error Text="OpenCV 안드로이드판이 없습니다. 저장소 최상위 폴더에서 한 번 실행하세요: powershell -ExecutionPolicy Bypass -File .\app\scripts\get-opencv.ps1" />

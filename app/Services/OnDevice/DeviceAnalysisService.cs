@@ -17,6 +17,10 @@ namespace WaveEye.Services.OnDevice;
 public sealed class DeviceAnalysisService : IAnalysisService
 {
     public const string AnalysisMode = "DEVICE";
+    const string LogTag = "WaveEye/ondevice";
+
+    /// <summary>서버가 받는 측정 길이의 최솟값(백엔드 Measurement:MinDurationSec = 25초)</summary>
+    const double MinSeconds = 25;
 
     public async Task<AnalysisOutcome> AnalyzeAsync(MeasurementCapture capture, CancellationToken ct = default)
     {
@@ -24,13 +28,21 @@ public sealed class DeviceAnalysisService : IAnalysisService
         if (data is null || data.FrameCount < 2)
             return new AnalysisOutcome { HoldReason = HoldReason.LowSnr };   // 카메라 프레임이 들어오지 않음 → 신호 부족 안내
 
+        // 카메라 프레임이 중간에 끊겨 30초를 다 못 모은 기록: 서버는 25~35초만 받으므로 보내지 않고 "끊김" 안내
+        double seconds = data.TimesSec()[^1];
+        if (seconds < MinSeconds)
+        {
+            global::Android.Util.Log.Warn(LogTag, $"기록이 짧아 분석하지 않음: {seconds:0.0}초");
+            return new AnalysisOutcome { HoldReason = HoldReason.FrameDrop };
+        }
+
         // ① 계산 (수백 ms, 화면이 멈추지 않도록 작업 스레드에서)
         if (capture.DeviceResult is null)
         {
             capture.OnStatus?.Invoke("측정 결과를 계산하고 있어요");
             var watch = Stopwatch.StartNew();
             capture.DeviceResult = await Task.Run(() => DeviceReport.Build(data), ct);
-            Debug.WriteLine($"[WaveEye/ondevice] 계산 {watch.ElapsedMilliseconds}ms · 프레임 {data.FrameCount} · {Describe(capture.DeviceResult.Result)}");
+            global::Android.Util.Log.Info(LogTag, $"계산 {watch.ElapsedMilliseconds}ms · 프레임 {data.FrameCount} · {Describe(capture.DeviceResult.Result)}");
         }
 
         var (result, report) = capture.DeviceResult;
@@ -49,8 +61,10 @@ public sealed class DeviceAnalysisService : IAnalysisService
         ct.ThrowIfCancellationRequested();
         var saved = await ApiClient.SaveDeviceResultAsync(m.MeasurementId, report);
 
-        // ④ 화면 모델로
-        return ServerMapping.ToOutcome(saved, capture.StartedAt);
+        // ④ 화면 모델로 (결과 화면의 "다시 측정하기"가 휴대폰 분석으로 돌아가도록 표시)
+        var outcome = ServerMapping.ToOutcome(saved, capture.StartedAt);
+        if (outcome.Record is not null) outcome.Record.OnDevice = true;
+        return outcome;
     }
 
     /// <summary>개발 기록용 한 줄 요약(숫자만, 개인 정보 없음)</summary>

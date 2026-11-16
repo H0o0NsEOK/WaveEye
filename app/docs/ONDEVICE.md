@@ -1,7 +1,7 @@
-# 휴대폰 분석 연결 안내 (메인 측정 화면용)
+# 휴대폰 분석 연결 안내
 
 브랜치 `feature/on-device-analysis` (2026-11-16). 팀 결정(2026-11-13): **심박·호흡 모두 휴대폰에서 분석해 메인 화면에 보여 준다.**
-서버 측정(영상 업로드)은 없애지 않고 로고 7번 누르기 → 개발자 메뉴에서 쓴다.
+서버 측정(영상 업로드)은 없애지 않고 로고 7번 누르기로 들어간다.
 
 ## 이미 준비된 것 (백엔드 담당)
 
@@ -17,46 +17,40 @@
 `AppServices.Analysis`는 측정마다 알아서 고른다: `capture.OnDevice`에 값이 있으면 휴대폰 분석, 없으면(영상만 있으면) 기존 서버 분석.
 그래서 **기존 서버 측정 흐름은 그대로 동작**하고, 화면은 `AppServices.Analysis.AnalyzeAsync(capture)` 하나만 부르면 된다.
 
-## 측정 화면에서 할 일 (앱·서버 연동: 백엔드 담당이 진행, 2026-11-16 결정)
+## 측정 화면 연결 (완료, 2026-11-16)
 
-```csharp
-using WaveEye.Platforms.Android;      // OnDeviceSetup
-using WaveEye.Services.OnDevice;      // RoiLayout
+화면은 가을 작업(`proto/on-device` e3b4dc4)을 그대로 쓰고, 30초 뒤 계산·저장만 서버 저장으로 바꿨다.
 
-// 1) 화면: 녹화 카메라(NativeCameraView) 대신 프레임 분석 카메라
-readonly FrameAnalysisCameraView camera = new() { Roi = new RoiLayout(FaceRadius: 80, TopPad: 56, BottomPad: 24) };
-readonly OnDeviceRecorder recorder = OnDeviceSetup.CreateRecorder();
+| 화면 | 파일 | 하는 일 |
+|---|---|---|
+| 측정 준비 | `Pages/Measure/PrepPage.cs` | 기본은 휴대폰 분석용 카메라(`LiveCameraStage`: 얼굴 원 + 어깨·가슴 상자). `PrepPage(useServer: true)`면 녹화 카메라 |
+| 실시간 측정 | `Pages/Measure/MeasuringPage.cs` | 카메라 프레임 → 기록기(`OnDeviceSetup.CreateRecorder()`) → 30초(카메라 시각) → `capture.OnDevice` → `AppServices.Analysis` → 결과/품질 확인 화면 |
+| 서버 분석 측정 | `Pages/Measure/ServerMeasuringPage.cs` | 예전 측정 화면(녹화 → 업로드 → 분석 서버). **로고 3초 안에 7번 누르기**로 들어감(로그인 상태만, `Ui.AddHiddenTestEntry` → `MeasureFlow.StartAsync(useServer: true)`) |
 
-// 2) 연결 (카메라 분석 스레드에서 불림 → 기록기는 스레드 안전)
-camera.SampleReady += (sample, chest) => recorder.Add(sample, chest);
-recorder.Completed += () => MainThread.BeginInvokeOnMainThread(OnRecordingDone);   // 30초가 차면 한 번
+- 결과 화면의 "다시 측정하기"는 같은 방식으로 돌아간다(`MeasurementRecord.OnDevice`). 휴대폰 분석 결과도 서버에 저장되므로 "저장 안 함"은 서버 기록 삭제다.
+- 카메라 프레임이 멈춰 30초가 안 차면 화면 시계 40초에 모은 값으로 끝내고, 25초 미만이면 결과 대신 "끊김"(FRAME_DROP) 안내.
+- 저장 실패 시 "다시 시도" → 같은 `capture`로 다시 보내 계산을 다시 하지 않고 서버에도 한 번만 저장된다.
+- 서버가 거절하는 코드(`UNKNOWN_ENGINE`·`INVALID_CAPTURE`·`INVALID_SEGMENTS` 등)는 다시 보내도 같으므로 안내 후 홈으로.
 
-// 3) 시작
-await camera.StartAsync();
-recorder.Start(camera.TargetFps);
-capture.StartedAt = DateTime.Now;
+### 실기기 확인 (2026-11-16, SM-S948N, 내 PC 서버 + 운영 DB)
+측정 2회 모두 촬영 → 계산 → 서버 저장 → 결과 화면 정상. 59.3~59.5fps, 가슴 빠짐 0장, 휴대폰 계산 23~43ms.
+심박 83~86(구간 3/3 유효). 호흡은 실제 30초에 약 15번(분당 30회)이었는데, 허용 범위(8~28) 밖이라 일부 보류되고 나머지는 9.3·27.1·8.3으로 엇갈림 → 호흡 정확도 작업(AI 담당)에 넘김.
 
-// 진행 표시: recorder.ElapsedSeconds (카메라 시각 기준, 0~30)
+## 운영 서버 병합 전 시험 (내 PC 서버)
 
-// 4) 끝나면
-async void OnRecordingDone()
-{
-    camera.Stop();
-    capture.OnDevice = await recorder.FinishAsync();         // 남은 가슴 계산을 기다림(보통 수 ms)
-    capture.PreviewRunning = (capture.OnDevice?.FrameCount ?? 0) > 0;
-    var outcome = await AppServices.Analysis.AnalyzeAsync(capture);   // 기존 결과 화면 흐름 그대로
-}
+운영 서버(main)에는 아직 결과 저장 API가 없어서, 병합 전에는 내 PC에서 `feature/device-result` 서버를 켜고 시험한다.
 
-// 화면을 나가거나 취소하면
-recorder.Cancel();
-camera.Stop();
+```powershell
+cd backend; dotnet run --project WaveEye.Api --launch-profile http        # 터미널 1: 내 PC 서버 (운영 DB 사용)
+& "$env:LOCALAPPDATAAndroidSdkplatform-toolsadb.exe" reverse tcp:5268 tcp:5268   # 휴대폰 localhost:5268 → PC (USB)
+cd app; dotnet publish WaveEye.csproj -f net10.0-android -c Release -p:AndroidPackageFormats=apk -p:JsonSerializerIsReflectionEnabledByDefault=true -p:LocalApi=true
+& "$env:LOCALAPPDATAAndroidSdkplatform-toolsadb.exe" install -r binRelease
+et10.0-androidcom.waveeye.app-Signed.apk
 ```
 
-주의할 점
-- **30초를 다 채운 측정만 분석에 넘긴다.** 중간에 끊긴 기록은 서버가 받지 않는다(서버는 25~35초만 받음).
-- 얼굴 원·가슴 상자 배치(`RoiLayout`)는 화면 그림과 카메라 계산이 같은 값을 써야 한다. 가슴 상자가 화면 밖으로 나가면 호흡수가 보류된다.
-- 오류·재시도: `AnalyzeAsync`가 던지는 `ApiException`은 기존 서버 측정과 같다(네트워크 오류 등). 같은 `capture`로 다시 부르면 계산을 다시 하지 않고, 서버에도 중복으로 저장되지 않는다.
-- 결과는 서버가 평균을 계산해 돌려준 값이다(앱과 서버 기록이 항상 같음). 결과 화면·기록·추이는 서버 분석 결과와 똑같이 동작한다.
+- `-p:LocalApi=true`: 앱 서버 주소가 `http://localhost:5268`이 되고 HTTP를 허용한다(`AppConfig.cs`, `MainApplication.cs`). **이 APK는 다른 사람에게 보내지 않는다.**
+- "인터넷 연결을 확인해 주세요"가 나오면 대부분 USB 통로가 끊긴 것 → `adb reverse`를 다시 실행.
+- 시험이 끝나면 `-p:LocalApi=true` 없이 다시 만들어 설치한다(운영 서버 연결).
 
 ## 동의 화면
 
