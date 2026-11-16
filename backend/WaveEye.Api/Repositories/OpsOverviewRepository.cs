@@ -23,6 +23,7 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         public int Analyzing { get; set; }
         public int Waiting { get; set; }
         public int NotUploaded { get; set; }
+        public int ResultNotSaved { get; set; }
         public int RemovedEarly { get; set; }
         public int? AvgProcessingSec { get; set; }
         public int HrMeasured { get; set; }
@@ -74,10 +75,25 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         public int DeleteFailed { get; set; }
     }
 
+    /// <summary>분석 방식별(휴대폰 분석 / 서버 분석) 집계. 기간 안에 그 방식의 측정이 없으면 행이 없다.</summary>
+    public class ModeRow
+    {
+        public bool OnDevice { get; set; }
+        public int Total { get; set; }
+        public int Completed { get; set; }
+        public int Failed { get; set; }
+        public int HrValid { get; set; }
+        public int HrTotal { get; set; }
+        public int RrValid { get; set; }
+        public int RrTotal { get; set; }
+        public double? AvgProcessingMs { get; set; }
+    }
+
     public record Snapshot(
         SummaryRow Summary, ServerRow Server,
         IReadOnlyList<FailureRow> Failures, IReadOnlyList<HoldRow> Holds,
-        IReadOnlyList<DeviceRow> Devices, VideoRow Videos);
+        IReadOnlyList<DeviceRow> Devices, VideoRow Videos,
+        IReadOnlyList<ModeRow> Modes);
 
     /// <summary>
     /// "실제 앱에서 온 측정"을 가리는 규칙(PostgreSQL 정규식). 앱은 capture_info.appVersion에 버전 번호(예: 0.3.1)를
@@ -92,6 +108,7 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
     // 아래 조회들이 함께 쓰는 "기간 안의 측정" 정의. WITH로 이름을 붙여 두고 뒤에서 표처럼 쓴다.
     //  period : 한국 시간으로 (일수 - 1)일 전 자정. 1이면 오늘 0시, 7이면 6일 전 0시
     //  m      : 기간 안의 측정(실제 앱에서 온 것만, 데모 데이터 제외) + 앱에 보여 주는 분석 작업(SERVICE) 1개
+    //           on_device = 휴대폰 분석 측정(영상 없음, video_status NONE). 그 밖은 영상을 올리는 서버 분석
     //  s      : 분석이 끝난 측정별 심박·호흡 요약(유효 구간 수 / 전체 구간 수)
     private const string Scope = $"""
         WITH period AS (
@@ -100,6 +117,7 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         ),
         m AS (
           SELECT ms.measurement_id, ms.status, ms.fps,
+                 (ms.video_status = '{VideoStatuses.None}') AS on_device,
                  (ms.deleted_at IS NOT NULL
                   AND ms.status IN ('{MeasurementStatuses.Created}', '{MeasurementStatuses.Uploaded}', '{MeasurementStatuses.Analyzing}')) AS removed_early,
                  coalesce(nullif(ms.capture_info->>'device', ''), '(기기 정보 없음)') AS device,
@@ -136,9 +154,11 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
                        (count(*) FILTER (WHERE status = '{MeasurementStatuses.Failed}'))::int    AS failed,
                        (count(*) FILTER (WHERE status = '{MeasurementStatuses.Analyzing}' AND NOT removed_early))::int AS analyzing,
                        (count(*) FILTER (WHERE status = '{MeasurementStatuses.Uploaded}'  AND NOT removed_early))::int AS waiting,
-                       (count(*) FILTER (WHERE status = '{MeasurementStatuses.Created}'   AND NOT removed_early))::int AS not_uploaded,
+                       (count(*) FILTER (WHERE status = '{MeasurementStatuses.Created}'   AND NOT removed_early AND NOT on_device))::int AS not_uploaded,
+                       (count(*) FILTER (WHERE status = '{MeasurementStatuses.Created}'   AND NOT removed_early AND on_device))::int     AS result_not_saved,
                        (count(*) FILTER (WHERE removed_early))::int                    AS removed_early,
-                       round(avg(processing_ms) FILTER (WHERE job_status = '{JobStatuses.Succeeded}') / 1000.0)::int AS avg_processing_sec
+                       -- 서버 분석만(휴대폰 계산 0.04초와 섞이면 Colab 분석 시간을 알 수 없다). 휴대폰 쪽은 7) 방식별에 따로 있다
+                       round(avg(processing_ms) FILTER (WHERE job_status = '{JobStatuses.Succeeded}' AND NOT on_device) / 1000.0)::int AS avg_processing_sec
                   FROM m) a
          CROSS JOIN
                (SELECT (count(*) FILTER (WHERE hr_value IS NOT NULL))::int AS hr_measured,
@@ -149,18 +169,25 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
 
         -- 2) 분석 서버의 지금 상태 (기간과 무관, 삭제된 측정의 작업은 제외)
         --    stuck: RUNNING인데 lease(맡은 시간)가 지남 = 분석 서버가 도중에 꺼졌다는 뜻
+        --    휴대폰 분석 측정은 저장될 때 이미 완료(SUCCEEDED)라서 대기·분석 중에는 끼지 않는다.
+        --    마지막 완료 시각만 휴대폰 분석을 빼야 한다(안 빼면 Colab이 방금 일한 것처럼 보인다).
         SELECT (count(*) FILTER (WHERE j.status = '{JobStatuses.Queued}'))::int                                   AS waiting,
                extract(epoch FROM now() - min(j.created_at) FILTER (WHERE j.status = '{JobStatuses.Queued}'))::int AS oldest_waiting_seconds,
                (count(*) FILTER (WHERE j.status = '{JobStatuses.Running}' AND j.lease_expires_at >= now()))::int  AS running,
                (count(*) FILTER (WHERE j.status = '{JobStatuses.Running}' AND j.lease_expires_at <  now()))::int  AS stuck,
-               (SELECT max(finished_at) FROM public.analysis_jobs WHERE status = '{JobStatuses.Succeeded}')       AS last_finished_at
+               (SELECT max(dj.finished_at)
+                  FROM public.analysis_jobs dj
+                  JOIN public.measurements dm ON dm.measurement_id = dj.measurement_id
+                 WHERE dj.status = '{JobStatuses.Succeeded}' AND dm.video_status <> '{VideoStatuses.None}')     AS last_finished_at
           FROM public.analysis_jobs j
           JOIN public.measurements ms ON ms.measurement_id = j.measurement_id
          WHERE j.status IN ('{JobStatuses.Queued}', '{JobStatuses.Running}') AND ms.deleted_at IS NULL;
 
-        -- 3) 분석 실패 이유 (1의 failed와 합계가 같다). 분석 작업이 없는 실패 = 영상을 올리지 않음
+        -- 3) 분석 실패 이유 (1의 failed와 합계가 같다). 분석 작업이 없는 실패 = 24시간 동안 영상(서버 분석)·결과(휴대폰 분석)가 오지 않음
         {Scope}
-        SELECT CASE WHEN job_id IS NULL THEN '{OpsLabels.NoUpload}' ELSE coalesce(error_code, '{OpsLabels.Unknown}') END AS code,
+        SELECT CASE WHEN job_id IS NULL AND on_device THEN '{OpsLabels.NoDeviceResult}'
+                    WHEN job_id IS NULL THEN '{OpsLabels.NoUpload}'
+                    ELSE coalesce(error_code, '{OpsLabels.Unknown}') END AS code,
                count(*)::int AS count
           FROM m
          WHERE status = '{MeasurementStatuses.Failed}'
@@ -196,11 +223,24 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         -- 6) 영상 정리 (지금, 전체)
         SELECT (SELECT count(*) FROM storage.objects WHERE bucket_id = '{MeasurementOptions.Bucket}')::int AS stored,
                (SELECT count(*) FROM public.measurements WHERE video_status = '{VideoStatuses.DeleteFailed}')::int AS delete_failed;
+
+        -- 7) 분석 방식별 (휴대폰 분석 / 서버 분석). 처리 시간: 휴대폰 = 휴대폰이 계산한 시간, 서버 = Colab 분석 시간
+        {Scope}
+        SELECT m.on_device,
+               count(*)::int AS total,
+               (count(*) FILTER (WHERE m.status = '{MeasurementStatuses.Completed}'))::int AS completed,
+               (count(*) FILTER (WHERE m.status = '{MeasurementStatuses.Failed}'))::int    AS failed,
+               coalesce(sum(s.hr_valid), 0)::int AS hr_valid, coalesce(sum(s.hr_total), 0)::int AS hr_total,
+               coalesce(sum(s.rr_valid), 0)::int AS rr_valid, coalesce(sum(s.rr_total), 0)::int AS rr_total,
+               (avg(m.processing_ms) FILTER (WHERE m.job_status = '{JobStatuses.Succeeded}'))::float8 AS avg_processing_ms
+          FROM m
+          LEFT JOIN s ON s.measurement_id = m.measurement_id
+         GROUP BY m.on_device;
         """;
 
     /// <summary>
     /// 최근 days일(오늘 포함, 한국 시간)의 운영 현황을 읽는다.
-    /// 조회 6개를 한 번에 보내고(QueryMultiple), 트랜잭션으로 묶어 "같은 순간"의 숫자를 읽는다
+    /// 조회 7개를 한 번에 보내고(QueryMultiple), 트랜잭션으로 묶어 "같은 순간"의 숫자를 읽는다
     /// (RepeatableRead: 조회 도중 새 측정이 들어와도 앞뒤 숫자의 합계가 어긋나지 않는다).
     /// 데이터를 바꾸지 않으므로 끝나면 그냥 닫는다(커밋할 것이 없다).
     /// </summary>
@@ -218,7 +258,8 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         var holds = (await multi.ReadAsync<HoldRow>()).AsList();
         var devices = (await multi.ReadAsync<DeviceRow>()).AsList();
         var videos = await multi.ReadSingleAsync<VideoRow>();
+        var modes = (await multi.ReadAsync<ModeRow>()).AsList();
 
-        return new Snapshot(summary, server, failures, holds, devices, videos);
+        return new Snapshot(summary, server, failures, holds, devices, videos, modes);
     }
 }

@@ -82,6 +82,7 @@
           <div><dt>분석 중인 측정</dt><dd id="server-running"></dd></div>
           <div><dt>마지막으로 분석을 끝낸 때</dt><dd id="server-last"></dd></div>
         </dl>
+        <p class="muted small">서버 분석(영상을 올리는 측정, 앱의 로고 7번 숨은 화면)만 셉니다. 메인 측정인 휴대폰 분석은 분석 서버를 거치지 않습니다.</p>
       </section>
 
       <!-- 요약 -->
@@ -92,9 +93,24 @@
           <div class="tile"><p class="tile-label">분석 완료</p><p id="t-completed" class="tile-value"></p></div>
           <div class="tile"><p class="tile-label">분석 실패</p><p id="t-failed" class="tile-value"></p></div>
           <div class="tile"><p class="tile-label">분석 중 · 대기</p><p id="t-progress" class="tile-value"></p></div>
-          <div class="tile"><p class="tile-label">평균 분석 시간</p><p id="t-time" class="tile-value"></p></div>
+          <div class="tile"><p class="tile-label">서버 분석 평균 시간</p><p id="t-time" class="tile-value"></p></div>
         </div>
         <p id="summary-extra" class="muted small"></p>
+      </section>
+
+      <!-- 분석 방식별 -->
+      <section class="card" aria-labelledby="h-mode">
+        <h2 id="h-mode">분석 방식별</h2>
+        <div class="table-wrap">
+          <table class="wide">
+            <thead><tr>
+              <th>방식</th><th class="num">측정</th><th class="num">완료</th><th class="num">실패</th>
+              <th class="num">심박 유효</th><th class="num">호흡 유효</th><th class="num">평균 처리 시간</th>
+            </tr></thead>
+            <tbody id="mode-rows"></tbody>
+          </table>
+        </div>
+        <p class="muted small">휴대폰 분석은 휴대폰이 직접 계산하고 결과만 보냅니다(영상 없음). 처리 시간은 휴대폰 분석이면 휴대폰이 계산한 시간, 서버 분석이면 분석 서버가 영상을 분석한 시간입니다.</p>
       </section>
 
       <!-- 값이 나온 비율 -->

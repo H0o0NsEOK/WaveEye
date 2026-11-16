@@ -13,6 +13,8 @@
 --   분석 서버          = Colab에서 실행하는 영상 분석 프로그램(코드에서는 작업자, worker)
 --   분석 대기          = 영상은 올라왔고, 분석 서버가 가져가기를 기다리는 상태
 --   값을 내지 못한 구간 = 30초 영상을 구간 3개로 나눠 분석하는데, 믿을 만하지 않아 값을 버린 구간(보류, HOLD)
+--   휴대폰 분석        = 휴대폰이 직접 계산하고 결과만 보내는 측정(영상 없음, video_status NONE). 분석 서버를 거치지 않는다
+--   서버 분석          = 영상을 올려 분석 서버(Colab)가 분석하는 측정(로고 7번 숨은 화면)
 -- ==================================================================
 WITH settings AS (
   SELECT 1 AS days                       -- ← 일수: 1 = 오늘, 7 = 최근 7일
@@ -36,6 +38,7 @@ fail_labels (code, label, note) AS (VALUES
   ('WORKER_ERROR',        '분석 서버 내부 오류',          '분석 서버에서 예상하지 못한 오류'),
   ('LEASE_EXPIRED',       '분석이 끝나지 않고 멈춤',      '3번 시도하는 동안 매번 도중에 끊김(분석 서버가 꺼짐)'),
   ('NO_UPLOAD',           '영상을 올리지 않음',           '측정을 시작했지만 24시간 동안 영상이 올라오지 않음'),
+  ('NO_DEVICE_RESULT',    '휴대폰 분석 결과가 오지 않음', '휴대폰 분석 측정을 시작했지만 24시간 동안 결과가 저장되지 않음(앱 종료, 인터넷 끊김)'),
   ('UNKNOWN',             '원인 기록 없음',               '실패 이유가 기록되지 않음')
 ),
 hold_labels (code, label, note) AS (VALUES
@@ -49,6 +52,7 @@ hold_labels (code, label, note) AS (VALUES
 -- 기간 안의 측정(실제 앱에서 온 것만, 데모 데이터 제외)과 앱에 보여 주는 분석 작업 1개
 m AS (
   SELECT ms.measurement_id, ms.status, ms.fps,
+         (ms.video_status = 'NONE') AS on_device,                 -- 휴대폰 분석 측정
          (ms.deleted_at IS NOT NULL AND ms.status IN ('CREATED', 'UPLOADED', 'ANALYZING')) AS removed_early,
          coalesce(nullif(ms.capture_info->>'device', ''), '(기기 정보 없음)') AS device,
          j.job_id, j.status AS job_status, j.error_code, j.processing_ms
@@ -83,12 +87,18 @@ q AS (
     JOIN public.measurements ms ON ms.measurement_id = j.measurement_id
    WHERE j.status IN ('QUEUED', 'RUNNING') AND ms.deleted_at IS NULL
 ),
+-- 분석 서버가 마지막으로 끝낸 때(휴대폰 분석은 저장 순간 완료라서 빼야 Colab 상태를 알 수 있다)
 last_done AS (
-  SELECT max(finished_at) AS at FROM public.analysis_jobs WHERE status = 'SUCCEEDED'
+  SELECT max(j.finished_at) AS at
+    FROM public.analysis_jobs j
+    JOIN public.measurements ms ON ms.measurement_id = j.measurement_id
+   WHERE j.status = 'SUCCEEDED' AND ms.video_status <> 'NONE'
 ),
 -- 분석 실패로 끝난 측정과 그 이유 코드(①의 "분석 실패" 건수와 합계가 같다)
 f AS (
-  SELECT CASE WHEN m.job_id IS NULL THEN 'NO_UPLOAD' ELSE coalesce(m.error_code, 'UNKNOWN') END AS code
+  SELECT CASE WHEN m.job_id IS NULL AND m.on_device THEN 'NO_DEVICE_RESULT'
+              WHEN m.job_id IS NULL THEN 'NO_UPLOAD'
+              ELSE coalesce(m.error_code, 'UNKNOWN') END AS code
     FROM m
    WHERE m.status = 'FAILED'
 ),
@@ -118,20 +128,38 @@ rows (o1, o2, section, item, value, note) AS (
   UNION ALL
   SELECT 1, 5, '① 요약', '분석 대기', count(*) FILTER (WHERE status = 'UPLOADED' AND NOT removed_early) || '건', '분석 서버가 가져가기를 기다림 (코드: UPLOADED)' FROM m
   UNION ALL
-  SELECT 1, 6, '① 요약', '영상 올리기 전', count(*) FILTER (WHERE status = 'CREATED' AND NOT removed_early) || '건', '측정을 시작했지만 아직 영상이 올라오지 않음 (코드: CREATED)' FROM m
+  SELECT 1, 6, '① 요약', '영상 올리기 전', count(*) FILTER (WHERE status = 'CREATED' AND NOT removed_early AND NOT on_device) || '건', '서버 분석: 측정을 시작했지만 아직 영상이 올라오지 않음 (코드: CREATED)' FROM m
   UNION ALL
-  SELECT 1, 7, '① 요약', '분석 전에 지운 측정', count(*) FILTER (WHERE removed_early) || '건', '분석이 끝나기 전에 사용자가 지움. 실패가 아니라서 따로 셉니다' FROM m
+  SELECT 1, 7, '① 요약', '결과 저장 전', count(*) FILTER (WHERE status = 'CREATED' AND NOT removed_early AND on_device) || '건', '휴대폰 분석: 측정을 시작했지만 아직 결과가 오지 않음 (코드: CREATED)' FROM m
   UNION ALL
-  SELECT 1, 8, '① 요약', '심박수가 나온 측정',
+  SELECT 1, 8, '① 요약', '분석 전에 지운 측정', count(*) FILTER (WHERE removed_early) || '건', '분석이 끝나기 전에 사용자가 지움. 실패가 아니라서 따로 셉니다' FROM m
+  UNION ALL
+  SELECT 1, 9, '① 요약', '심박수가 나온 측정',
          count(*) FILTER (WHERE hr_value IS NOT NULL) || '건 / 분석 완료 ' || count(*) || '건',
          '분석은 끝났지만 값을 못 낸 측정은 앱에서 "판단 보류"로 보입니다' FROM s
   UNION ALL
-  SELECT 1, 9, '① 요약', '호흡수가 나온 측정',
+  SELECT 1, 10, '① 요약', '호흡수가 나온 측정',
          count(*) FILTER (WHERE rr_value IS NOT NULL) || '건 / 분석 완료 ' || count(*) || '건', '' FROM s
   UNION ALL
-  SELECT 1, 10, '① 요약', '평균 분석 시간',
+  SELECT 1, 11, '① 요약', '서버 분석 평균 시간',
          coalesce(round(avg(processing_ms) / 1000.0)::text || '초', '-'),
-         '영상 1개를 분석하는 데 걸린 시간(분석 완료 건의 평균)' FROM m WHERE job_status = 'SUCCEEDED'
+         '분석 서버가 영상 1개를 분석하는 데 걸린 시간(완료 건의 평균, 휴대폰 분석은 뺌)' FROM m WHERE job_status = 'SUCCEEDED' AND NOT on_device
+  UNION ALL
+  -- 분석 방식별: 측정이 없는 방식도 0건으로 보이도록 두 방식을 먼저 나열하고 붙인다
+  SELECT 1, 12 + k.ord, '① 요약', k.label,
+         '측정 ' || count(m.measurement_id) || '건 · 완료 ' || count(*) FILTER (WHERE m.status = 'COMPLETED')
+           || ' · 실패 ' || count(*) FILTER (WHERE m.status = 'FAILED')
+           || ' · 심박 유효 ' || coalesce(round(100.0 * sum(s.hr_valid) / nullif(sum(s.hr_total), 0))::text || '%', '-')
+           || ' · 호흡 유효 ' || coalesce(round(100.0 * sum(s.rr_valid) / nullif(sum(s.rr_total), 0))::text || '%', '-'),
+         '평균 처리 시간 ' || coalesce(
+             CASE WHEN avg(m.processing_ms) FILTER (WHERE m.job_status = 'SUCCEEDED') < 1000
+                  THEN round(avg(m.processing_ms) FILTER (WHERE m.job_status = 'SUCCEEDED') / 1000.0, 2)::text
+                  ELSE round(avg(m.processing_ms) FILTER (WHERE m.job_status = 'SUCCEEDED') / 1000.0)::text END || '초', '-')
+           || CASE WHEN k.on_device THEN ' (휴대폰이 계산한 시간)' ELSE ' (분석 서버가 분석한 시간)' END
+    FROM (VALUES (0, true, '휴대폰 분석'), (1, false, '서버 분석')) AS k (ord, on_device, label)
+    LEFT JOIN m ON m.on_device = k.on_device
+    LEFT JOIN s ON s.measurement_id = m.measurement_id
+   GROUP BY k.ord, k.on_device, k.label
 
   -- ② 분석 서버 ----------------------------------------------------
   UNION ALL
