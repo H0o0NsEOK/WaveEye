@@ -187,7 +187,8 @@ public class AdminTests
             [new() { Code = "ROI_LOST", Hr = 2, Rr = 3 }, new() { Code = "NEW_CODE", Hr = 0, Rr = 2 }],
             [new() { Device = "SM-F711N", Total = 2, Completed = 1, Failed = 1, HrValid = 1, HrTotal = 3, RrValid = 0, RrTotal = 0, AvgFps = 30.0 },
              new() { Device = "SM-S948N", Total = 2, Completed = 2, HrValid = 6, HrTotal = 6, RrValid = 4, RrTotal = 6, AvgFps = 59.94 }],
-            new() { Stored = 1, DeleteFailed = 0 });
+            new() { Stored = 1, DeleteFailed = 0 },
+            []);
 
         var response = AdminService.ToResponse(7, snapshot);
 
@@ -206,6 +207,63 @@ public class AdminTests
 
         Assert.False(response.Devices[1].LowFps);
         Assert.Equal(60, response.Devices[1].AvgFps);
+    }
+
+    // ── 분석 방식별 (휴대폰 분석 / 서버 분석) ─────────────────
+
+    [Fact]
+    public void 분석_방식은_휴대폰_서버_순서로_두_줄이_나온다()
+    {
+        var modes = new List<OpsOverviewRepository.ModeRow>
+        {
+            // DB는 순서를 보장하지 않는다(서버 분석 행이 먼저 와도 화면 순서는 같아야 한다)
+            new() { OnDevice = false, Total = 2, Completed = 1, Failed = 1, HrValid = 3, HrTotal = 3, RrValid = 1, RrTotal = 3, AvgProcessingMs = 95_432.6 },
+            new() { OnDevice = true, Total = 3, Completed = 3, HrValid = 9, HrTotal = 9, RrValid = 6, RrTotal = 9, AvgProcessingMs = 35.4 },
+        };
+
+        var device = AdminService.DescribeMode(modes, onDevice: true);
+        var server = AdminService.DescribeMode(modes, onDevice: false);
+
+        Assert.Equal(("DEVICE", "휴대폰 분석", 3, 100, 67, 35), (device.Mode, device.Label, device.Total, device.HrValidPercent, device.RrValidPercent, device.AvgProcessingMs));
+        Assert.Equal(("SERVER", "서버 분석", 2, 1, 33, 95_433), (server.Mode, server.Label, server.Total, server.Failed, server.RrValidPercent, server.AvgProcessingMs));
+    }
+
+    [Fact]
+    public void 측정이_없는_방식은_0건으로_채운다()
+    {
+        var device = AdminService.DescribeMode([], onDevice: true);
+
+        Assert.Equal("DEVICE", device.Mode);
+        Assert.Equal(0, device.Total);
+        Assert.Null(device.HrValidPercent);   // 구간이 없으면 비율도 없음
+        Assert.Null(device.AvgProcessingMs);  // 완료가 없으면 시간도 없음
+    }
+
+    [Fact]
+    public void 응답에는_방식별_두_줄과_결과_저장_전_건수가_들어간다()
+    {
+        var snapshot = new OpsOverviewRepository.Snapshot(
+            new() { Total = 3, Completed = 1, NotUploaded = 1, ResultNotSaved = 1 },
+            new(), [], [], [], new(),
+            [new() { OnDevice = true, Total = 2, Completed = 1 }]);
+
+        var response = AdminService.ToResponse(1, snapshot);
+
+        Assert.Equal(["DEVICE", "SERVER"], response.Modes.Select(m => m.Mode));
+        Assert.Equal(0, response.Modes[1].Total);
+        Assert.Equal(1, response.Summary.ResultNotSaved);
+        Assert.Equal(1, response.Summary.NotUploaded);
+    }
+
+    [Fact]
+    public void 휴대폰_분석은_영상_없음_상태로_구분한다()
+    {
+        // 휴대폰 분석 측정 = video_status NONE(서버 분석은 PENDING → STORED → DELETED 등, NONE이 되지 않는다).
+        // 화면용 조회와 SQL Editor용 파일이 같은 기준을 써야 숫자가 맞는다.
+        // 저장소 코드는 상수 이름을 그대로 쓰고(문자열 보간), SQL 파일은 값('NONE')을 직접 쓴다
+        Assert.Contains("(ms.video_status = '{VideoStatuses.None}') AS on_device", TestHelpers.ReadBackendFile("WaveEye.Api/Repositories/OpsOverviewRepository.cs"));
+        Assert.Contains($"(ms.video_status = '{VideoStatuses.None}') AS on_device", TestHelpers.ReadBackendFile("sql/ops_overview.sql"));
+        Assert.Equal(AnalysisModes.Device, AdminService.DescribeMode([], onDevice: true).Mode);
     }
 
     // ── 시험 측정 제외 ───────────────────────────────────────
@@ -280,6 +338,7 @@ public class AdminTests
     [InlineData("WORKER_ERROR")]
     [InlineData("LEASE_EXPIRED")]
     [InlineData(OpsLabels.NoUpload)]
+    [InlineData(OpsLabels.NoDeviceResult)]
     [InlineData(OpsLabels.Unknown)]
     public void 실패_코드마다_쉬운_말이_있다(string code)
     {

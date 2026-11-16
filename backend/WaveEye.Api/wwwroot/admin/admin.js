@@ -204,6 +204,11 @@
 
   const percent = (value) => (value === null || value === undefined ? '-' : `${value}%`);
   const ratio = (part, total) => (total > 0 ? Math.round((100 * part) / total) : null);
+  // 처리 시간(밀리초) → 초. 휴대폰 계산처럼 1초 안 걸리면 소수 둘째 자리까지(0.04초), 그 밖은 정수 초
+  const seconds = (ms) => {
+    if (ms === null || ms === undefined) return '-';
+    return ms < 1000 ? `${(ms / 1000).toFixed(2)}초` : `${Math.round(ms / 1000)}초`;
+  };
 
   // ── 화면 그리기 ────────────────────────────────────────────
   function element(tag, className, text) {
@@ -283,7 +288,23 @@
     if (summary.avgProcessingSec === null) setTile('t-time', '-');
     else setTile('t-time', summary.avgProcessingSec, '초');
     $('summary-extra').textContent =
-      `영상 올리기 전 ${summary.notUploaded}건 · 분석이 끝나기 전에 사용자가 지운 측정 ${summary.removedEarly}건 (실패로 세지 않습니다)`;
+      `영상 올리기 전(서버 분석) ${summary.notUploaded}건 · 결과 저장 전(휴대폰 분석) ${summary.resultNotSaved}건 · ` +
+      `분석이 끝나기 전에 사용자가 지운 측정 ${summary.removedEarly}건 (실패로 세지 않습니다)`;
+
+    // 분석 방식별 (항상 휴대폰 분석, 서버 분석 두 줄)
+    fillRows('mode-rows', data.modes.map((item) => {
+      const row = element('tr');
+      row.append(
+        element('td', '', item.label),
+        element('td', 'num', `${item.total}건`),
+        element('td', 'num', `${item.completed}건`),
+        element('td', 'num', `${item.failed}건`),
+        element('td', 'num', percent(item.hrValidPercent)),
+        element('td', 'num', percent(item.rrValidPercent)),
+        element('td', 'num', seconds(item.avgProcessingMs)),
+      );
+      return row;
+    }), 7, '이 기간에 측정이 없습니다');
 
     // 값이 나온 비율
     setMeter('hr-measured', summary.hrMeasured, summary.completed, '건', '분석 완료 ');
