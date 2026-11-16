@@ -29,4 +29,15 @@ public static class VideoStatuses
     public const string Stored = "STORED";               // Storage에 보관 중
     public const string Deleted = "DELETED";             // 삭제 완료
     public const string DeleteFailed = "DELETE_FAILED";  // 삭제 실패 → 재처리 대상
+    public const string None = "NONE";                   // 영상 없음(휴대폰 분석 측정, video_path도 NULL)
+}
+
+/// <summary>측정을 어디서 분석하는지. POST /measurements의 analysisMode 값.</summary>
+public static class AnalysisModes
+{
+    /// <summary>영상을 올려 서버(분석 서버)가 분석 (기본값, 개발자 메뉴의 서버 측정)</summary>
+    public const string Server = "SERVER";
+
+    /// <summary>휴대폰 안에서 분석하고 결과만 보냄 (메인 화면 측정). 영상을 올리지 않는다.</summary>
+    public const string Device = "DEVICE";
 }

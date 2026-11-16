@@ -11,6 +11,9 @@ namespace WaveEye.Api.Controllers;
 ///   1) POST /measurements                       → 측정 생성, 업로드 경로(uploadBucket, videoPath) 발급
 ///   2) 앱이 Supabase Storage에 직접 업로드          (사용자 본인 토큰 사용, 백엔드를 거치지 않음)
 ///   3) POST /measurements/{id}/upload-complete  → 서버가 파일·메타데이터 검증 후 UPLOADED
+/// 휴대폰 분석 흐름 (메인 화면 측정, 영상 업로드 없음):
+///   1) POST /measurements { analysisMode: "DEVICE" } → 측정 생성 (videoStatus = NONE, 업로드 경로 없음)
+///   2) POST /measurements/{id}/device-result       → 휴대폰이 계산한 구간 결과 저장, 바로 COMPLETED
 /// 오류는 ApiException → { status, title, detail, code } 형태로 응답된다.
 /// </summary>
 [ApiController]
@@ -101,5 +104,19 @@ public class MeasurementsController(MeasurementService measurementService) : Con
     {
         var measurement = await measurementService.CompleteUploadAsync(User.GetUserId(), id, request, ct);
         return Ok(MeasurementResponse.From(measurement));
+    }
+
+    // POST /measurements/{id}/device-result → 휴대폰 분석 결과 저장 (analysisMode: DEVICE로 만든 측정만)
+    // 응답은 GET /measurements/{id}/result와 같은 모양. 같은 결과를 다시 보내면 저장된 결과를 그대로 준다.
+    [HttpPost("{id:guid}/device-result")]
+    [ProducesResponseType<MeasurementResultResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<MeasurementResultResponse>> SaveDeviceResult(
+        Guid id, DeviceResultRequest request, CancellationToken ct)
+    {
+        return Ok(await measurementService.SaveDeviceResultAsync(User.GetUserId(), id, request, ct));
     }
 }

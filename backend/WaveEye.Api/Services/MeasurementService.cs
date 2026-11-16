@@ -18,14 +18,18 @@ public class MeasurementService(
     AnalysisResultRepository analysisResultRepository,
     ConsentService consentService,
     IOptions<MeasurementOptions> options,
+    IOptions<DeviceAnalysisOptions> deviceOptions,
     ILogger<MeasurementService> logger)
 {
     private const int MaxCaptureInfoLength = 4000;
     private readonly MeasurementOptions _options = options.Value;
+    private readonly DeviceAnalysisOptions _deviceOptions = deviceOptions.Value;
 
     /// <summary>
     /// 측정을 만든다. 순서: 중복 요청 확인 → 필수 동의 확인 → 한도 확인 → 저장.
     /// 같은 clientRequestId로 이미 만든 측정이 있으면 그것을 돌려준다(Created = false).
+    /// analysisMode = DEVICE(휴대폰 분석)면 영상 경로를 만들지 않고(video_status = NONE),
+    /// 영상을 올리지 않으므로 동의도 건강정보 처리(HEALTH_DATA)만 확인한다.
     /// </summary>
     public async Task<(Measurement Measurement, bool Created)> CreateAsync(
         Guid userId, CreateMeasurementRequest request, CancellationToken ct)
@@ -35,6 +39,7 @@ public class MeasurementService(
         {
             throw ApiException.BadRequest("INVALID_CLIENT_REQUEST_ID", "clientRequestId는 비어 있지 않은 UUID여야 합니다.");
         }
+        var isDevice = ParseAnalysisMode(request.AnalysisMode) == AnalysisModes.Device;
 
         // 1) 재전송된 요청이면 기존 측정을 그대로 돌려준다(동의·한도 재검사 없이).
         var existing = await measurementRepository.GetByClientRequestIdAsync(userId, clientRequestId, ct);
@@ -45,12 +50,15 @@ public class MeasurementService(
 
         var captureInfoJson = SerializeCaptureInfo(request.CaptureInfo);
 
-        // 2) 필수 동의(VIDEO_UPLOAD, HEALTH_DATA) 확인
+        // 2) 필수 동의 확인
+        //    서버 분석: 영상 업로드(VIDEO_UPLOAD) + 건강정보(HEALTH_DATA)
+        //    휴대폰 분석: 영상이 휴대폰 밖으로 나가지 않으므로 건강정보(HEALTH_DATA)만
         var activeConsents = await consentService.GetActiveAsync(userId, ct);
-        if (!ConsentService.HasRequired(activeConsents))
+        if (isDevice ? !ConsentService.HasHealthData(activeConsents) : !ConsentService.HasRequired(activeConsents))
         {
-            throw ApiException.Forbidden("CONSENT_REQUIRED",
-                "영상 업로드와 건강정보 처리에 모두 동의해야 측정할 수 있습니다.");
+            throw ApiException.Forbidden("CONSENT_REQUIRED", isDevice
+                ? "건강정보 처리에 동의해야 측정할 수 있습니다."
+                : "영상 업로드와 건강정보 처리에 모두 동의해야 측정할 수 있습니다.");
         }
 
         // 3) 한도 확인
@@ -68,11 +76,13 @@ public class MeasurementService(
 
         // 4) 저장. 영상 경로는 설계 규칙대로 {user_id}/{measurement_id}.mp4
         //    (Storage 정책이 경로의 첫 폴더 = 본인 user_id 일 때만 업로드를 허용한다)
+        //    휴대폰 분석은 영상이 없으므로 경로 없음(null) → 저장소가 video_status = NONE으로 넣는다.
         var measurementId = Guid.NewGuid();
-        var videoPath = $"{userId}/{measurementId}.mp4";
+        var videoPath = isDevice ? null : $"{userId}/{measurementId}.mp4";
 
         // 개발용 보관(DEV_RETENTION)에 동의했으면 그 동의 ID를 연결 → 분석 후에도 영상을 보관
-        var devRetentionConsentId = activeConsents
+        // (휴대폰 분석은 보관할 영상이 없으므로 연결하지 않는다)
+        var devRetentionConsentId = isDevice ? null : activeConsents
             .FirstOrDefault(c => c.Purpose == ConsentPurposes.DevRetention)?.ConsentId;
 
         var inserted = await measurementRepository.InsertAsync(
@@ -219,6 +229,12 @@ public class MeasurementService(
     {
         var measurement = await GetAsync(userId, measurementId, ct);
 
+        if (measurement.VideoStatus == VideoStatuses.None)
+        {
+            // 휴대폰 분석 측정은 영상 경로가 없다 → 업로드 확인 대상이 아니다.
+            throw ApiException.Conflict("NO_VIDEO_MEASUREMENT",
+                "휴대폰 분석 측정은 영상을 올리지 않습니다. 결과는 device-result로 보내세요.");
+        }
         if (measurement.Status == MeasurementStatuses.Failed)
         {
             throw ApiException.Conflict("MEASUREMENT_FAILED", "실패한 측정입니다. 새 측정을 시작하세요.");
@@ -245,7 +261,7 @@ public class MeasurementService(
         ValidateMetadata(durationSec, fps, width, height);
 
         var stored = await measurementRepository.GetStoredVideoAsync(
-            MeasurementOptions.Bucket, measurement.VideoPath, userId, ct)
+            MeasurementOptions.Bucket, measurement.VideoPath!, userId, ct) // NONE이 아니면 경로가 있다(DB 규칙 ck_measurements_3)
             ?? throw ApiException.Conflict("VIDEO_NOT_UPLOADED",
                 "영상이 아직 업로드되지 않았습니다. 업로드를 마친 뒤 다시 시도하세요.");
 
@@ -273,6 +289,79 @@ public class MeasurementService(
 
         // null이면 동시에 들어온 다른 요청이 먼저 처리한 것 → 최신 상태를 돌려준다.
         return updated ?? await GetAsync(userId, measurementId, ct);
+    }
+
+    /// <summary>
+    /// 휴대폰 분석 결과를 받아 저장하고, 저장된 결과를 GET /measurements/{id}/result와 같은 모양으로 돌려준다.
+    /// 순서: 형식 검사(DB 전) → 측정 확인 → 휴대폰 모델 확인 → 한 트랜잭션으로 저장.
+    /// 같은 결과를 다시 보내면(응답을 못 받고 재전송) 이미 저장된 결과를 그대로 돌려준다(두 번 저장하지 않음).
+    /// </summary>
+    public async Task<MeasurementResultResponse> SaveDeviceResultAsync(
+        Guid userId, Guid measurementId, DeviceResultRequest request, CancellationToken ct)
+    {
+        // 1) 형식·범위 검사. DB 없이 할 수 있는 검사를 먼저 해서 잘못된 요청은 DB에 가지 않게 한다.
+        var result = DeviceResultRules.Validate(request, _options, _deviceOptions);
+
+        // 2) 측정 확인 (본인 것이 아니거나 삭제됐으면 404)
+        var measurement = await GetAsync(userId, measurementId, ct);
+        if (measurement.VideoStatus != VideoStatuses.None)
+        {
+            throw ApiException.Conflict("NOT_DEVICE_MEASUREMENT",
+                "서버 분석 측정에는 휴대폰 분석 결과를 넣을 수 없습니다. analysisMode: DEVICE로 만든 측정이어야 합니다.");
+        }
+        if (measurement.Status == MeasurementStatuses.Completed)
+        {
+            return await GetResultAsync(userId, measurementId, ct); // 재전송 → 이미 저장된 결과
+        }
+        if (measurement.Status == MeasurementStatuses.Failed)
+        {
+            // 결과를 보내지 않은 채 24시간이 지나 정리 작업이 실패 처리한 경우
+            throw ApiException.Conflict("MEASUREMENT_FAILED", "실패한 측정입니다. 새 측정을 시작하세요.");
+        }
+
+        // 3) 어떤 계산으로 낸 결과인지 기록할 휴대폰 모델
+        var modelId = await modelVersionRepository.GetIdByNameAsync(_deviceOptions.Algorithm, _deviceOptions.CodeVersion, ct);
+        if (modelId is null)
+        {
+            logger.LogError("휴대폰 분석 모델이 DB에 없습니다. Algorithm={Algorithm}, CodeVersion={CodeVersion}. model_versions 등록 SQL을 확인하세요.",
+                _deviceOptions.Algorithm, _deviceOptions.CodeVersion);
+            throw ApiException.ServiceUnavailable("ANALYSIS_UNAVAILABLE", "지금은 결과를 저장할 수 없습니다. 잠시 후 다시 시도하세요.");
+        }
+
+        // 4) 저장. 프레임 정보는 테이블에 열이 없어 capture_info.deviceAnalysis에 함께 남긴다(운영 현황·문제 분석용).
+        var deviceInfoJson = JsonSerializer.Serialize(new
+        {
+            engineVersion = request.EngineVersion,
+            frameCount = request.FrameCount,
+            droppedFrames = request.DroppedFrames,
+        });
+        var saved = await measurementRepository.SaveDeviceResultAsync(
+            userId, measurementId, modelId.Value,
+            Math.Round((decimal)request.DurationSec!.Value, 2), Math.Round((decimal)request.Fps!.Value, 2),
+            deviceInfoJson, request.ProcessingMs, result.Segments, result.Summaries, ct);
+
+        if (saved)
+        {
+            logger.LogInformation("휴대폰 분석 결과 저장. MeasurementId={MeasurementId}, 구간 {SegmentCount}개", measurementId, result.Segments.Count);
+        }
+
+        // 저장하지 못했으면(동시에 들어온 같은 요청이 먼저 저장, 또는 그사이 삭제) 지금 상태를 그대로 돌려준다.
+        return await GetResultAsync(userId, measurementId, ct);
+    }
+
+    /// <summary>analysisMode 값 확인. 비어 있으면 SERVER(기존 앱과 호환). 대소문자는 가리지 않는다.</summary>
+    internal static string ParseAnalysisMode(string? analysisMode)
+    {
+        if (string.IsNullOrWhiteSpace(analysisMode))
+        {
+            return AnalysisModes.Server;
+        }
+        var mode = analysisMode.Trim().ToUpperInvariant();
+        if (mode is AnalysisModes.Server or AnalysisModes.Device)
+        {
+            return mode;
+        }
+        throw ApiException.BadRequest("INVALID_ANALYSIS_MODE", "analysisMode는 SERVER 또는 DEVICE여야 합니다.");
     }
 
     /// <summary>

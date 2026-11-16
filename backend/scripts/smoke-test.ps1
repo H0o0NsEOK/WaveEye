@@ -128,18 +128,71 @@ if ($WithFakeResult) {
     if ($r.Body.hr) { Write-Host ("    HR 평균 {0} bpm (유효 {1}/{2}), RR 평균 {3} 회/분" -f $r.Body.hr.meanValue, $r.Body.hr.validCount, $r.Body.hr.totalCount, $r.Body.rr.meanValue) }
 }
 
-# ── 5. 목록·삭제 ─────────────────────────────────────
-Write-Host "`n[5] 목록과 삭제"
+# ── 5. 휴대폰 분석 (영상 없이 결과만 저장) ─────────────
+Write-Host "`n[5] 휴대폰 분석"
+$r = Invoke-Api POST "$BaseUrl/measurements" $auth @{ clientRequestId = [guid]::NewGuid().ToString(); analysisMode = 'PHONE' }
+Write-Result ($r.Status -eq 400 -and $r.Body.code -eq 'INVALID_ANALYSIS_MODE') '잘못된 analysisMode → 400 INVALID_ANALYSIS_MODE' "($($r.Status) $($r.Body.code))"
+
+$r = Invoke-Api POST "$BaseUrl/measurements" $auth @{ clientRequestId = [guid]::NewGuid().ToString(); analysisMode = 'DEVICE'; captureInfo = @{ appVersion = 'smoke-test' } }
+Write-Result ($r.Status -eq 201 -and $r.Body.videoStatus -eq 'NONE' -and $null -eq $r.Body.videoPath) 'analysisMode DEVICE → 201, 영상 없음(NONE), 업로드 경로 없음' "($($r.Status) $($r.Body.videoStatus) $($r.Body.code))"
+$deviceId = $r.Body.measurementId
+
+if ($deviceId) {
+    $r = Invoke-Api POST "$BaseUrl/measurements/$deviceId/upload-complete" $auth $meta
+    Write-Result ($r.Status -eq 409 -and $r.Body.code -eq 'NO_VIDEO_MEASUREMENT') '휴대폰 분석 측정에 upload-complete → 409 NO_VIDEO_MEASUREMENT' "($($r.Status) $($r.Body.code))"
+
+    # 2026-11-13 폰 시험과 비슷한 결과: 심박 3구간 유효, 호흡 1구간 유효 + 2구간 범위 밖
+    function New-Seg($type, $startSec, $value, $reason) {
+        @{ signalType = $type; startMs = $startSec * 1000; endMs = ($startSec + 20) * 1000
+           status = $(if ($null -ne $value) { 'VALID' } else { 'HOLD' }); value = $value; holdReason = $reason }
+    }
+    $deviceResult = @{
+        engineVersion = 'analysis-0.2'; fps = 59.4; durationSec = 30.0; frameCount = 1782; droppedFrames = 4; processingMs = 420
+        segments = @(
+            (New-Seg 'HR' 0 76.6 $null), (New-Seg 'HR' 5 77.1 $null), (New-Seg 'HR' 10 75.9 $null),
+            (New-Seg 'RR' 0 8.6 $null), (New-Seg 'RR' 5 $null 'OUT_OF_RANGE'), (New-Seg 'RR' 10 $null 'OUT_OF_RANGE'))
+    }
+
+    $bad = $deviceResult.Clone(); $bad.engineVersion = 'analysis-9.9'
+    $r = Invoke-Api POST "$BaseUrl/measurements/$deviceId/device-result" $auth $bad
+    Write-Result ($r.Status -eq 400 -and $r.Body.code -eq 'UNKNOWN_ENGINE') '모르는 분석 버전 → 400 UNKNOWN_ENGINE' "($($r.Status) $($r.Body.code))"
+
+    $r = Invoke-Api POST "$BaseUrl/measurements/$deviceId/device-result" $auth $deviceResult
+    $okSave = $r.Status -eq 200 -and $r.Body.status -eq 'COMPLETED' -and $r.Body.hr.meanValue -eq 76.5 -and $r.Body.hr.validCount -eq 3 `
+        -and $r.Body.rr.meanValue -eq 8.6 -and $r.Body.rr.validCount -eq 1 -and $r.Body.rr.totalCount -eq 3 -and $r.Body.rr.segments.Count -eq 3
+    Write-Result $okSave 'device-result → 200 COMPLETED, 평균은 서버가 계산(HR 76.5, RR 8.6 유효 1/3)' "($($r.Status) $($r.Body.code) $($r.Body.detail) HR=$($r.Body.hr.meanValue))"
+    $firstAnalyzedAt = $r.Body.analyzedAt
+
+    $r = Invoke-Api POST "$BaseUrl/measurements/$deviceId/device-result" $auth $deviceResult
+    Write-Result ($r.Status -eq 200 -and $r.Body.analyzedAt -eq $firstAnalyzedAt -and $r.Body.hr.segments.Count -eq 3) '같은 결과 재전송 → 200, 저장된 결과 그대로 (두 번 저장 안 함)' "($($r.Status))"
+
+    $r = Invoke-Api GET "$BaseUrl/measurements/$deviceId/result" $auth
+    Write-Result ($r.Status -eq 200 -and $r.Body.hr.meanValue -eq 76.5) 'GET 결과 조회 → 서버 분석과 같은 모양으로 읽힘' "($($r.Status) $($r.Body.status))"
+}
+
+$r = Invoke-Api POST "$BaseUrl/measurements/$id/device-result" $auth $deviceResult
+Write-Result ($r.Status -eq 409 -and $r.Body.code -eq 'NOT_DEVICE_MEASUREMENT') '서버 분석 측정에 device-result → 409 NOT_DEVICE_MEASUREMENT' "($($r.Status) $($r.Body.code))"
+
+# ── 6. 목록·삭제 ─────────────────────────────────────
+Write-Host "`n[6] 목록과 삭제"
 $r = Invoke-Api GET "$BaseUrl/measurements?limit=5" $auth
 Write-Result ($r.Status -eq 200 -and ($r.Body.items.measurementId -contains $id)) 'GET /measurements → 방금 만든 측정이 목록에 있음'
+if ($deviceId) {
+    $item = $r.Body.items | Where-Object { $_.measurementId -eq $deviceId }
+    Write-Result ($null -ne $item -and $item.hrMean -eq 76.5 -and $item.rrMean -eq 8.6) '목록에 휴대폰 분석 측정의 HR·RR 평균이 보임' "(hr=$($item.hrMean) rr=$($item.rrMean))"
+}
 
 $r = Invoke-Api DELETE "$BaseUrl/measurements/$id" $auth
 Write-Result ($r.Status -eq 204) 'DELETE /measurements/{id} → 204' "($($r.Status))"
 $r = Invoke-Api GET "$BaseUrl/measurements/$id" $auth
 Write-Result ($r.Status -eq 404) '삭제 후 조회 → 404' "($($r.Status))"
+if ($deviceId) {
+    $r = Invoke-Api DELETE "$BaseUrl/measurements/$deviceId" $auth
+    Write-Result ($r.Status -eq 204) '휴대폰 분석 측정 삭제 → 204' "($($r.Status))"
+}
 
-# ── 6. 운영 현황 (관리자 전용) ────────────────────────
-Write-Host "`n[6] 운영 현황 화면"
+# ── 7. 운영 현황 (관리자 전용) ────────────────────────
+Write-Host "`n[7] 운영 현황 화면"
 $r = Invoke-Api GET "$BaseUrl/admin/"
 Write-Result ($r.Status -eq 200) 'GET /admin/ → 200 (로그인 화면은 누구나 열 수 있음)' "($($r.Status))"
 $r = Invoke-Api GET "$BaseUrl/admin/overview"

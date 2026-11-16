@@ -20,6 +20,12 @@ public class CreateMeasurementRequest
 
     /// <summary>촬영 조건·앱 버전 등 자유 형식 JSON 객체 (선택). DB jsonb 컬럼에 저장된다.</summary>
     public JsonElement? CaptureInfo { get; set; }
+
+    /// <summary>
+    /// 분석 방식 (선택). "SERVER"(기본값): 영상을 올려 서버가 분석. "DEVICE": 휴대폰이 분석하고
+    /// 결과만 POST /measurements/{id}/device-result로 보냄 → 영상 경로를 만들지 않는다.
+    /// </summary>
+    public string? AnalysisMode { get; set; }
 }
 
 /// <summary>
@@ -41,14 +47,17 @@ public class CompleteUploadRequest
     public int? Height { get; set; }
 }
 
-/// <summary>측정 응답. 앱은 uploadBucket·videoPath로 Storage에 영상을 올린다.</summary>
+/// <summary>
+/// 측정 응답. 앱은 uploadBucket·videoPath로 Storage에 영상을 올린다.
+/// 휴대폰 분석 측정(videoStatus = NONE)은 올릴 영상이 없어 uploadBucket·videoPath가 null.
+/// </summary>
 public record MeasurementResponse(
     Guid MeasurementId,
     Guid ClientRequestId,
     string Status,
     string VideoStatus,
-    string UploadBucket,
-    string VideoPath,
+    string? UploadBucket,
+    string? VideoPath,
     long? FileSizeBytes,
     decimal? DurationSec,
     decimal? Fps,
@@ -58,7 +67,7 @@ public record MeasurementResponse(
 {
     public static MeasurementResponse From(Measurement m) => new(
         m.MeasurementId, m.ClientRequestId, m.Status, m.VideoStatus,
-        MeasurementOptions.Bucket, m.VideoPath,
+        m.VideoPath is null ? null : MeasurementOptions.Bucket, m.VideoPath,
         m.FileSizeBytes, m.DurationSec, m.Fps, m.Width, m.Height, m.CreatedAt);
 }
 

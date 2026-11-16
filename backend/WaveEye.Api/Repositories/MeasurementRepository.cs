@@ -2,6 +2,7 @@ using Dapper;
 using Npgsql;
 using WaveEye.Api.Models;
 using WaveEye.Api.Models.Entities;
+using WaveEye.Api.Services;
 
 namespace WaveEye.Api.Repositories;
 
@@ -19,15 +20,17 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     /// <summary>
     /// 측정을 추가한다. 같은 (user_id, client_request_id)가 이미 있으면 아무것도 하지 않고 null을 돌려준다.
     /// ON CONFLICT ... DO NOTHING: UNIQUE 제약에 걸리면 오류 대신 "추가 안 함"으로 처리하는 PostgreSQL 문법.
+    /// videoPath가 null이면 휴대폰 분석 측정 → video_status = NONE(영상 없음).
+    /// DB 규칙 ck_measurements_3이 "NONE ⇔ 경로 없음"을 강제하므로 둘을 항상 같이 정한다.
     /// </summary>
     public async Task<Measurement?> InsertAsync(
         Guid measurementId, Guid userId, Guid clientRequestId, string? captureInfoJson,
-        string videoPath, Guid? consentId, CancellationToken ct)
+        string? videoPath, Guid? consentId, CancellationToken ct)
     {
         const string sql = $"""
             INSERT INTO public.measurements
-                   (measurement_id, user_id, client_request_id, capture_info, video_path, consent_id)
-            VALUES (@MeasurementId, @UserId, @ClientRequestId, CAST(@CaptureInfo AS jsonb), @VideoPath, @ConsentId)
+                   (measurement_id, user_id, client_request_id, capture_info, video_path, video_status, consent_id)
+            VALUES (@MeasurementId, @UserId, @ClientRequestId, CAST(@CaptureInfo AS jsonb), @VideoPath, @VideoStatus, @ConsentId)
             ON CONFLICT (user_id, client_request_id) DO NOTHING
             RETURNING {Columns}
             """;
@@ -40,8 +43,102 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
             ClientRequestId = clientRequestId,
             CaptureInfo = captureInfoJson,
             VideoPath = videoPath,
+            VideoStatus = videoPath is null ? VideoStatuses.None : VideoStatuses.Pending,
             ConsentId = consentId,
         }, cancellationToken: ct));
+    }
+
+    /// <summary>
+    /// 휴대폰 분석 결과를 저장한다. 아래 4가지를 한 트랜잭션으로 묶는다(전부 되거나 전부 취소).
+    ///   1) 측정: CREATED → COMPLETED, 길이·fps 기록, capture_info에 프레임 정보 추가
+    ///   2) 분석 작업 1줄: 처음부터 완료(SUCCEEDED) 상태로 추가 (대기 QUEUED를 거치지 않으므로 분석 서버가 가져가지 않음)
+    ///   3) 구간 결과
+    ///   4) 신호별 요약
+    /// 서버 분석의 작업자 함수 worker_save_result와 같은 테이블·같은 모양으로 저장하므로
+    /// 목록·결과 조회·날짜별 평균·운영 현황이 서버 분석 결과와 똑같이 읽는다.
+    ///
+    /// 1번 UPDATE의 WHERE 조건(본인 것, 삭제 안 됨, 영상 없음 측정, 아직 CREATED)이 맞지 않으면
+    /// 아무것도 저장하지 않고 false. 같은 결과가 동시에 두 번 오면 UPDATE가 행을 잠가서
+    /// 두 번째 요청은 첫 번째가 끝날 때까지 기다린 뒤 "이미 COMPLETED"라 false가 된다 → 결과가 두 벌 생기지 않는다.
+    /// </summary>
+    // internal: 검사 결과 형식(DeviceResultRules)이 API 프로젝트 안에서만 쓰는 형식이라
+    internal async Task<bool> SaveDeviceResultAsync(
+        Guid userId, Guid measurementId, Guid modelId,
+        decimal durationSec, decimal fps, string deviceInfoJson, int? processingMs,
+        IReadOnlyList<DeviceResultRules.CheckedSegment> segments,
+        IReadOnlyList<DeviceResultRules.CheckedSummary> summaries, CancellationToken ct)
+    {
+        // jsonb || jsonb : 두 JSON 객체를 합친다(같은 키는 오른쪽 값). capture_info가 비어 있으면 빈 객체로 시작.
+        const string updateSql = $"""
+            UPDATE public.measurements
+               SET status = '{MeasurementStatuses.Completed}',
+                   duration_sec = @DurationSec,
+                   fps = @Fps,
+                   capture_info = COALESCE(capture_info, jsonb_build_object()) || jsonb_build_object('deviceAnalysis', CAST(@DeviceInfo AS jsonb))
+             WHERE user_id = @UserId
+               AND measurement_id = @MeasurementId
+               AND status = '{MeasurementStatuses.Created}'
+               AND video_status = '{VideoStatuses.None}'
+               AND deleted_at IS NULL
+            """;
+
+        // 휴대폰 모델 하나가 심박·호흡을 모두 계산하므로 hr_model_id = rr_model_id
+        const string insertJobSql = $"""
+            INSERT INTO public.analysis_jobs
+                   (measurement_id, hr_model_id, rr_model_id, purpose, status, processing_ms, finished_at)
+            VALUES (@MeasurementId, @ModelId, @ModelId, 'SERVICE', '{JobStatuses.Succeeded}', @ProcessingMs, now())
+            RETURNING job_id
+            """;
+
+        const string insertSegmentSql = """
+            INSERT INTO public.analysis_segments
+                   (job_id, signal_type, start_ms, end_ms, value, status, signal_quality, hold_reason)
+            VALUES (@JobId, @SignalType, @StartMs, @EndMs, @Value, @Status, @SignalQuality, @HoldReason)
+            """;
+
+        // valid_ratio는 DB가 자동 계산하는 열(GENERATED)이라 넣지 않는다.
+        const string insertSummarySql = """
+            INSERT INTO public.measurement_summaries (job_id, signal_type, mean_value, valid_count, total_count)
+            VALUES (@JobId, @SignalType, @MeanValue, @ValidCount, @TotalCount)
+            """;
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+
+        // 1) 측정 상태 변경 (조건이 맞지 않으면 바뀐 행 0 → 저장하지 않음)
+        var changed = await connection.ExecuteAsync(new CommandDefinition(updateSql, new
+        {
+            UserId = userId,
+            MeasurementId = measurementId,
+            DurationSec = durationSec,
+            Fps = fps,
+            DeviceInfo = deviceInfoJson,
+        }, transaction, cancellationToken: ct));
+
+        if (changed == 0)
+        {
+            await transaction.RollbackAsync(ct);
+            return false;
+        }
+
+        // 2) 완료된 분석 작업 1줄
+        var jobId = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(insertJobSql, new
+        {
+            MeasurementId = measurementId,
+            ModelId = modelId,
+            ProcessingMs = processingMs,
+        }, transaction, cancellationToken: ct));
+
+        // 3) 4) 구간·요약. Dapper는 목록을 넘기면 같은 SQL을 항목마다 실행한다(측정당 10줄 안팎이라 충분히 빠름).
+        await connection.ExecuteAsync(new CommandDefinition(insertSegmentSql,
+            segments.Select(s => new { JobId = jobId, s.SignalType, s.StartMs, s.EndMs, s.Value, s.Status, s.SignalQuality, s.HoldReason }).ToList(),
+            transaction, cancellationToken: ct));
+        await connection.ExecuteAsync(new CommandDefinition(insertSummarySql,
+            summaries.Select(s => new { JobId = jobId, s.SignalType, s.MeanValue, s.ValidCount, s.TotalCount }).ToList(),
+            transaction, cancellationToken: ct));
+
+        await transaction.CommitAsync(ct);
+        return true;
     }
 
     public async Task<Measurement?> GetByClientRequestIdAsync(Guid userId, Guid clientRequestId, CancellationToken ct)

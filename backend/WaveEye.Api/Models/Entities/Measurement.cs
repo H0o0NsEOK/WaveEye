@@ -7,7 +7,8 @@ public class Measurement
     public Guid UserId { get; set; }
     public Guid ClientRequestId { get; set; }
     public string Status { get; set; } = string.Empty;
-    public string VideoPath { get; set; } = string.Empty;
+    /// <summary>Storage 영상 경로. 휴대폰 분석 측정(video_status = NONE)은 영상이 없어 null.</summary>
+    public string? VideoPath { get; set; }
     public string VideoStatus { get; set; } = string.Empty;
 
     // 아래 값들은 업로드 확인 후에 채워진다 (그 전에는 NULL).

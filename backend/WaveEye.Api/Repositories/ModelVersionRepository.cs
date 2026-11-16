@@ -31,4 +31,24 @@ public class ModelVersionRepository(NpgsqlDataSource dataSource)
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         return await connection.QuerySingleAsync<(Guid?, Guid?)>(new CommandDefinition(sql, cancellationToken: ct));
     }
+
+    /// <summary>
+    /// 이름(algorithm + code_version)으로 모델 ID를 찾는다. 없으면 null.
+    /// 휴대폰 분석 모델용: 이 모델은 서버 분석에 섞이지 않도록 활성화(is_active)하지 않으므로
+    /// "활성 모델"로는 찾을 수 없고 이름으로 찾는다.
+    /// 같은 이름에 가중치 버전(weights_version)만 다른 행이 생기면 가장 최근 것을 쓴다.
+    /// </summary>
+    public async Task<Guid?> GetIdByNameAsync(string algorithm, string codeVersion, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT model_id FROM public.model_versions
+             WHERE algorithm = @Algorithm AND code_version = @CodeVersion
+             ORDER BY created_at DESC
+             LIMIT 1
+            """;
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        return await connection.QuerySingleOrDefaultAsync<Guid?>(new CommandDefinition(sql,
+            new { Algorithm = algorithm, CodeVersion = codeVersion }, cancellationToken: ct));
+    }
 }
