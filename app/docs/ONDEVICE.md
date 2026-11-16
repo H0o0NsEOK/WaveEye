@@ -17,7 +17,7 @@
 `AppServices.Analysis`는 측정마다 알아서 고른다: `capture.OnDevice`에 값이 있으면 휴대폰 분석, 없으면(영상만 있으면) 기존 서버 분석.
 그래서 **기존 서버 측정 흐름은 그대로 동작**하고, 화면은 `AppServices.Analysis.AnalyzeAsync(capture)` 하나만 부르면 된다.
 
-## 측정 화면에서 할 일 (가을 담당)
+## 측정 화면에서 할 일 (앱·서버 연동: 백엔드 담당이 진행, 2026-11-16 결정)
 
 ```csharp
 using WaveEye.Platforms.Android;      // OnDeviceSetup
