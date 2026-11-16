@@ -41,7 +41,7 @@ CREATE TABLE public.measurements (
   client_request_id  uuid NOT NULL,
   status             varchar(12) NOT NULL DEFAULT 'CREATED',
   capture_info       jsonb,
-  video_path         varchar(500) NOT NULL,
+  video_path         varchar(500),                -- 영상 없음(NONE)일 때만 NULL (2026-11-13, 휴대폰 분석)
   video_status       varchar(15) NOT NULL DEFAULT 'PENDING',
   file_size_bytes    bigint,
   duration_sec       numeric(6,2),
@@ -54,7 +54,8 @@ CREATE TABLE public.measurements (
   CONSTRAINT uq_measurements_user_id_client_request_id UNIQUE (user_id, client_request_id),
   CONSTRAINT uq_measurements_video_path UNIQUE (video_path),
   CONSTRAINT ck_measurements_1 CHECK (status IN ('CREATED', 'UPLOADED', 'ANALYZING', 'COMPLETED', 'FAILED')),
-  CONSTRAINT ck_measurements_2 CHECK (video_status IN ('PENDING', 'STORED', 'DELETED', 'DELETE_FAILED')),
+  CONSTRAINT ck_measurements_2 CHECK (video_status IN ('PENDING', 'STORED', 'DELETED', 'DELETE_FAILED', 'NONE')),
+  CONSTRAINT ck_measurements_3 CHECK ((video_status = 'NONE') = (video_path IS NULL)),   -- 2026-11-13: 영상 없음 ⇔ 경로 없음
   CONSTRAINT fk_measurements_user_id FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
   CONSTRAINT fk_measurements_consent_id FOREIGN KEY (consent_id) REFERENCES consent_records(consent_id) ON DELETE SET NULL
 );

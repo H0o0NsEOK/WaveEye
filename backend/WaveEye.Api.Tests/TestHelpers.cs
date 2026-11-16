@@ -35,6 +35,7 @@ internal static class TestHelpers
         analysisResultRepository: null!,
         consentService: null!,
         options: Microsoft.Extensions.Options.Options.Create(LoadMeasurementOptions()),
+        deviceOptions: Microsoft.Extensions.Options.Options.Create(LoadOptions<DeviceAnalysisOptions>(DeviceAnalysisOptions.SectionName)),
         logger: NullLogger<MeasurementService>.Instance);
 
     /// <summary>backend 폴더 기준 상대 경로의 파일 내용을 읽는다(예: "scripts/smoke-test.ps1").</summary>

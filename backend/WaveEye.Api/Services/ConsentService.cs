@@ -18,6 +18,10 @@ public class ConsentService(ConsentRepository consentRepository)
         return ConsentPurposes.Required.All(purposes.Contains);
     }
 
+    /// <summary>건강정보 처리(HEALTH_DATA) 동의가 유효한지. 휴대폰 분석 측정은 이것만 있으면 된다(영상을 올리지 않음).</summary>
+    public static bool HasHealthData(IEnumerable<ConsentRecord> activeConsents) =>
+        activeConsents.Any(c => c.Purpose == ConsentPurposes.HealthData);
+
     public async Task<bool> HasRequiredAsync(Guid userId, CancellationToken ct) =>
         HasRequired(await consentRepository.GetActiveAsync(userId, ct));
 

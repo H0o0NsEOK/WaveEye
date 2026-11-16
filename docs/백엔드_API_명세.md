@@ -45,7 +45,13 @@
 | `INVALID_VIDEO_METADATA` | 400 | 길이 25~35초 밖, FPS 24~65 밖, 짧은 변 480px 미만 | 다시 촬영 |
 | `INVALID_VIDEO_SIZE` | 400 | 파일이 0바이트이거나 100MB 초과 | 다시 촬영 |
 | `INVALID_VIDEO_TYPE` | 400 | mp4/mov가 아님 | 다시 촬영 |
-| `MEASUREMENT_FAILED` | 409 | 실패한 측정에 upload-complete | 새 측정 시작 |
+| `MEASUREMENT_FAILED` | 409 | 실패한 측정에 upload-complete / device-result | 새 측정 시작 |
+| `INVALID_ANALYSIS_MODE` | 400 | analysisMode가 SERVER·DEVICE가 아님 | 버그 |
+| `NO_VIDEO_MEASUREMENT` | 409 | 휴대폰 분석 측정에 upload-complete | 버그 (device-result로 보내야 함) |
+| `NOT_DEVICE_MEASUREMENT` | 409 | 서버 분석 측정에 device-result | 버그 (analysisMode: DEVICE로 만들어야 함) |
+| `UNKNOWN_ENGINE` | 400 | device-result의 engineVersion이 서버가 받는 버전과 다름 | 앱 업데이트 안내 |
+| `INVALID_CAPTURE` | 400 | device-result의 fps·길이·프레임 수·계산 시간이 범위 밖 | 다시 측정 |
+| `INVALID_SEGMENTS` | 400 | device-result의 구간 형식·값이 규칙에 맞지 않음 | 버그 (보낸 값 확인) |
 | `ANALYSIS_UNAVAILABLE` | 503 | 서버 분석 준비 안 됨 | 잠시 후 같은 요청 재시도 |
 | `INVALID_LIMIT` | 400 | 목록 limit이 1~50 밖 | 버그 |
 | `INVALID_PERIOD` | 400 | 기간의 시작이 끝보다 늦음, 날짜별 평균 기간이 366일 초과 | 기간 다시 선택 |
@@ -72,6 +78,17 @@
              COMPLETED → hr, rr 표시
              FAILED    → failureCode에 따라 안내
 ```
+
+**휴대폰 분석 흐름** (메인 화면 측정, 2026-11-13 팀 결정. 영상을 올리지 않음)
+```
+① GET  /consents                       HEALTH_DATA 동의만 있으면 됨
+② (휴대폰에서 촬영 + 분석)
+③ POST /measurements { analysisMode: "DEVICE" }   → measurementId (videoStatus: NONE, 업로드 경로 없음)
+④ POST /measurements/{id}/device-result          → 바로 COMPLETED 결과 (GET .../result와 같은 모양)
+```
+- 측정은 **분석이 끝난 뒤** 만들고 곧바로 결과를 보내는 것을 권장합니다(촬영 중 앱이 꺼져도 빈 측정이 남지 않음).
+- ③·④는 각각 재전송해도 안전합니다(③은 같은 clientRequestId, ④는 저장된 결과를 그대로 돌려줌).
+- 개발자 메뉴(로고 7번 누르기)의 서버 측정은 위의 기존 흐름을 그대로 씁니다.
 
 ## 4. API 목록
 
@@ -106,6 +123,9 @@
 ```
 - **clientRequestId**: 네트워크 오류로 재전송해도 측정이 하나만 생기게 하는 값입니다. **재시도할 때는 같은 값**, 새 측정이면 새 값을 씁니다.
 - `captureInfo`는 선택이며 자유 형식 JSON 객체입니다(4000자 이하).
+- `analysisMode`(선택): `"SERVER"`(기본값, 영상 업로드 → 서버 분석) 또는 `"DEVICE"`(휴대폰 분석). `DEVICE`면
+  - 동의는 `HEALTH_DATA`만 확인합니다(영상이 휴대폰 밖으로 나가지 않음).
+  - 응답의 `videoStatus`는 `NONE`, `uploadBucket`·`videoPath`는 `null`입니다.
 
 응답 (`MeasurementResponse`)
 ```json
@@ -126,6 +146,21 @@
 ```
 - 서버가 업로드된 파일(크기·형식)과 값을 검증한 뒤 분석 대기열에 넣습니다.
 - 이미 확인된 측정에 다시 보내도 200입니다(재시도해도 안전).
+
+**`POST /measurements/{id}/device-result`** → 200 (응답은 아래 `GET /measurements/{id}/result`와 같은 모양)
+```json
+{ "engineVersion": "analysis-0.2", "fps": 59.4, "durationSec": 30.0,
+  "frameCount": 1782, "droppedFrames": 4, "processingMs": 420,
+  "segments": [
+    { "signalType": "HR", "startMs": 0,    "endMs": 20000, "status": "VALID", "value": 76.6 },
+    { "signalType": "RR", "startMs": 5000, "endMs": 25000, "status": "HOLD",  "holdReason": "OUT_OF_RANGE" } ] }
+```
+- `analysisMode: "DEVICE"`로 만든 측정에만 보낼 수 있습니다. 저장되면 측정이 바로 `COMPLETED`가 됩니다.
+- `engineVersion`: 휴대폰 분석 계산의 버전. 지금 서버는 `analysis-0.2`만 받습니다(계산이 바뀌면 함께 올림).
+- `fps`·`durationSec`: 영상 검사와 같은 범위(24~65, 25~35초). `frameCount`는 fps × 길이와 비슷해야 합니다(±25%). `droppedFrames`·`processingMs`는 선택.
+- `segments`: 구간마다 1개. `status`가 `VALID`면 `value`(HR 40~180, RR 8~28)만, `HOLD`면 `holdReason`(`ROI_LOST`·`LOW_PERIODICITY`·`OUT_OF_RANGE`·`ANALYSIS_ERROR`)만 넣습니다. `signalQuality`(0~1)는 선택. 심박 구간은 1개 이상 필요하고, 호흡 구간이 없으면 결과의 `rr`은 0/0으로 저장됩니다.
+- **평균(`meanValue`)·유효 개수는 서버가 구간 값으로 계산합니다**(앱이 평균을 보내지 않음).
+- 같은 요청을 다시 보내면(응답을 못 받은 경우) 저장된 결과를 그대로 돌려줍니다.
 
 **`GET /measurements/{id}`** → 200 `MeasurementResponse`
 

@@ -40,6 +40,8 @@ builder.Services.Configure<KakaoOptions>(
     builder.Configuration.GetSection(KakaoOptions.SectionName));
 builder.Services.Configure<AdminOptions>(
     builder.Configuration.GetSection(AdminOptions.SectionName));
+builder.Services.Configure<DeviceAnalysisOptions>(
+    builder.Configuration.GetSection(DeviceAnalysisOptions.SectionName));
 
 // 요청 횟수 제한(로그인 사용자별·IP별 1분 한도, 넘으면 429). 설정은 appsettings.json "RateLimit"
 var rateLimitOptions = builder.Configuration.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>() ?? new RateLimitOptions();
