@@ -77,6 +77,18 @@ public sealed class SignupPage : WePage
             case AuthResult.Unknown:
                 await Notify("회원가입하지 못했어요", AppServices.AuthErrorMessage ?? "잠시 후 다시 시도해 주세요.");
                 return;
+            case AuthResult.InvalidCredentials:
+                // 입력 칸 문제가 아닌 서버 쪽 이유(가입 확인 메일 필요, 허용되지 않은 이메일, 가입 막힘 등).
+                // 예전에는 여기서 아무 칸도 표시하지 않고 "잠깐, 확인이 필요해요"만 띄워 이유를 알 수 없었다 → 서버가 알려 준 이유를 그대로 보여 준다.
+                var reason = AppServices.AuthErrorMessage ?? "잠시 후 다시 시도해 주세요.";
+                if (reason == SupabaseAuth.ConfirmationSentMessage)
+                {
+                    await Notify("가입 확인 메일을 보냈어요", "메일함에서 WaveEye 가입 확인 링크를 누른 뒤 로그인해 주세요.");
+                    await Nav.Replace(new LoginPage());
+                    return;
+                }
+                await Notify("회원가입하지 못했어요", reason);
+                return;
             case AuthResult.EmailInUse:
                 email.SetTrailing(null);
                 email.SetState(FieldState.Error, "이미 사용 중인 이메일이에요");
