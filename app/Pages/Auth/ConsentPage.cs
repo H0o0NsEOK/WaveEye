@@ -53,7 +53,7 @@ public sealed class ConsentPage : WePage
             Ui.Gap(4),
             Ui.Caption("내용을 확인한 후 동의 여부를 선택해 주세요."),
             Ui.Gap(20),
-            Ui.MintNote("측정 영상은 심박수·호흡수 분석에만 사용하고, 분석이 끝나면 원본을 삭제해요."));
+            Ui.MintNote("심박수·호흡수는 휴대폰 안에서 계산해요. 측정 영상은 저장하거나 서버로 보내지 않아요."));
 
         submit.Clicked += async (_, _) => await SubmitAsync();
         var bottom = Ui.V(2, submit, Ui.Link("다른 계정으로 로그인", () => _ = LeaveAsync(false)));

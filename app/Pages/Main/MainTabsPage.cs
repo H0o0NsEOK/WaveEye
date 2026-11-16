@@ -181,8 +181,9 @@ public static class MeasureFlow
     /// <param name="useServer">true면 숨은 서버 분석 흐름(로고 7번 누르기). 기본은 기기 안 실시간 측정.</param>
     public static async Task StartAsync(bool useServer = false)
     {
-        // 촬영 전에 서버 동의부터 확인(동의 없이 촬영하면 업로드 단계에서 거절되므로)
-        if (Nav.Current is Page page && !await ServerErrors.EnsureConsentAsync(page)) return;
+        // 촬영 전에 서버 동의부터 확인(동의 없이 촬영하면 결과 저장 단계에서 거절되므로).
+        // 휴대폰 분석은 건강 데이터 동의만, 서버 분석은 영상 업로드 동의까지 받는다.
+        if (Nav.Current is Page page && !await ServerErrors.EnsureConsentAsync(page, useServer)) return;
 
         var status = await Permissions.CheckStatusAsync<Permissions.Camera>();
         if (status == PermissionStatus.Granted) { await Nav.Push(new PrepPage(useServer)); return; }
