@@ -182,7 +182,9 @@ public static class RppgAnalyzer
             }
         }
 
-        return input with { FrameCount = rgb.Length, Rgb = rgb, FaceChecks = checks, ChestMotion = chest, TimestampsSec = null };
+        // 측정 길이(= FrameCount / Fps)는 원래 프레임 수로 계산한다(서버 엔진이 영상 길이를 "프레임 수 ÷ fps"로 세는 것과 같게).
+        // 다시 채운 프레임 수(rgb.Length)로 세면 29.98초처럼 30초에 살짝 못 미쳐 마지막 구간(10~30초)이 빠진다(2026-11-13 정답 호흡 시험에서 발견).
+        return input with { FrameCount = Math.Max(input.FrameCount, rgb.Length), Rgb = rgb, FaceChecks = checks, ChestMotion = chest, TimestampsSec = null };
     }
 
     private static SegmentResult Hold(string type, int startMs, int endMs, string reason, double det) =>

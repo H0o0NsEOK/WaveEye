@@ -72,6 +72,36 @@ public class ResamplerTests(ITestOutputHelper output)
         Assert.True(Math.Abs(plainHr!.Value - hr) > Math.Abs(fixedHr.Value - hr), "보정 후가 정답에 더 가까워야 함");
     }
 
+    [Theory]
+    // 실제 폰 기록(2026-11-13 정답 호흡 시험)과 같은 조건: 프레임 수, 첫~마지막 프레임 사이 시간
+    [InlineData(1741, 29.99808)]
+    [InlineData(1784, 29.99512)]
+    [InlineData(1791, 29.98667)]
+    public void 시각을_주어도_30초_기록이면_구간_3개가_다_나온다(int frames, double seconds)
+    {
+        // 평균 fps = (프레임 수 - 1) ÷ 걸린 시간을 소수 4자리로 반올림(meta.json에 저장되는 값처럼).
+        // 반올림으로 fps가 조금 작아지면, 다시 채운 프레임 수로 길이를 셀 때 29.998초가 되어 마지막 구간이 빠졌다.
+        // (2026-11-16: 원래 프레임 수로 길이를 세도록 고쳐 막음. 시험 화면은 반올림하지 않은 fps를 써서 실제로는 3개였음)
+        double fps = Math.Round((frames - 1) / seconds, 4);
+        var times = Enumerable.Range(0, frames).Select(i => i * seconds / (frames - 1)).ToArray();
+        var rgb = times.Select(t =>
+        {
+            double beat = 0.4 * Math.Sin(2 * Math.PI * 72 / 60 * t);
+            return new Rgb((float)(150 + 0.5 * beat), (float)(110 + beat), (float)(95 + 0.25 * beat));
+        }).ToArray();
+        var chest = times.Take(frames - 1).Select(t => 0.05 * Math.Cos(2 * Math.PI * 15 / 60 * t)).ToArray();
+
+        var withTimes = RppgAnalyzer.Analyze(new AnalysisInput(fps, frames, rgb, ChestMotion: chest, TimestampsSec: times));
+        var plain = RppgAnalyzer.Analyze(new AnalysisInput(fps, frames, rgb, ChestMotion: chest));
+
+        // 서버 엔진처럼 "프레임 수 ÷ fps"로 길이를 세면 30초 이상 → 구간 3개(0~20, 5~25, 10~30초)
+        Assert.Equal(3, withTimes.Segments.Count(s => s.SignalType == "HR"));
+        Assert.Equal(3, withTimes.Segments.Count(s => s.SignalType == "RR"));
+        Assert.Equal(plain.Segments.Select(s => (s.SignalType, s.StartMs)), withTimes.Segments.Select(s => (s.SignalType, s.StartMs)));
+        output.WriteLine($"{frames}장 · {seconds}초 · fps {fps:0.00} → 구간 {withTimes.Segments.Count(s => s.SignalType == "HR")}개, " +
+            string.Join(" ", withTimes.Summary.Select(s => $"{s.SignalType} {s.MeanValue} ({s.ValidCount}/{s.TotalCount})")));
+    }
+
     [Fact]
     public void 간격이_흔들려도_심박수가_맞다()
     {
