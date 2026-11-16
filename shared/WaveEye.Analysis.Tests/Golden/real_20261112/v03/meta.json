@@ -1,0 +1,81 @@
+{
+  "source_sha256_12": "1198d136e644",
+  "device": null,
+  "reference_hr": null,
+  "note": null,
+  "config": {
+    "win_sec": 20.0,
+    "hop_sec": 5.0,
+    "min_seg_sec": 20.0,
+    "face_check_every": 30,
+    "face_det_ok_min": 0.5,
+    "hr": {
+      "band": [
+        0.7,
+        3.0
+      ],
+      "bpm_range": [
+        40,
+        180
+      ],
+      "peak_width": 0.15,
+      "peak_ratio_min": 0.25
+    },
+    "rr": {
+      "band": [
+        0.1,
+        0.5
+      ],
+      "bpm_range": [
+        8,
+        28
+      ],
+      "peak_width": 0.05,
+      "peak_ratio_min": 0.25
+    }
+  },
+  "constants": {
+    "face_crop_resize": [
+      72,
+      72
+    ],
+    "face_color_order": "RGB",
+    "rgb_mean_dtype": "float32 (POS_WANG이 face.astype(np.float32)로 계산)",
+    "pos_window_sec": 1.6,
+    "pos_window_rule": "l = ceil(1.6 * fps), 프레임 n에서 창 [n-l, n) (n 미포함)",
+    "detrend_lambda": 100,
+    "pos_filter": "butter 1차 bandpass 0.75~3.0 Hz, filtfilt",
+    "estimate_filter": "butter 3차 bandpass (hr.band / rr.band), filtfilt, 입력에서 평균을 먼저 뺌",
+    "periodogram": "scipy.signal.periodogram(nfft=16384, window=boxcar, detrend=constant, scaling=density)",
+    "chest_resize_gray": [
+      96,
+      48
+    ],
+    "chest_flow": "cv2.calcOpticalFlowFarneback(prev, curr, None, 0.5, 3, 15, 3, 5, 1.2, 0) 세로 성분 중앙값",
+    "segment_frames": "i0 = round(start*fps), i1 = min(round(end*fps), n_used)",
+    "rr_segment_input": "rr_flow[i0 : max(i0+1, i1-1)]",
+    "summary_mean": "VALID 구간 value(소수 1자리 반올림 후)의 평균을 다시 소수 1자리 반올림"
+  },
+  "fps": 29.99840772782761,
+  "n_frames": 942,
+  "width": 1080,
+  "height": 1920,
+  "duration_sec": 31.401666666666667,
+  "n_used": 942,
+  "face_box_xywh": [
+    290,
+    901,
+    415,
+    415
+  ],
+  "chest_box_xywh": [
+    207,
+    1316,
+    581,
+    498
+  ],
+  "face_checks": {
+    "checked": 32,
+    "detected": 17
+  }
+}

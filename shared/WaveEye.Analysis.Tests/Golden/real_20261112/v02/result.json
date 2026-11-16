@@ -1,0 +1,135 @@
+{
+  "job_id": null,
+  "status": "SUCCEEDED",
+  "error_code": null,
+  "processing_ms": 87554,
+  "models": {
+    "HR": {
+      "algorithm": "POS",
+      "code_version": "b7500b8",
+      "weights_version": "none"
+    },
+    "RR": {
+      "algorithm": "chest-OF-median",
+      "code_version": "own-0.1",
+      "weights_version": "none"
+    }
+  },
+  "segments": [
+    {
+      "signal_type": "HR",
+      "start_ms": 0,
+      "end_ms": 20000,
+      "status": "VALID",
+      "value": 56.7,
+      "signal_quality": null,
+      "hold_reason": null
+    },
+    {
+      "signal_type": "RR",
+      "start_ms": 0,
+      "end_ms": 20000,
+      "status": "HOLD",
+      "value": null,
+      "signal_quality": null,
+      "hold_reason": "OUT_OF_RANGE"
+    },
+    {
+      "signal_type": "HR",
+      "start_ms": 5000,
+      "end_ms": 25000,
+      "status": "VALID",
+      "value": 55.6,
+      "signal_quality": null,
+      "hold_reason": null
+    },
+    {
+      "signal_type": "RR",
+      "start_ms": 5000,
+      "end_ms": 25000,
+      "status": "VALID",
+      "value": 16.0,
+      "signal_quality": null,
+      "hold_reason": null
+    },
+    {
+      "signal_type": "HR",
+      "start_ms": 10000,
+      "end_ms": 30000,
+      "status": "VALID",
+      "value": 55.6,
+      "signal_quality": null,
+      "hold_reason": null
+    },
+    {
+      "signal_type": "RR",
+      "start_ms": 10000,
+      "end_ms": 30000,
+      "status": "VALID",
+      "value": 16.9,
+      "signal_quality": null,
+      "hold_reason": null
+    }
+  ],
+  "summary": [
+    {
+      "signal_type": "HR",
+      "mean_value": 56.0,
+      "valid_count": 3,
+      "total_count": 3
+    },
+    {
+      "signal_type": "RR",
+      "mean_value": 16.4,
+      "valid_count": 2,
+      "total_count": 3
+    }
+  ],
+  "debug": {
+    "fps": 59.996835609936184,
+    "frames": 1896,
+    "duration_sec": 31.6,
+    "size": [
+      1080,
+      1920
+    ],
+    "segments": [
+      {
+        "type": "HR",
+        "start_sec": 0.0,
+        "bpm": 56.68646333263013,
+        "peak_ratio": 0.443
+      },
+      {
+        "type": "RR",
+        "start_sec": 0.0,
+        "bpm": 6.152019276409472,
+        "peak_ratio": 0.479
+      },
+      {
+        "type": "HR",
+        "start_sec": 5.0,
+        "bpm": 55.58788846184273,
+        "peak_ratio": 0.373
+      },
+      {
+        "type": "RR",
+        "start_sec": 5.0,
+        "bpm": 16.039193113496122,
+        "peak_ratio": 0.688
+      },
+      {
+        "type": "HR",
+        "start_sec": 10.0,
+        "bpm": 55.58788846184273,
+        "peak_ratio": 0.478
+      },
+      {
+        "type": "RR",
+        "start_sec": 10.0,
+        "bpm": 16.918053010126048,
+        "peak_ratio": 0.597
+      }
+    ]
+  }
+}

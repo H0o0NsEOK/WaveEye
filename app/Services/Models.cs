@@ -64,6 +64,15 @@ public sealed class MeasurementCapture
     public string? VideoPath { get; set; }                    // 업로드할 임시 영상(분석 후 삭제)
     public Action<string>? OnStatus { get; set; }             // 업로드·분석 진행 문구를 화면에 알림
     public Guid? Attempted { get; set; }                      // 서버에 만든 측정 ID(재시도 판단용)
+
+    /// <summary>
+    /// 휴대폰 분석용으로 모은 것(얼굴 색·시각·가슴 움직임, OnDeviceRecorder.FinishAsync 결과).
+    /// 값이 있으면 휴대폰 분석(DeviceAnalysisService), 없으면 영상 업로드 → 서버 분석(ServerAnalysisService).
+    /// </summary>
+    public WaveEye.Analysis.OnDeviceCaptureData? OnDevice { get; set; }
+
+    /// <summary>휴대폰 분석 계산 결과. 저장(서버 전송)이 실패해 다시 시도할 때 다시 계산하지 않도록 보관한다.</summary>
+    public WaveEye.Analysis.DeviceAnalysis? DeviceResult { get; set; }
 }
 
 public sealed class AnalysisOutcome

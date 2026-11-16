@@ -1,0 +1,43 @@
+# ------------------------------------------------------------------
+# 휴대폰 분석 라이브러리 자동 검사 (GitHub Actions)
+#
+# 왜: 앱의 심박·호흡 계산(shared/WaveEye.Analysis)은 서버 엔진과 숫자까지 같아야 한다.
+#     계산을 고치다 정답지와 어긋나거나, 서버가 받는 분석 버전(backend appsettings의 DeviceAnalysis:CodeVersion)과
+#     앱 버전(OnDeviceEngine.Version)이 달라지면 PR 단계에서 걸러낸다.
+#
+# 언제 실행되나: shared/ 폴더, 백엔드 설정 파일, 이 파일이 바뀐 PR과 main 병합 때.
+# 비밀값: 쓰지 않는다. 정답지는 숫자만 들어 있다(영상·얼굴 이미지 없음).
+# ------------------------------------------------------------------
+name: shared-ci
+
+on:
+  pull_request:
+    paths:
+      - "shared/**"
+      - "backend/WaveEye.Api/appsettings.json"
+      - ".github/workflows/shared-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "shared/**"
+      - "backend/WaveEye.Api/appsettings.json"
+      - ".github/workflows/shared-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 계산 라이브러리 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v4
+
+      - name: .NET 10 SDK 설치
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: 테스트 (정답지 비교 포함)
+        run: dotnet test shared/WaveEye.Shared.slnx -c Release --logger "console;verbosity=normal"

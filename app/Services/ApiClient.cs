@@ -28,11 +28,15 @@ public static class ApiClient
         Send<object>(HttpMethod.Post, $"/consents/{purpose}/withdraw");
 
     // ── 측정 ────────────────────────────────────────────
-    /// <summary>측정 생성. clientRequestId는 측정마다 새로 만들고, 재시도할 때는 같은 값을 쓴다(중복 방지).</summary>
-    public static Task<Measurement> CreateMeasurementAsync(Guid clientRequestId) =>
+    /// <summary>
+    /// 측정 생성. clientRequestId는 측정마다 새로 만들고, 재시도할 때는 같은 값을 쓴다(중복 방지).
+    /// analysisMode: null 또는 "SERVER"면 영상 업로드 → 서버 분석, "DEVICE"면 휴대폰 분석(업로드 경로 없음).
+    /// </summary>
+    public static Task<Measurement> CreateMeasurementAsync(Guid clientRequestId, string? analysisMode = null) =>
         Send<Measurement>(HttpMethod.Post, "/measurements", new
         {
             clientRequestId,
+            analysisMode,
             captureInfo = new
             {
                 appVersion = AppInfo.Current.VersionString,
@@ -49,6 +53,13 @@ public static class ApiClient
             width = video.Width,
             height = video.Height,
         });
+
+    /// <summary>
+    /// 휴대폰 분석 결과 저장(analysisMode: DEVICE로 만든 측정). 응답은 결과 조회와 같은 모양이며 바로 COMPLETED다.
+    /// 응답을 못 받아 다시 보내도 서버가 저장된 결과를 그대로 돌려준다(두 번 저장되지 않음).
+    /// </summary>
+    public static Task<MeasurementResult> SaveDeviceResultAsync(Guid measurementId, WaveEye.Analysis.DeviceReport report) =>
+        Send<MeasurementResult>(HttpMethod.Post, $"/measurements/{measurementId}/device-result", report);
 
     public static Task<Measurement> GetMeasurementAsync(Guid id) => Send<Measurement>(HttpMethod.Get, $"/measurements/{id}");
     public static Task<MeasurementResult> GetResultAsync(Guid id) => Send<MeasurementResult>(HttpMethod.Get, $"/measurements/{id}/result");
@@ -82,6 +93,8 @@ public static class ApiClient
     {
         var token = await SupabaseAuth.GetAccessTokenAsync();
         await using var file = File.OpenRead(filePath);
+        if (m.UploadBucket is null || m.VideoPath is null)
+            throw new InvalidOperationException("휴대폰 분석 측정에는 영상 업로드 경로가 없습니다.");
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/storage/v1/object/{m.UploadBucket}/{m.VideoPath}")
         {
             Content = new ProgressStreamContent(file, progress),

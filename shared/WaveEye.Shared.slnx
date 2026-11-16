@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="WaveEye.Analysis.Tests/WaveEye.Analysis.Tests.csproj" />
+  <Project Path="WaveEye.Analysis/WaveEye.Analysis.csproj" />
+</Solution>

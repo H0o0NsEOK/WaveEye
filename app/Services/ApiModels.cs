@@ -7,9 +7,10 @@ namespace WaveEye.Services;
 public record ConsentItem(Guid ConsentId, string Purpose, string TextVersion, DateTime ConsentedAt);
 public record ConsentStatus(bool RequiredSatisfied, List<ConsentItem> Active);
 
+/// <summary>측정. 휴대폰 분석 측정(videoStatus = NONE)은 올릴 영상이 없어 uploadBucket·videoPath가 null.</summary>
 public record Measurement(
     Guid MeasurementId, Guid ClientRequestId, string Status, string VideoStatus,
-    string UploadBucket, string VideoPath, long? FileSizeBytes, decimal? DurationSec,
+    string? UploadBucket, string? VideoPath, long? FileSizeBytes, decimal? DurationSec,
     decimal? Fps, int? Width, int? Height, DateTime CreatedAt);
 
 public record Segment(int StartMs, int EndMs, decimal? Value, string Status, decimal? SignalQuality, string? HoldReason);
