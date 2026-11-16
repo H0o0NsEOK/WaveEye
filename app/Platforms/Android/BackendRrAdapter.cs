@@ -6,7 +6,7 @@ using WaveEye.Services.OnDevice;
 namespace WaveEye.Platforms.Android;
 
 /// <summary>
-/// [시험판 proto/on-device] 휴대폰 호흡수 어댑터. 시험 화면이 모은 "가슴 상자 흑백 96×48" 프레임으로 호흡수를 낸다.
+/// 휴대폰 호흡수 어댑터. 측정 화면이 모은 "가슴 상자 흑백 96×48" 프레임으로 호흡수를 낸다.
 /// 서버 엔진(ai/engine/analyze.py)과 같은 순서:
 ///   ① 연속한 두 프레임마다 OpenCV Farneback(같은 설정) → 세로 움직임 중앙값 (= 엔진 _chest_signal)
 ///   ② 그 신호를 20초 구간 3개로 나눠 주파수 분석 → 판정 (= 엔진 _estimate·_judge, engine-0.2 설정)
@@ -20,10 +20,10 @@ public sealed class BackendRrAdapter : IRespirationEstimator
 
     public string Name => "OpenCV Farneback + WaveEye.Analysis (engine-0.2)";
 
-    public double? EstimateRpm(IReadOnlyList<byte[]?> chest, IReadOnlyList<RgbSample> samples, double fps)
+    public SignalEstimate EstimateRr(IReadOnlyList<byte[]?> chest, IReadOnlyList<RgbSample> samples, double fps)
     {
         int n = Math.Min(chest.Count, samples.Count);
-        if (n < 2 || !(fps > 0)) return null;
+        if (n < 2 || !(fps > 0)) return SignalEstimate.Failed("VIDEO_TOO_SHORT");
 
         // ① 프레임 쌍마다 가슴 세로 움직임. 쌍마다 따로 계산할 수 있어 폰의 여러 코어로 나눠 동시에 한다.
         OpenCvFlow.EnsureLoaded();
@@ -61,6 +61,6 @@ public sealed class BackendRrAdapter : IRespirationEstimator
             $"프레임 {n}장 · 가슴 없음 {present.Count(p => !p.Detected)}장 · Farneback {flowMs.ToString("0", inv)}ms" +
             $" · 호흡수 {rr?.MeanValue?.ToString(inv) ?? "-"} ({rr?.ValidCount ?? 0}/{rr?.TotalCount ?? 0}) · 구간 {segs}");
 
-        return rr?.MeanValue;
+        return SignalEstimate.From(result, "RR");
     }
 }

@@ -23,6 +23,9 @@ public sealed class MeasurementRecord
 
     /// <summary>구간 개수를 알고 있는지(서버 결과를 받은 기록만 앎. 기록 목록 API는 평균값만 준다)</summary>
     public bool HasSegmentCounts => HrTotalCount > 0 || RrTotalCount > 0;
+
+    /// <summary>휴대폰 안에서 계산한 결과인지(서버에는 이 측정이 없다 → 서버 삭제·조회를 하지 않는다)</summary>
+    public bool OnDevice { get; set; }
     public string? HrHoldReason { get; set; }
     public string? RrHoldReason { get; set; }
 

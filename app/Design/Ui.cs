@@ -227,8 +227,9 @@ public static class Ui
     }
 
     /// <summary>
-    /// [시험판 proto/on-device] 로고를 3초 안에 7번 누르면 숨은 시험 화면(OnDeviceTestPage)을 연다.
-    /// 화면 모양과 기존 동작은 바뀌지 않는다. 이 브랜치는 main에 병합하지 않는다.
+    /// 로고를 3초 안에 7번 누르면 숨은 "서버 분석 측정" 흐름(영상 녹화 → 업로드 → 분석 서버)을 연다.
+    /// 홈의 측정 버튼은 기기 안 실시간 측정을 쓰므로, 서버 분석 결과와 비교해 볼 때 이 입구를 쓴다.
+    /// 서버에 측정을 만들어야 하므로 로그인한 상태에서만 열린다.
     /// </summary>
     static void AddHiddenTestEntry(View logo)
     {
@@ -240,7 +241,8 @@ public static class Ui
             while (taps.Count > 0 && now - taps.Peek() > TimeSpan.FromSeconds(3)) taps.Dequeue();
             if (taps.Count < 7) return;
             taps.Clear();
-            _ = Nav.Push(new OnDeviceTestPage());
+            if (!AppServices.Auth.IsSignedIn) return;
+            _ = MeasureFlow.StartAsync(useServer: true);
         });
     }
 

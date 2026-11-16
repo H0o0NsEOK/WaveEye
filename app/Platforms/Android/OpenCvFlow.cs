@@ -3,7 +3,7 @@ using Android.Runtime;
 namespace WaveEye.Platforms.Android;
 
 /// <summary>
-/// [시험판 proto/on-device] OpenCV의 Farneback 움직임 계산을 C#에서 "직접 호출"한다(바인딩 없이 JNI).
+/// OpenCV의 Farneback 움직임 계산을 C#에서 "직접 호출"한다(바인딩 없이 JNI).
 ///
 /// 왜 이렇게 하나:
 ///   OpenCV 안드로이드판은 자바로 되어 있다. 보통은 자바 기능 수천 개를 C#용으로 변환(바인딩)하는데,

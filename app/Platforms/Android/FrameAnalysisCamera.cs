@@ -17,8 +17,8 @@ using Range = Android.Util.Range;
 namespace WaveEye.Design;
 
 /// <summary>
-/// [시험판 proto/on-device 전용] 전면 카메라 "화면 미리보기 + 프레임 분석"(녹화 없음).
-/// 기존 측정 화면의 카메라(NativeCamera.cs, 미리보기 + 녹화)와는 별개의 부품이라 서로 영향을 주지 않는다.
+/// 실시간 측정(MeasuringPage)용 전면 카메라 "화면 미리보기 + 프레임 분석"(녹화 없음).
+/// 서버 분석 측정(ServerMeasuringPage)·측정 준비 화면의 카메라(NativeCamera.cs, 미리보기 + 녹화)와는 별개의 부품이라 서로 영향을 주지 않는다.
 ///
 /// 프레임마다 (1) 화면의 '얼굴 맞춤 원' 영역의 평균 R·G·B, (2) '가슴 상자' 영역을 흑백 96×48로 줄인 이미지를 만들어 SampleReady로 알린다.
 ///   - 프레임 형식: RGBA_8888(색을 바로 읽을 수 있음), 크기 640×480 근처(가벼움), 미리보기와 같은 4:3

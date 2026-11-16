@@ -1,6 +1,6 @@
 namespace WaveEye.Services.OnDevice;
 
-// [시험판 proto/on-device 전용] 화면 좌표 ↔ 카메라 프레임 좌표 변환과 가슴 상자 흑백 축소.
+// 실시간 측정용: 화면 좌표 ↔ 카메라 프레임 좌표 변환과 가슴 상자 흑백 축소.
 // 안드로이드 부품을 쓰지 않는 순수 계산이라 휴대폰 밖에서도 시험할 수 있다(OpenCV 결과와 비교).
 
 /// <summary>

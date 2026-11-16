@@ -29,7 +29,7 @@ public sealed class ResultPage : WePage
             Ui.Body("이 결과는 카메라 기반 웰니스 추정값이에요. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
         save.Clicked += async (_, _) => await SaveAsync();
-        var bottom = Ui.V(10, save, new ActionButton("다시 측정하기", false).OnClick(() => _ = Nav.Replace(new PrepPage())));
+        var bottom = Ui.V(10, save, new ActionButton("다시 측정하기", false).OnClick(() => _ = Nav.Replace(new PrepPage(useServer: !record.OnDevice))));
         Content = Ui.Screen(Ui.TopBar("측정 결과", () => _ = LeaveAsync()), content, bottom);
     }
 
@@ -58,6 +58,8 @@ public sealed class ResultPage : WePage
         bool leave = await Dialog.ConfirmAsync(this, "결과를 저장하지 않고 나가시겠어요?", "저장하지 않으면 이번 측정 결과는 기록에 남지 않아요.", "저장하지 않고 나가기", "돌아가기", DialogTone.Danger);
         if (!leave) return;
         // 서버 분석 결과는 이미 서버에 저장돼 있으므로, "저장 안 함"은 서버 기록 삭제로 처리한다.
+        // 휴대폰에서 계산한 결과는 서버에 없으므로 그냥 나간다.
+        if (record.OnDevice) { await MainTabsPage.GoHomeAsync(); return; }
         try { await AppServices.Records.DeleteAsync(AppServices.UserEmail, record); }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WaveEye] discard failed: {ex.Message}"); }
         await MainTabsPage.GoHomeAsync();
@@ -113,7 +115,8 @@ public sealed class SavedPage : WePage
 /// <summary>[피그마 19] 측정 품질 확인(판단 보류): 수치 대신 원인과 해결 방법을 안내.</summary>
 public sealed class QualityHoldPage : WePage
 {
-    public QualityHoldPage(string reason)
+    /// <param name="useServer">서버 분석 흐름(숨은 화면)에서 왔으면 true → '다시 측정하기'도 서버 분석 준비 화면으로</param>
+    public QualityHoldPage(string reason, bool useServer = false)
     {
         var items = new (string code, string icon, string title, string body)[]
         {
@@ -149,7 +152,7 @@ public sealed class QualityHoldPage : WePage
             Ui.Caption("나머지 항목은 점검을 위한 안내예요. 모든 문제가 동시에 감지된 것은 아니에요."));
 
         var bottom = Ui.V(10,
-            new ActionButton("다시 측정하기").OnClick(() => _ = Nav.Replace(new PrepPage())),
+            new ActionButton("다시 측정하기").OnClick(() => _ = Nav.Replace(new PrepPage(useServer))),
             Ui.FootNote("환경과 자세를 조정한 뒤 다시 시작해 주세요."));
         Content = Ui.Screen(Ui.TopBar("측정 품질 확인", () => _ = MainTabsPage.GoHomeAsync()), content, bottom);
     }

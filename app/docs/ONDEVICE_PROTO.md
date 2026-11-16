@@ -1,7 +1,13 @@
 # 시험판: 기기 안 프레임 분석 (proto/on-device)
 
-> **이 브랜치는 `main`에 병합하지 않습니다.** 지금 측정 화면·서버·분석 서버는 건드리지 않았습니다.
-> (`PrepPage`, `MeasuringPage`, `CameraPreview`, `NativeCamera` 그대로)
+> **이 브랜치는 `main`에 병합하지 않습니다.**
+
+> **2026-11-16 변경: 측정 흐름 자리 바꿈.** 아래 2~5장의 "온디바이스 시험" 화면(파일 공유·시험표 한 줄 복사)은 없어졌습니다.
+> - **홈의 측정 버튼** → 측정 준비 → **실시간 측정(기기 안 분석, `Pages/Measure/MeasuringPage.cs`)** → 결과 / 측정 품질 확인 화면.
+>   녹화·업로드 없이 30초 동안 얼굴 원 색 + 가슴 상자를 모아 휴대폰에서 심박수·호흡수를 계산합니다.
+>   결과 화면의 '측정 안정도'(유효 구간 수)도 휴대폰 계산값입니다. 계산 기록은 logcat `WaveEye/rr`와 디버그 출력 `[WaveEye] on-device:`.
+> - **로고 3초 안에 7번** (로그인 상태) → 예전 **서버 분석 측정**(`ServerMeasuringPage`: 녹화 → 업로드 → 분석 서버). 화면 제목에 "(서버 분석)"이 붙습니다.
+> - 휴대폰 결과는 **서버에 저장되지 않습니다**(결과를 올리는 API가 아직 없음). "결과 저장하기"를 누르면 앱을 켜 둔 동안만 기록 탭에 보입니다.
 
 ## 1. 브랜치 만들기 (VS Code 터미널, 저장소 최상위 `WaveEye` 폴더)
 
@@ -134,3 +140,17 @@ chest = np.fromfile("chest_u8.bin", np.uint8).reshape(-1, 48, 96)   # rgb.csv와
 | `Services/OnDevice/FrameGeometry.cs` (새) | 화면 ↔ 카메라 프레임 좌표 변환(회전·거울), 가슴 상자 흑백 96×48 축소 |
 | `Platforms/Android/BackendRrAdapter.cs` (새, 백엔드) | **호흡수 어댑터**: 가슴 상자 프레임 쌍마다 OpenCV Farneback(서버와 같은 설정, 여러 코어로 동시 계산) → 카메라 시각으로 끊김 보정 → 라이브러리 호흡 계산(engine-0.2). 가슴 상자가 화면 밖이던 프레임이 구간의 절반을 넘으면 그 구간은 "얼굴 인식 부족". 구간별 값은 logcat `WaveEye/rr` |
 | `MauiProgram.cs` | 호흡수 어댑터 연결 1줄 (`OnDeviceRespiration.Estimator`) |
+
+### 2026-11-16 자리 바꿈으로 바뀐 파일
+
+| 파일 | 내용 |
+|---|---|
+| `Pages/Measure/MeasuringPage.cs` (새로 작성) | 홈 측정 버튼의 실시간 측정: 기기 안 분석 카메라 + 얼굴 원·가슴 상자 안내 + 진행률 → 휴대폰 계산 → 결과 화면 |
+| `Pages/Measure/ServerMeasuringPage.cs` (이름 바꿈) | 예전 `MeasuringPage`(녹화 → 업로드 → 서버 분석). 로고 7번으로만 들어감 |
+| `Pages/Proto/OnDeviceTestPage.cs` (삭제) | 시험 화면 |
+| `Services/OnDevice/OnDeviceAnalysis.cs` (새) | 심박·호흡 계산 결과 → 결과 화면 모델(`MeasurementRecord`), 서버 결과와 같은 판단 보류 규칙 |
+| `Services/OnDevice/OnDeviceTrace.cs` | 계산기가 평균값만이 아니라 구간 수·보류 사유도 돌려줌(`SignalEstimate`) |
+| `Pages/Measure/PrepPage.cs`, `ResultPages.cs`, `Pages/Main/MainTabsPage.cs`, `Design/Ui.cs` | 측정 준비·다시 측정이 어느 흐름(기기 안 / 서버)인지 이어받음 |
+| `Services/ServerServices.cs`, `Services/Models.cs` | 휴대폰 결과(`OnDevice`)는 서버 삭제를 부르지 않고, 저장하면 앱을 켜 둔 동안 기록에 남김 |
+| `Design/LiveCameraStage.cs` (새, 11-16) | 실시간 측정 카메라 화면(크기 432 + 얼굴 원 + 어깨·가슴 상자)을 부품 하나로 묶음. **측정 준비 화면과 실시간 측정 화면이 같이 써서** 크기·비율·보조선이 똑같음. 준비 화면 조도 확인은 얼굴 원 안 밝기로 함 |
+| `Pages/Measure/PrepPage.cs` (11-16) | 실시간 측정이면 `LiveCameraStage`, 서버 분석(로고 7번)이면 예전 `CameraPreview`(서버 분석 측정 화면과 같은 모양) |

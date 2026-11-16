@@ -7,8 +7,9 @@ using System.Text.Json;
 namespace WaveEye.Services.OnDevice;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// [시험판 proto/on-device 전용] 기기 안에서 프레임을 분석하는 실험.
-// 서버 측정 흐름(측정 준비·실시간 측정·업로드·분석 서버)과는 완전히 별개이며, 그 코드는 건드리지 않는다.
+// 기기 안 프레임 분석(실시간 측정). 홈의 측정 버튼이 이 흐름을 쓴다(Pages/Measure/MeasuringPage.cs).
+// 영상 녹화·업로드 없이 카메라 프레임에서 바로 색·가슴 움직임을 모아 휴대폰에서 심박수·호흡수를 계산한다.
+// 예전 서버 분석 흐름은 로고 7번 누르기로 들어가는 숨은 화면에 남아 있다(ServerMeasuringPage).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>프레임 1장에서 얻은 값: 얼굴 맞춤 원 안의 평균 색.</summary>
@@ -277,36 +278,56 @@ public static class OnDeviceCsv
 }
 
 /// <summary>
-/// [5번] 백엔드가 주는 C# 심박수 라이브러리를 붙일 자리.
-/// 라이브러리를 받으면 이 인터페이스를 구현하는 어댑터 클래스 하나를 만들고,
-/// OnDeviceHeartRate.Estimator = new (그 어댑터)(); 한 줄로 연결한다. (예: MauiProgram 또는 시험 화면 생성자)
+/// 신호 하나(심박 또는 호흡)의 계산 결과. 서버 결과(measurement_summaries + analysis_segments)와 같은 뜻이다.
+/// </summary>
+/// <param name="Mean">유효 구간 평균(bpm 또는 회/분). 유효 구간이 없으면 null</param>
+/// <param name="ValidCount">값을 낸 구간 수</param>
+/// <param name="TotalCount">전체 구간 수(30초 기준 보통 3)</param>
+/// <param name="HoldReason">값을 내지 못한 구간에서 가장 많이 나온 사유(엔진 코드: ROI_LOST, LOW_PERIODICITY 등)</param>
+/// <param name="ErrorCode">분석 자체가 실패한 경우의 코드(VIDEO_TOO_SHORT 등). 정상이면 null</param>
+public sealed record SignalEstimate(double? Mean, int ValidCount, int TotalCount, string? HoldReason, string? ErrorCode)
+{
+    public static SignalEstimate Failed(string code) => new(null, 0, 0, null, code);
+
+    /// <summary>라이브러리 분석 결과에서 한 신호(HR/RR)만 뽑는다.</summary>
+    public static SignalEstimate From(WaveEye.Analysis.AnalysisResult result, string signalType)
+    {
+        if (result.ErrorCode is not null) return Failed(result.ErrorCode);
+        var summary = result.Summary.FirstOrDefault(s => s.SignalType == signalType);
+        var hold = result.Segments
+            .Where(s => s.SignalType == signalType && s.HoldReason != null)
+            .GroupBy(s => s.HoldReason!).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+        return new SignalEstimate(summary?.MeanValue, summary?.ValidCount ?? 0, summary?.TotalCount ?? 0, hold, null);
+    }
+}
+
+/// <summary>
+/// 심박수 계산기. 원 안 평균 색 시계열로 심박수를 계산한다.
+/// 연결: MauiProgram에서 OnDeviceHeartRate.Estimator = new BackendHrAdapter();
 /// </summary>
 public interface IHeartRateEstimator
 {
     string Name { get; }
-    /// <summary>원 안 평균 색 시계열로 심박수(bpm)를 계산한다. 계산할 수 없으면 null.</summary>
-    double? EstimateBpm(IReadOnlyList<RgbSample> samples, double fps);
+    SignalEstimate EstimateHr(IReadOnlyList<RgbSample> samples, double fps);
 }
 
 public static class OnDeviceHeartRate
 {
-    /// <summary>연결된 라이브러리. null이면 '라이브러리 연결 전'으로 표시한다.</summary>
     public static IHeartRateEstimator? Estimator { get; set; }
 }
 
 /// <summary>
-/// 호흡수 라이브러리를 붙일 자리. 서버는 가슴 상자 흑백 96×48 프레임 사이의 세로 움직임(optical flow 중앙값)으로 호흡수를 잰다.
-/// 휴대폰용 계산이 준비되면 이 인터페이스를 구현해 OnDeviceRespiration.Estimator = new (어댑터)(); 한 줄로 연결한다.
+/// 호흡수 계산기. 서버처럼 가슴 상자 흑백 96×48 프레임 사이의 세로 움직임(optical flow 중앙값)으로 호흡수를 잰다.
+/// 연결: MauiProgram에서 OnDeviceRespiration.Estimator = new BackendRrAdapter(); (OpenCV가 필요해 안드로이드 전용)
 /// </summary>
 public interface IRespirationEstimator
 {
     string Name { get; }
     /// <param name="chest">프레임마다 가슴 상자 흑백 96×48 (samples와 같은 순서, 상자가 화면 밖이던 프레임은 null)</param>
-    double? EstimateRpm(IReadOnlyList<byte[]?> chest, IReadOnlyList<RgbSample> samples, double fps);
+    SignalEstimate EstimateRr(IReadOnlyList<byte[]?> chest, IReadOnlyList<RgbSample> samples, double fps);
 }
 
 public static class OnDeviceRespiration
 {
-    /// <summary>연결된 라이브러리. null이면 '라이브러리 연결 전'으로 표시한다.</summary>
     public static IRespirationEstimator? Estimator { get; set; }
 }

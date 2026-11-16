@@ -9,7 +9,7 @@ namespace WaveEye.Design;
 /// - 실제 카메라 제어는 NativeCameraView(Platforms/Android/NativeCamera.cs, CameraX 직접 사용)가 한다.
 ///   녹화 설정: 720p · 8Mbps · 60fps(지원 시) · 소리 없음 → 30초 약 30MB
 /// </summary>
-public sealed class CameraPreview : ContentView
+public sealed class CameraPreview : ContentView, ICameraPrepPreview
 {
     readonly Grid stage;
     readonly CameraGuideOverlay overlay = new();

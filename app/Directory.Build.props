@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    저장소 경로에 한글 등 영문이 아닌 글자가 있으면(예: C:\Users\...\실전\GitHub\WaveEye) 안드로이드 리소스 도구 aapt2가
+    폴더 단위 compile(dir 옵션)에서 폴더를 열지 못해 APT2097 오류가 난다(2026-11-16 확인: 같은 폴더를 영어 경로로 옮기면 성공).
+    그래서 그런 경우에만 빌드 중간 파일(obj)을 영어 경로(%LOCALAPPDATA%\WaveEyeBuild\obj)에 둔다. 영어 경로인 PC는 그대로.
+    이 파일은 SDK보다 먼저 읽혀야 obj 위치를 바꿀 수 있어서 csproj가 아니라 Directory.Build.props에 둔다.
+  -->
+  <PropertyGroup Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectDirectory)', '[^\x00-\x7F]'))">
+    <BaseIntermediateOutputPath>$(LOCALAPPDATA)\WaveEyeBuild\obj\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- 예전 위치의 obj 폴더가 남아 있어도 그 안의 .cs 파일을 코드로 읽지 않게 한다 -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

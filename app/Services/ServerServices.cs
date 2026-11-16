@@ -97,9 +97,16 @@ public sealed class ServerRecordRepository : IRecordRepository
             if (res.NextBefore is null) break;
             before = res.NextBefore;
         }
+        list.AddRange(onDevice);
         cache = list.OrderByDescending(r => r.MeasuredAt).ToList();
         pending = waiting.OrderByDescending(p => p.MeasuredAt).ToList();
     }
+
+    /// <summary>
+    /// 휴대폰에서 계산해 "저장"한 결과. 서버에 결과를 올리는 API가 아직 없어서 앱을 켜 둔 동안만 기록에 보인다
+    /// (서버 목록을 새로 받아도 사라지지 않게 따로 들고 있다가 합친다).
+    /// </summary>
+    readonly List<MeasurementRecord> onDevice = new();
 
     public async Task DeletePendingAsync(PendingMeasurement item)
     {
@@ -109,6 +116,7 @@ public sealed class ServerRecordRepository : IRecordRepository
 
     public Task SaveAsync(string userEmail, MeasurementRecord record)
     {
+        if (record.OnDevice && !onDevice.Contains(record)) onDevice.Add(record);
         cache.RemoveAll(r => r.SessionId == record.SessionId);
         cache.Insert(0, record);
         cache = cache.OrderByDescending(r => r.MeasuredAt).ToList();
@@ -117,7 +125,8 @@ public sealed class ServerRecordRepository : IRecordRepository
 
     public async Task DeleteAsync(string userEmail, MeasurementRecord record)
     {
-        await ApiClient.DeleteMeasurementAsync(record.SessionId);
+        if (record.OnDevice) onDevice.Remove(record);       // 서버에 없는 측정이라 서버 삭제는 하지 않는다
+        else await ApiClient.DeleteMeasurementAsync(record.SessionId);
         cache.RemoveAll(r => r.SessionId == record.SessionId);
     }
 }
