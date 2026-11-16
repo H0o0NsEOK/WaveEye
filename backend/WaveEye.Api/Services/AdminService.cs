@@ -106,7 +106,7 @@ public class AdminService(
 
         return new OpsOverviewResponse(
             days, s.Since, s.GeneratedAt,
-            new OpsSummary(s.Total, s.Completed, s.Failed, s.Analyzing, s.Waiting, s.NotUploaded, s.RemovedEarly,
+            new OpsSummary(s.Total, s.Completed, s.Failed, s.Analyzing, s.Waiting, s.NotUploaded, s.ResultNotSaved, s.RemovedEarly,
                 s.HrMeasured, s.RrMeasured, s.AvgProcessingSec),
             DescribeServer(snapshot.Server),
             failures,
@@ -115,7 +115,23 @@ public class AdminService(
                 s.RrValid, s.RrTotal, Percent(s.RrValid, s.RrTotal),
                 holds),
             devices,
-            new OpsVideos(snapshot.Videos.Stored, snapshot.Videos.DeleteFailed));
+            new OpsVideos(snapshot.Videos.Stored, snapshot.Videos.DeleteFailed),
+            [DescribeMode(snapshot.Modes, onDevice: true), DescribeMode(snapshot.Modes, onDevice: false)]);
+    }
+
+    /// <summary>
+    /// 분석 방식 한 줄. 그 방식의 측정이 기간 안에 없으면 DB가 행을 주지 않으므로 0건으로 채운다
+    /// (화면에 늘 두 줄이 보여야 "휴대폰 분석 0건"인지 "표시 안 됨"인지 헷갈리지 않는다).
+    /// </summary>
+    internal static OpsAnalysisMode DescribeMode(IReadOnlyList<OpsOverviewRepository.ModeRow> rows, bool onDevice)
+    {
+        var row = rows.FirstOrDefault(r => r.OnDevice == onDevice) ?? new OpsOverviewRepository.ModeRow { OnDevice = onDevice };
+        return new OpsAnalysisMode(
+            onDevice ? AnalysisModes.Device : AnalysisModes.Server,
+            onDevice ? "휴대폰 분석" : "서버 분석",
+            row.Total, row.Completed, row.Failed,
+            Percent(row.HrValid, row.HrTotal), Percent(row.RrValid, row.RrTotal),
+            row.AvgProcessingMs is { } ms ? (int)Math.Round(ms) : null);
     }
 
     /// <summary>

@@ -11,6 +11,8 @@ public static class OpsLabels
 
     /// <summary>영상을 올리지 않아 실패 처리된 측정(분석 작업이 없음)에 붙이는 가상 코드</summary>
     public const string NoUpload = "NO_UPLOAD";
+    /// <summary>휴대폰 분석 측정인데 결과가 저장되지 않아 실패 처리된 측정(분석 작업이 없음)에 붙이는 가상 코드</summary>
+    public const string NoDeviceResult = "NO_DEVICE_RESULT";
     public const string Unknown = "UNKNOWN";
 
     /// <summary>측정이 실패한 이유(analysis_jobs.error_code)</summary>
@@ -26,6 +28,7 @@ public static class OpsLabels
         ["WORKER_ERROR"] = new("분석 서버 내부 오류", "분석 서버에서 예상하지 못한 오류"),
         ["LEASE_EXPIRED"] = new("분석이 끝나지 않고 멈춤", "3번 시도하는 동안 매번 도중에 끊김(분석 서버가 꺼짐)"),
         [NoUpload] = new("영상을 올리지 않음", "측정을 시작했지만 24시간 동안 영상이 올라오지 않음"),
+        [NoDeviceResult] = new("휴대폰 분석 결과가 오지 않음", "휴대폰 분석 측정을 시작했지만 24시간 동안 결과가 저장되지 않음(앱 종료, 인터넷 끊김)"),
         [Unknown] = new("원인 기록 없음", "실패 이유가 기록되지 않음"),
     };
 
