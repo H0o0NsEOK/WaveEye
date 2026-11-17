@@ -36,13 +36,13 @@ public static class SupabaseAuth
     public static Task SignInAsync(string email, string password) =>
         RequestSessionAsync("/auth/v1/token?grant_type=password", new { email = email.Trim(), password });
 
-    /// <summary>
-    /// 회원가입. Supabase에서 "Confirm email"을 꺼 두었으므로 가입 즉시 로그인 상태가 된다.
-    /// (켜져 있으면 세션 없이 응답 → 메일 확인 안내)
-    /// </summary>
     /// <summary>가입은 됐지만 메일 확인이 필요할 때(Supabase "Confirm email"이 켜져 있으면) 보여 주는 안내</summary>
     public const string ConfirmationSentMessage = "가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.";
 
+    /// <summary>
+    /// 회원가입. Supabase에서 "Confirm email"을 꺼 두었으므로 가입 즉시 로그인 상태가 된다.
+    /// (켜져 있으면 세션 없이 응답 → 메일 확인 안내. 2026-11-16 누군가 잠시 켰을 때 가입이 막혀 원인을 찾았다)
+    /// </summary>
     public static async Task SignUpAsync(string email, string password)
     {
         using var response = await Send(HttpMethod.Post, "/auth/v1/signup", new { email = email.Trim(), password });

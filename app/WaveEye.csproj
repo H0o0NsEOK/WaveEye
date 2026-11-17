@@ -13,6 +13,12 @@
     <ApplicationVersion>4</ApplicationVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
   </PropertyGroup>
+  <!-- 배포용(Release) APK는 요즘 휴대폰 CPU(arm64)용만 넣는다 → 크기 약 절반.
+       에뮬레이터(x86_64)·아주 오래된 32비트 휴대폰은 Release APK를 설치할 수 없다(개발용 Debug 빌드는 그대로 모두 지원).
+       팀 기기(SM-S948N, SM-F711N, SM-F966N)는 모두 arm64 (2026-11-17) -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
   <!-- 시험용 빌드: -p:LocalApi=true → 앱이 내 PC 서버(http://localhost:5268, adb reverse)로 연결 (Services/AppConfig.cs) -->
   <PropertyGroup Condition="'$(LocalApi)' == 'true'">
     <DefineConstants>$(DefineConstants);WAVEEYE_LOCAL_API</DefineConstants>
