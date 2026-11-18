@@ -24,7 +24,7 @@
 | 화면 | 파일 | 하는 일 |
 |---|---|---|
 | 측정 준비 | `Pages/Measure/PrepPage.cs` | 기본은 휴대폰 분석용 카메라(`LiveCameraStage`: 얼굴 원 + 어깨·가슴 상자). `PrepPage(useServer: true)`면 녹화 카메라 |
-| 실시간 측정 | `Pages/Measure/MeasuringPage.cs` | 카메라 프레임 → 기록기(`OnDeviceSetup.CreateRecorder()`) → 30초(카메라 시각) → `capture.OnDevice` → `AppServices.Analysis` → 결과/품질 확인 화면 |
+| 실시간 측정 | `Pages/Measure/MeasuringPage.cs` | 카메라 프레임 → 기록기(`OnDeviceSetup.CreateRecorder()`) → (1초마다 `LiveRateMonitor`로 실시간 심박 8초·호흡 13초부터 카메라 위에 표시, 참고용·저장 안 함) → 30초(카메라 시각) → `capture.OnDevice` → `AppServices.Analysis` → 결과/품질 확인 화면 |
 | 서버 분석 측정 | `Pages/Measure/ServerMeasuringPage.cs` | 예전 측정 화면(녹화 → 업로드 → 분석 서버). **로고 3초 안에 7번 누르기**로 들어감(로그인 상태만, `Ui.AddHiddenTestEntry` → `MeasureFlow.StartAsync(useServer: true)`) |
 
 - 결과 화면의 "다시 측정하기"는 같은 방식으로 돌아간다(`MeasurementRecord.OnDevice`). 휴대폰 분석 결과도 서버에 저장되므로 "저장 안 함"은 서버 기록 삭제다.

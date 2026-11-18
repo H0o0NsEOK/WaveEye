@@ -107,6 +107,18 @@ public sealed class OnDeviceRecorder
     }
 
     /// <summary>
+    /// 측정 중 실시간 표시용: 지금까지 모은 것 중 최근 seconds초 치를 복사해 돌려준다(기록은 계속된다).
+    /// 녹화 중이 아니거나 프레임이 2장 미만이면 null. 화면 스레드가 아닌 곳에서 불러도 된다.
+    /// 가슴 움직임은 작업 스레드가 쌍마다 계산 중이라 맨 끝 몇 쌍은 아직 0일 수 있다(쌍당 약 0.4ms라 보통 0~2쌍, 영향 없음).
+    /// </summary>
+    public OnDeviceCaptureData? SnapshotRecent(double seconds)
+    {
+        Session? s;
+        lock (_gate) s = _session;
+        return s?.SnapshotRecent(seconds);
+    }
+
+    /// <summary>
     /// 기록을 끝내고(아직 30초가 안 됐어도) 남은 가슴 움직임 계산을 기다린 뒤 모은 것을 돌려준다.
     /// 시작하지 않았거나 취소했으면 null.
     /// </summary>
@@ -201,6 +213,28 @@ public sealed class OnDeviceRecorder
                 }
             }
             catch (OperationCanceledException) { } // 취소된 측정
+        }
+
+        /// <summary>최근 seconds초(마지막 프레임 시각 기준)의 프레임만 복사. 가슴 움직임은 그 프레임들 사이의 쌍.</summary>
+        public OnDeviceCaptureData? SnapshotRecent(double seconds)
+        {
+            lock (_lock)
+            {
+                int n = Times.Count;
+                if (!Recording || n < 2) return null;
+                long from = Times[^1] - (long)(seconds * 1e9);
+                int i0 = Times.BinarySearch(from);
+                if (i0 < 0) i0 = ~i0;                    // from 이상인 첫 프레임
+                i0 = Math.Min(i0, n - 2);
+                int count = n - i0;
+                return new OnDeviceCaptureData(
+                    _startedAt,
+                    Times.GetRange(i0, count).ToArray(),
+                    _rgb.GetRange(i0, count).ToArray(),
+                    _motion.GetRange(i0, count - 1).ToArray(),   // 쌍 i0 ~ n-2
+                    _present.GetRange(i0, count).ToArray(),
+                    _targetFps);
+            }
         }
 
         public async Task<OnDeviceCaptureData> FinishAsync()

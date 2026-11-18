@@ -50,6 +50,16 @@ public sealed class LiveCameraStage : ContentView, ICameraPrepPreview
         };
     }
 
+    /// <summary>
+    /// 카메라 화면 맨 위(얼굴 원 위 여백 TopPad 56 안)에 표시를 겹쳐 올린다. 실시간 측정 화면의 실시간 심박수·호흡수용.
+    /// 보조선보다 위에 그려지고, 얼굴 원·가슴 상자는 가리지 않는 높이(약 40 이하)로 쓴다. 화면 표시일 뿐 카메라 계산에는 영향 없음.
+    /// </summary>
+    public void AddTopOverlay(View view)
+    {
+        view.VerticalOptions = LayoutOptions.Start;
+        stage.Add(view);
+    }
+
     /// <summary>미리보기를 시작한다(권한은 미리 확인). 실패하면 false와 LastError.</summary>
     public async Task<bool> StartAsync()
     {
