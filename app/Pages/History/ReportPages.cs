@@ -119,8 +119,9 @@ public sealed class ReportSummaryPage : WePage
 
         var hrChart = new TrendChart(C.HrLine, C.Teal) { ShowSelection = false };
         var rrChart = new TrendChart(C.RrLine, C.RrBlue) { ShowSelection = false };
-        hrChart.SetPoints(data.Where(r => r.HrBpm.HasValue).Select(r => (r.HrBpm!.Value, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
-        rrChart.SetPoints(data.Where(r => r.RrPerMin.HasValue).Select(r => (r.RrPerMin!.Value, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
+        // 두 그래프의 같은 가로 위치 = 같은 측정(값이 없는 측정은 빈자리)
+        hrChart.SetPoints(data.Select(r => (r.HrBpm, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
+        rrChart.SetPoints(data.Select(r => (r.RrPerMin, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
 
         var head = new Grid { ColumnDefinitions = { new(GridLength.Star) } };
         head.Add(Ui.Text($"{this.from:yyyy.MM.dd} – {this.to:MM.dd}", 16, C.Ink, true), 0, 0);

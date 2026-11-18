@@ -205,9 +205,14 @@ public sealed class WaveView : GraphicsView, IDrawable
 }
 
 /// <summary>추이 분석·리포트 그래프(점 = 측정 1회).</summary>
+/// <summary>
+/// 추이 그래프. 점 하나 = 측정 1회(가로 위치 = 측정 순서).
+/// 값이 없는 측정(예: 호흡수 계산 불가)도 자리는 비워 두고 그린다 → 심박수·호흡수 그래프의 같은 가로 위치가 항상 같은 측정이다.
+/// 값이 없는 자리는 점을 찍지 않고, 선은 앞뒤 값이 있는 점끼리 잇는다.
+/// </summary>
 public sealed class TrendChart : GraphicsView, IDrawable
 {
-    IReadOnlyList<(double value, string date, string time)> points = Array.Empty<(double, string, string)>();
+    IReadOnlyList<(double? value, string date, string time)> points = Array.Empty<(double?, string, string)>();
     readonly Color lineColor;
     readonly Color pointColor;
     public int SelectedIndex { get; set; } = -1;
@@ -234,7 +239,7 @@ public sealed class TrendChart : GraphicsView, IDrawable
         GestureRecognizers.Add(tap);
     }
 
-    public void SetPoints(IReadOnlyList<(double value, string date, string time)> data, int selected)
+    public void SetPoints(IReadOnlyList<(double? value, string date, string time)> data, int selected)
     {
         points = data;
         SelectedIndex = selected;
@@ -245,10 +250,11 @@ public sealed class TrendChart : GraphicsView, IDrawable
 
     public void Draw(ICanvas canvas, RectF r)
     {
-        if (points.Count == 0) return;
+        var present = Enumerable.Range(0, points.Count).Where(i => points[i].value.HasValue).ToList();
+        if (present.Count == 0) return;
         var (left, right) = XRange(r.Width);
         float top = 26f, bottom = r.Height - 52f;
-        double min = Math.Floor(points.Min(p => p.value)), max = Math.Ceiling(points.Max(p => p.value));
+        double min = Math.Floor(present.Min(i => points[i].value!.Value)), max = Math.Ceiling(present.Max(i => points[i].value!.Value));
         if (max - min < 4) { double c = (max + min) / 2; min = Math.Floor(c - 3); max = Math.Ceiling(c + 3); }
         double[] ticks = { max, (max + min) / 2, min };
 
@@ -265,6 +271,7 @@ public sealed class TrendChart : GraphicsView, IDrawable
 
         float X(int i) => points.Count == 1 ? (left + right) / 2f : left + (right - left) * i / (points.Count - 1);
         float Y(double v) => bottom - (float)((v - min) / (max - min)) * (bottom - top);
+        float Yi(int i) => Y(points[i].value!.Value);
 
         if (ShowSelection && SelectedIndex >= 0 && SelectedIndex < points.Count)
         {
@@ -275,28 +282,83 @@ public sealed class TrendChart : GraphicsView, IDrawable
 
         canvas.StrokeColor = lineColor;
         canvas.StrokeSize = 2f;
-        for (int i = 1; i < points.Count; i++) canvas.DrawLine(X(i - 1), Y(points[i - 1].value), X(i), Y(points[i].value));
+        for (int k = 1; k < present.Count; k++) canvas.DrawLine(X(present[k - 1]), Yi(present[k - 1]), X(present[k]), Yi(present[k]));
 
-        for (int i = 0; i < points.Count; i++)
+        int selIndex = ShowSelection && SelectedIndex >= 0 && SelectedIndex < points.Count ? SelectedIndex : -1;
+
+        // 측정이 많아지면 숫자·날짜가 겹치므로, 겹치지 않는 것만 골라 쓴다(점과 선은 모두 그린다).
+        //   값 숫자: 선택한 점·가장 높은 점·가장 낮은 점·마지막 점을 먼저, 나머지는 옆 숫자와 겹치지 않을 때만
+        //   아래 날짜·시각: 선택한 점·마지막·처음을 먼저, 나머지는 일정 간격으로. 날짜는 바뀔 때만 다시 쓴다
+        int maxIndex = present[0], minIndex = present[0];
+        foreach (int i in present)
         {
-            float x = X(i), y = Y(points[i].value);
-            bool sel = ShowSelection && i == SelectedIndex;
+            if (points[i].value > points[maxIndex].value) maxIndex = i;
+            if (points[i].value < points[minIndex].value) minIndex = i;
+        }
+        var valueLabels = PickLabels(present, new[] { selIndex, maxIndex, minIndex, present[^1], present[0] },
+            (a, b) => Math.Abs(X(a) - X(b)) >= ValueLabelWidth || Math.Abs(Yi(a) - Yi(b)) >= ValueLabelHeight);
+        var axisLabels = PickLabels(Enumerable.Range(0, points.Count), new[] { selIndex, points.Count - 1, 0 },
+            (a, b) => Math.Abs(X(a) - X(b)) >= AxisLabelWidth);
+
+        // 선택한 측정에 이 값이 없으면(예: 호흡수 계산 불가) 점 대신 "값 없음"을 표시한다
+        if (selIndex >= 0 && !points[selIndex].value.HasValue)
+        {
+            canvas.FontColor = C.Hint;
+            canvas.FontSize = 12;
+            canvas.DrawString("값 없음", X(selIndex) - 30, (top + bottom) / 2f - 9, 60, 18, HorizontalAlignment.Center, VerticalAlignment.Center);
+        }
+
+        foreach (int i in present)
+        {
+            float x = X(i), y = Yi(i);
+            bool sel = i == selIndex;
             canvas.FillColor = sel ? pointColor : Colors.White;
             canvas.StrokeColor = pointColor;
             canvas.StrokeSize = 2f;
-            float rad = sel ? 7f : 4f;
+            float rad = sel ? 7f : points.Count > 20 ? 3f : 4f;
             canvas.FillCircle(x, y, rad);
             canvas.DrawCircle(x, y, rad);
+            if (!valueLabels.Contains(i)) continue;
             canvas.FontColor = pointColor;
             canvas.FontSize = 14;
             canvas.Font = Microsoft.Maui.Graphics.Font.DefaultBold;
-            canvas.DrawString(points[i].value.ToString("0"), x - 20, y - 30, 40, 18, HorizontalAlignment.Center, VerticalAlignment.Center);
+            canvas.DrawString(points[i].value!.Value.ToString("0"), x - 20, y - 30, 40, 18, HorizontalAlignment.Center, VerticalAlignment.Center);
             canvas.Font = Microsoft.Maui.Graphics.Font.Default;
-            canvas.FontColor = C.Body;
-            canvas.FontSize = 12;
-            canvas.DrawString(points[i].date, x - 30, bottom + 14, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
-            canvas.DrawString(points[i].time, x - 30, bottom + 32, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
         }
+
+        string? lastDate = null;
+        foreach (int i in axisLabels.OrderBy(i => i))
+        {
+            float x = X(i);
+            bool sel = i == selIndex;
+            canvas.FontColor = sel ? pointColor : C.Body;
+            canvas.FontSize = 12;
+            canvas.Font = sel ? Microsoft.Maui.Graphics.Font.DefaultBold : Microsoft.Maui.Graphics.Font.Default;
+            if (points[i].date != lastDate)   // 날짜는 바뀔 때만(같은 날 측정이 여러 번이면 시각만)
+                canvas.DrawString(points[i].date, x - 30, bottom + 14, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
+            canvas.DrawString(points[i].time, x - 30, bottom + 32, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
+            lastDate = points[i].date;
+        }
+        canvas.Font = Microsoft.Maui.Graphics.Font.Default;
+    }
+
+    const float ValueLabelWidth = 30f, ValueLabelHeight = 18f;   // 값 숫자(최대 3자리, 굵게 14) 한 개가 차지하는 크기
+    const float AxisLabelWidth = 52f;                            // "11/18"·"15:39" 한 개가 차지하는 폭 + 여유
+
+    /// <summary>
+    /// 겹치지 않는 글자 위치를 고른다. 먼저 꼭 보여 줄 점(must)을 넣고, 나머지 점은 왼쪽부터
+    /// 이미 고른 모든 점과 떨어져 있을 때(apart)만 넣는다. 꼭 보여 줄 점끼리도 겹치면 앞쪽(우선순위 높은) 것만 남긴다.
+    /// </summary>
+    static HashSet<int> PickLabels(IEnumerable<int> candidates, int[] must, Func<int, int, bool> apart)
+    {
+        var allowed = candidates.ToList();
+        var chosen = new HashSet<int>();
+        bool Fits(int i) => chosen.All(j => apart(i, j));
+        foreach (int i in must)
+            if (allowed.Contains(i) && !chosen.Contains(i) && Fits(i)) chosen.Add(i);
+        foreach (int i in allowed)
+            if (!chosen.Contains(i) && Fits(i)) chosen.Add(i);
+        return chosen;
     }
 }
 
