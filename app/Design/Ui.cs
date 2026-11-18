@@ -42,6 +42,20 @@ public static class Ui
         return h;
     }
 
+    /// <summary>
+    /// [아이콘] 글자 한 줄. 글자가 길면 다음 줄로 넘어간다.
+    /// (H()는 가로 폭 제한이 없어 긴 글자가 화면 오른쪽에서 잘린다 — 2026-11-18 측정 준비 안내 카드에서 확인)
+    /// </summary>
+    public static Grid IconLine(View icon, Label text, double spacing = 10)
+    {
+        var g = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = spacing };
+        icon.VerticalOptions = LayoutOptions.Start;
+        text.LineBreakMode = LineBreakMode.WordWrap;
+        g.Add(icon, 0, 0);
+        g.Add(text, 1, 0);
+        return g;
+    }
+
     public static Grid Columns(double spacing, params View[] children)
     {
         var g = new Grid { ColumnSpacing = spacing };

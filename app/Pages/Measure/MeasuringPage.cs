@@ -90,9 +90,9 @@ public sealed class MeasuringPage : WePage
 
         var help = Ui.Card(Ui.V(10,
                 Ui.Text("상황별 안내", 14, C.Ink, true),
-                Ui.H(10, Icons.Get("scan", 18, C.Body), Ui.Text("얼굴 이탈 시 · 얼굴을 원 안으로 맞춰 주세요.", 13, C.Body)),
-                Ui.H(10, Icons.Get("move", 18, C.Body), Ui.Text("호흡 측정 · 어깨·가슴을 아래 상자에 맞추고 움직이지 마세요.", 13, C.Body)),
-                Ui.H(10, Icons.Get("sun", 18, C.Body), Ui.Text("조명 변화 시 · 일정한 밝기를 유지해 주세요.", 13, C.Body)),
+                Ui.IconLine(Icons.Get("scan", 18, C.Body), Ui.Text("얼굴 이탈 시 · 얼굴을 원 안으로 맞춰 주세요.", 13, C.Body)),
+                Ui.IconLine(Icons.Get("move", 18, C.Body), Ui.Text("호흡 측정 · 휴대폰은 고정, 상자에는 어깨·가슴만 들어오게 하고 움직이지 마세요.", 13, C.Body)),
+                Ui.IconLine(Icons.Get("sun", 18, C.Body), Ui.Text("조명 변화 시 · 일정한 밝기를 유지해 주세요.", 13, C.Body)),
                 Ui.Text("현재 감지된 항목이 아닌, 상황별 도움말이에요.", 11, C.Body)),
             C.Surface, Colors.Transparent, 20, new Thickness(20, 18));
 

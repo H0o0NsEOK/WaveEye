@@ -6,6 +6,10 @@ namespace WaveEye.Pages;
 /// - 권한 꺼짐: 가이드 일러스트 + '카메라 접근이 꺼져 있어요'
 /// - 환경 부적합: 주황 가이드 + '측정 환경을 조정해 주세요'
 /// '측정 시작'은 기본으로 기기 안 실시간 측정(MeasuringPage)으로 간다.
+/// 실시간 측정은 '측정 시작'을 누르면 "정확하게 재려면"(휴대폰 고정 · 상자에는 어깨·가슴만 · 말하거나 움직이지 않기) 팝업을 띄운 뒤 시작한다.
+///   (처음에는 준비 화면 아래 카드로 넣었지만 카메라 화면이 커서 내려 보지 않게 됨 → 시작 직전 팝업으로, 2026-11-18 사용자 의견)
+///   2026-11-18 팀원 측정: 흔들리는 휴대폰 + 상자에 팔·배경이 많이 들어간 경우 호흡이 3번 모두 틀렸고(분당 20회 → 8.6 등),
+///   바닥에 고정하고 상자를 맞춘 경우는 직접 센 호흡과 분당 2회 이내로 맞았다.
 /// useServer = true(로고 7번 누르기로 들어온 숨은 흐름)면 영상 녹화 → 서버 분석(ServerMeasuringPage)으로 간다.
 /// 카메라 미리보기는 다음 화면과 똑같이 맞춘다(크기·비율·보조선이 달라 헷갈리지 않게):
 ///   - 실시간 측정: LiveCameraStage(얼굴 원 + 어깨·가슴 상자, 실시간 측정 화면과 같은 부품)
@@ -19,7 +23,7 @@ public sealed class PrepPage : WePage
     readonly ContentView visual = new();
     readonly ContentView status = new();
     readonly Label title = Ui.Title("나의 리듬을 확인할 준비", 24);
-    readonly Label subtitle = Ui.Body("밝은 곳에 앉아 카메라를 눈높이에 맞춰 주세요.");
+    readonly Label subtitle = Ui.Body("");
     readonly ActionButton start = new("측정 시작");
     readonly Label foot = Ui.FootNote("웰니스용 추정치이며, 의료 진단에 사용할 수 없어요.");
     bool checking;
@@ -27,6 +31,7 @@ public sealed class PrepPage : WePage
     public PrepPage(bool useServer = false)
     {
         this.useServer = useServer;
+        subtitle.Text = ReadySubtitle;
         if (useServer)
         {
             var server = new CameraPreview("얼굴은 가이드 안에 · 어깨는 편안하게");
@@ -37,7 +42,12 @@ public sealed class PrepPage : WePage
             var live = new LiveCameraStage();
             preview = live; previewView = live;
         }
-        start.Clicked += async (_, _) => await Nav.Push(useServer ? new ServerMeasuringPage() : new MeasuringPage());
+        start.Clicked += async (_, _) =>
+        {
+            if (useServer) { await Nav.Push(new ServerMeasuringPage()); return; }
+            if (!await Dialog.ConfirmAsync(this, "정확하게 재려면", TipsText, "측정 시작", "다시 맞추기")) return;
+            await Nav.Push(new MeasuringPage());
+        };
         start.Enabled = false;
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Eyebrow(useServer ? "01 / 환경 확인 · 서버 분석" : "01 / 환경 확인"), Ui.Gap(8), title, Ui.Gap(8), subtitle,
@@ -45,6 +55,19 @@ public sealed class PrepPage : WePage
         Content = Ui.Screen(Ui.TopBar(useServer ? "측정 준비 (서버 분석)" : "측정 준비", () => _ = Nav.Pop()), content, Ui.V(10, start, foot));
         visual.Content = previewView;
     }
+
+    /// <summary>준비 중·완료 화면의 부제목. 실시간 측정은 휴대폰을 세워 고정하라는 말을 함께 한다</summary>
+    string ReadySubtitle => useServer
+        ? "밝은 곳에 앉아 카메라를 눈높이에 맞춰 주세요."
+        : "밝은 곳에서 휴대폰을 세워 고정하고, 카메라를 눈높이에 맞춰 주세요.";
+
+    /// <summary>
+    /// 실시간 측정 시작 직전 팝업 내용. 결과를 가장 크게 바꾸는 촬영 습관 3가지(휴대폰 흔들림, 상자 안 팔·배경, 말·움직임).
+    /// </summary>
+    const string TipsText =
+        "• 휴대폰은 바닥이나 거치대에 세워 고정해 주세요. 손에 들면 흔들려서 호흡이 틀리게 나와요.\n\n" +
+        "• 아래 상자에는 어깨·가슴만 들어오게 해 주세요. 팔이나 배경이 많으면 정확도가 떨어져요.\n\n" +
+        "• 30초 동안 말하거나 움직이지 말고, 평소처럼 숨 쉬어 주세요.";
 
     /// <summary>준비 완료 안내: 실시간 측정은 원·상자, 서버 분석은 가이드·어깨에 맞추라고 안내한다.</summary>
     string FitHint => useServer ? "얼굴과 양쪽 어깨를 가이드에 맞춰 주세요" : "얼굴은 원에, 어깨·가슴은 아래 상자에 맞춰 주세요";
@@ -86,7 +109,7 @@ public sealed class PrepPage : WePage
     {
         string[] tips = useServer
             ? new[] { "정면을 바라봐 주세요", "얼굴 전체가 가이드 안에 들어오도록 해 주세요", "몸을 편안하게 유지해 주세요" }
-            : new[] { "정면을 바라봐 주세요", "얼굴은 원 안에, 어깨·가슴은 아래 상자에 들어오도록 해 주세요", "몸을 편안하게 유지해 주세요" };
+            : new[] { "정면을 바라봐 주세요", "얼굴은 원 안에, 어깨·가슴은 아래 상자에 들어오도록 해 주세요", "휴대폰을 세워 고정하고, 몸을 편안하게 유지해 주세요" };
         for (int i = 0; i < tips.Length; i++)
         {
             var num = new Border
@@ -106,7 +129,7 @@ public sealed class PrepPage : WePage
     {
         preview.WarnGuide = false;
         title.Text = "나의 리듬을 확인할 준비";
-        subtitle.Text = "밝은 곳에 앉아 카메라를 눈높이에 맞춰 주세요.";
+        subtitle.Text = ReadySubtitle;
         status.Content = Ui.StatusCard("refresh", "촬영 환경을 확인하고 있어요", "잠시 정면을 바라봐 주세요.");
         start.Enabled = false;
         foot.Text = "웰니스용 추정치이며, 의료 진단에 사용할 수 없어요.";
@@ -116,19 +139,22 @@ public sealed class PrepPage : WePage
     {
         preview.WarnGuide = false;
         title.Text = "나의 리듬을 확인할 준비";
-        subtitle.Text = "밝은 곳에 앉아 카메라를 눈높이에 맞춰 주세요.";
+        subtitle.Text = ReadySubtitle;
         var lightRow = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 12 };
         lightRow.Add(Icons.Get("sun", 26, C.Teal), 0, 0);
         var lightLabel = Ui.Text("조도 상태", 15, C.Ink, true);
         lightLabel.VerticalOptions = LayoutOptions.Center;
         lightRow.Add(lightLabel, 1, 0);
         lightRow.Add(Ui.Badge(light == LightingLevel.Ok ? "양호" : "확인됨", C.Teal, C.Mint), 2, 0);
-        status.Content = Ui.V(18,
-            Ui.StatusCard("check-circle", "측정할 준비가 되었어요", "조명 충분 · " + FitHint),
-            lightRow,
-            Ui.Body(useServer
-                ? "얼굴 전체와 양쪽 어깨가 보이도록 맞춘 뒤, 정면을 바라보고 몸을 편안하게 유지해 주세요."
-                : "다음 측정 화면도 지금과 같은 원과 상자가 보여요. 지금 맞춘 자세 그대로 정면을 바라보고 몸을 편안하게 유지해 주세요."));
+        status.Content = useServer
+            ? Ui.V(18,
+                Ui.StatusCard("check-circle", "측정할 준비가 되었어요", "조명 충분 · " + FitHint),
+                lightRow,
+                Ui.Body("얼굴 전체와 양쪽 어깨가 보이도록 맞춘 뒤, 정면을 바라보고 몸을 편안하게 유지해 주세요."))
+            : Ui.V(18,
+                Ui.StatusCard("check-circle", "측정할 준비가 되었어요", "조명 충분 · " + FitHint),
+                lightRow,
+                Ui.Body("다음 측정 화면도 지금과 같은 원과 상자가 보여요. 지금 맞춘 자세 그대로 측정을 시작해 주세요."));
         start.Enabled = true;
         foot.Text = "웰니스용 추정치이며, 의료 진단에 사용할 수 없어요.";
     }
