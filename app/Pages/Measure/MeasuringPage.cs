@@ -7,6 +7,7 @@ using LiveRateMonitor = WaveEye.Analysis.LiveRateMonitor;
 using LiveReading = WaveEye.Analysis.LiveReading;
 using LiveStatus = WaveEye.Analysis.LiveStatus;
 using LiveValue = WaveEye.Analysis.LiveValue;
+using LiveWave = WaveEye.Analysis.LiveWave;
 
 namespace WaveEye.Pages;
 
@@ -18,7 +19,8 @@ namespace WaveEye.Pages;
 /// 를 기록기(OnDeviceRecorder)에 넣는다. 기록기는 ②를 녹화하면서 바로 가슴 움직임 숫자로 바꿔 둔다.
 /// 30초가 차면 AppServices.Analysis(DeviceAnalysisService)가 분석 라이브러리(shared/WaveEye.Analysis)로 계산하고
 /// 서버에 결과를 저장한다(POST /measurements DEVICE → device-result). 그래서 기록·추이에 서버 분석 결과와 똑같이 남는다.
-/// 측정 중에는 1초마다 최근 구간으로 심박수(8초부터)·호흡수(13초부터)를 미리 계산해 보여 준다(LiveRateMonitor, 참고용·저장 안 함).
+/// 측정 중에는 1초마다 최근 구간으로 심박수(5초 흐린 숫자, 8초부터 진한 숫자)·호흡수(13초부터)를 미리 계산해 보여 주고(LiveRateMonitor),
+/// 0.2초마다 맥박·호흡 파형을 그린다(LiveWave, 맥박 2.5초·호흡 4초부터). 모두 참고용이며 저장하지 않는다.
 /// 예전 서버 분석 흐름(녹화 → 업로드 → 분석 서버)은 ServerMeasuringPage(로고 7번 누르기)에 있다.
 /// 화면 구성: 가을(proto/on-device e3b4dc4), 계산·서버 저장 연결: 백엔드 담당(2026-11-16).
 /// </summary>
@@ -28,6 +30,7 @@ public sealed class MeasuringPage : WePage
     const int FirstFrameTimeoutSec = 6;        // 카메라를 켠 뒤 이 시간 안에 첫 프레임이 없으면 준비 화면으로
     const int StallExtraSec = 10;              // 30초 + 이 시간이 지나도 끝나지 않으면(프레임이 멈춤) 모은 값으로 계산
     const int LiveEveryMs = 1000;              // 실시간 심박수·호흡수 계산 간격
+    const int WaveEveryMs = 200;               // 실시간 파형 갱신 간격(초당 5번, 계산 수 ms)
 
     // 카메라 화면 + 얼굴 원·가슴 상자: 측정 준비 화면(PrepPage)과 같은 부품이라 크기·보조선이 똑같다
     readonly LiveCameraStage stage = new();
@@ -44,8 +47,11 @@ public sealed class MeasuringPage : WePage
     readonly LiveRateMonitor live = new();
     readonly Label hrLive = LiveNumber(), rrLive = LiveNumber();
     readonly Label hrLiveNote = LiveNote(), rrLiveNote = LiveNote();
+    readonly LiveWaveLine hrWave = new(C.CameraGuide, 12), rrWave = new(C.CameraGuide, 12);
     int liveBusy;                              // 1 = 계산 중(Interlocked)
     long lastLiveMs = -LiveEveryMs;
+    int waveBusy;
+    long lastWaveMs = -WaveEveryMs;
     readonly Label analyzingText = Ui.Text("측정 결과를 계산하고 있어요", 18, C.Ink, true, 1.3, TextAlignment.Center);
 
     readonly Stopwatch clock = Stopwatch.StartNew();
@@ -92,11 +98,14 @@ public sealed class MeasuringPage : WePage
 
         // 실시간 값은 카메라 화면 위쪽(머리 위 빈 곳)에 반투명 표시로 올린다.
         // 카메라 아래에 카드로 두면 화면이 길어져 진행률 막대나 숫자가 "측정 중단" 버튼에 가려졌다(2026-11-18 실기기 확인)
-        var liveRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 8, Margin = new Thickness(12, 12, 12, 0), InputTransparent = true };
-        liveRow.Add(LivePill("heart", "심박", hrLive, hrLiveNote, LayoutOptions.Start), 0, 0);
-        liveRow.Add(LivePill("wind", "호흡", rrLive, rrLiveNote, LayoutOptions.End), 1, 0);
+        // 표시 아래에 파형을 붙여 숫자가 나오기 전부터 "신호를 잡고 있다"는 것을 보여 준다.
+        // 높이는 얼굴 원 위 여백(56) 안에 들어가게: 위 여백 6 + 표시 약 47(파형 12). 폭은 150으로 고정해 숫자가 바뀌어도 크기가 그대로이고,
+        // 두 표시 사이를 띄워 하나로 붙어 보이지 않게 한다(2026-11-18 실기기 화면: 폭 156·파형 16이면 가운데가 붙고 얼굴 원 위쪽을 살짝 가림)
+        var liveRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 12, Margin = new Thickness(12, 6, 12, 0), InputTransparent = true };
+        liveRow.Add(LivePill("heart", "심박", hrLive, hrLiveNote, hrWave, LayoutOptions.Start), 0, 0);
+        liveRow.Add(LivePill("wind", "호흡", rrLive, rrLiveNote, rrWave, LayoutOptions.End), 1, 0);
         stage.AddTopOverlay(liveRow);
-        ShowLive(new LiveReading(LiveValue.Collecting(live.Options.HrStartSec), LiveValue.Collecting(live.Options.RrStartSec)), 0);
+        ShowLive(new LiveReading(LiveValue.Collecting(live.Options.HrPreviewSec), LiveValue.Collecting(live.Options.RrStartSec)), 0);
 
         var content = Ui.V(0,
             Ui.Gap(8), head, Ui.Gap(14), stage, Ui.Gap(14), progressHead, Ui.Gap(8), bar, Ui.Gap(8),
@@ -130,11 +139,11 @@ public sealed class MeasuringPage : WePage
         signalBadge.Content = ok ? Ui.Badge("양호", C.Teal, C.Mint) : Ui.Badge("확인 필요", C.Amber, C.AmberBg);
     }
 
-    static Label LiveNumber() => Ui.Text("", 20, Colors.White, true, 1.0);
+    static Label LiveNumber() => Ui.Text("", 18, Colors.White, true, 1.0);
     static Label LiveNote() => Ui.Text("", 12, Colors.White, false, 1.0);
 
-    /// <summary>카메라 위 실시간 값 표시 하나: [아이콘] 심박 77 BPM. 값이 없을 때는 숫자 대신 상태(3초 후, 세는 중 등)</summary>
-    static View LivePill(string icon, string name, Label number, Label note, LayoutOptions align)
+    /// <summary>카메라 위 실시간 값 표시 하나: [아이콘] 심박 77 BPM + 아래 파형. 값이 없을 때는 숫자 대신 상태(3초 후, 세는 중 등)</summary>
+    static View LivePill(string icon, string name, Label number, Label note, LiveWaveLine wave, LayoutOptions align)
     {
         var title = Ui.Text(name, 12, Colors.White, true, 1.0);
         foreach (var l in new[] { title, number, note }) l.VerticalOptions = LayoutOptions.Center;
@@ -146,17 +155,18 @@ public sealed class MeasuringPage : WePage
         var row = Ui.H(5, glyph, title, number, note);
         return new Border
         {
-            Content = row,
+            Content = Ui.V(2, row, wave),
             BackgroundColor = C.DarkBand,
             StrokeThickness = 0,
-            StrokeShape = new MShapes.RoundRectangle { CornerRadius = 15 },
-            Padding = new Thickness(11, 6),
+            StrokeShape = new MShapes.RoundRectangle { CornerRadius = 14 },
+            Padding = new Thickness(10, 4, 10, 5),
+            WidthRequest = 150,
             HorizontalOptions = align,
         };
     }
 
     /// <summary>
-    /// 실시간 값 표시. 값 → "77 BPM", 아직 모으는 중 → "3초 후", 믿기 어려움 → 짧은 이유.
+    /// 실시간 값 표시. 값 → "77 BPM", 미리 보기(심박 5~8초) → 흐린 "77 추정 중", 아직 모으는 중 → "3초 후", 믿기 어려움 → 짧은 이유.
     /// 호흡은 구간이 20초가 차기 전(측정 20초 전)에는 아직 숫자를 못 낸 것을 "세는 중"으로 안내한다:
     /// 느린 호흡(분당 9회 = 약 7초에 1번)은 13초에 2번도 안 쌓여, 대역 아래 끝(7.2) 근처 값(7.4~7.6)이 나와 범위(8~28) 밖으로 숨겨진다
     /// (2026-11-18 실기기 2회, 최종 RR 9.1).
@@ -169,12 +179,14 @@ public sealed class MeasuringPage : WePage
 
         static void ShowOne(LiveValue v, Label number, Label note, string unit, string roiHint, string unclearHint)
         {
-            bool hasValue = v.Status == LiveStatus.Value;
+            bool hasValue = v.Status is LiveStatus.Value or LiveStatus.Preview;
             number.IsVisible = hasValue;
             number.Text = hasValue ? v.Bpm!.Value.ToString() : "";
+            number.TextColor = v.Status == LiveStatus.Preview ? Colors.White.WithAlpha(0.55f) : Colors.White;
             note.Text = v.Status switch
             {
                 LiveStatus.Value => unit,
+                LiveStatus.Preview => "추정 중",
                 LiveStatus.Unclear => v.Reason == WaveEye.Analysis.HoldReason.RoiLost ? roiHint : unclearHint,
                 _ => $"{Math.Max(v.SecondsLeft, 1)}초 후",
             };
@@ -211,14 +223,49 @@ public sealed class MeasuringPage : WePage
         });
     }
 
-    /// <summary>실시간 값 확인용 기록(logcat 태그 WaveEye/live). 숫자만 남긴다.</summary>
+    /// <summary>
+    /// 0.2초마다 맥박·호흡 파형을 다시 그린다(계산 수 ms, 화면 스레드 밖). 앞 계산이 끝나지 않았으면 건너뛴다.
+    /// </summary>
+    void RequestWave(long now)
+    {
+        if (now - lastWaveMs < WaveEveryMs) return;
+        if (Interlocked.CompareExchange(ref waveBusy, 1, 0) != 0) return;
+        lastWaveMs = now;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var recent = recorder.SnapshotRecent(LiveWave.SnapshotSec);
+                var pulse = LiveWave.Pulse(recent, 90);
+                var breath = LiveWave.Breath(recent, 90);
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    if (finished) return;
+                    hrWave.SetValues(pulse);
+                    rrWave.SetValues(breath);
+                });
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[WaveEye] live wave failed: {ex}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref waveBusy, 0);
+            }
+        });
+    }
+
+    /// <summary>실시간 값 확인용 기록(logcat 태그 WaveEye/live). 숫자만 남긴다. "뚜렷" = 리듬 뚜렷함(기준: 심박 0.62/0.55, 호흡 0.70)</summary>
     static void LogLive(double elapsed, LiveReading r, long ms)
     {
+        static string D(LiveValue v) => $"이번 {(v.Raw is { } raw ? raw.ToString("0.0") : "-")}, 뚜렷 {(v.Ratio is { } q ? q.ToString("0.00") : "-")}";
         static string S(LiveValue v) => v.Status switch
         {
-            LiveStatus.Value => $"{v.Bpm}(이번 {v.Raw:0.0})",
-            LiveStatus.Unclear => $"--({v.Reason}, 이번 {(v.Raw is { } raw ? raw.ToString("0.0") : "-")})",
-            _ => "대기",
+            LiveStatus.Value => $"{v.Bpm}({(v.Held ? $"유지 {v.Reason}, " : "")}{D(v)})",
+            LiveStatus.Preview => $"~{v.Bpm}({(v.Held ? $"유지 {v.Reason}, " : "")}{D(v)})",
+            LiveStatus.Unclear => $"--({v.Reason}, {D(v)})",
+            _ => v.Ratio is null ? "대기" : $"대기({v.Reason}, {D(v)})",
         };
         global::Android.Util.Log.Info("WaveEye/live", $"{elapsed:0.0}초: 심박 {S(r.Hr)} · 호흡 {S(r.Rr)} · 계산 {ms}ms");
     }
@@ -322,6 +369,7 @@ public sealed class MeasuringPage : WePage
         {
             UpdateProgress(Math.Clamp(recorder.ElapsedSeconds / MeasurementConfig.DurationSeconds, 0, 1));
             RequestLive(now);
+            RequestWave(now);
             // 프레임이 멈춰 기록기가 스스로 끝나지 못하면, 모은 값으로 끝낸다(25초 미만이면 분석 서비스가 "끊김" 안내)
             // FinishAsync가 기록기를 멈추고 모은 값을 꺼낸다(Cancel은 모은 값을 버리므로 여기서 쓰지 않는다)
             if (now - recordStartMs > (MeasurementConfig.DurationSeconds + StallExtraSec) * 1000L)

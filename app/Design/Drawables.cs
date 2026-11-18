@@ -121,6 +121,60 @@ public sealed class CameraGuideOverlay : GraphicsView, IDrawable
     }
 }
 
+/// <summary>
+/// 측정 중 실시간 파형(맥박·호흡). 값은 -1~1(위가 +), NaN 칸은 그리지 않는다(아직 채워지지 않은 왼쪽).
+/// 값이 없으면 흐린 가운데 선만 그린다. 실제 신호를 그대로 그린다(WaveEye.Analysis.LiveWave).
+/// </summary>
+public sealed class LiveWaveLine : GraphicsView, IDrawable
+{
+    readonly Color color;
+    float[]? values;
+
+    public LiveWaveLine(Color color, double height = 16)
+    {
+        this.color = color;
+        Drawable = this;
+        HeightRequest = height;
+        BackgroundColor = Colors.Transparent;
+        InputTransparent = true;
+    }
+
+    public void SetValues(float[]? v)
+    {
+        values = v;
+        Invalidate();
+    }
+
+    public void Draw(ICanvas canvas, RectF r)
+    {
+        float mid = r.Height / 2f;
+        var v = values;
+        if (v is null || v.Length < 2)
+        {
+            canvas.StrokeColor = color.WithAlpha(0.35f);
+            canvas.StrokeSize = 1;
+            canvas.StrokeDashPattern = [3, 3];
+            canvas.DrawLine(0, mid, r.Width, mid);
+            return;
+        }
+        float amp = r.Height * 0.42f;
+        var p = new PathF();
+        bool open = false;
+        for (int i = 0; i < v.Length; i++)
+        {
+            if (float.IsNaN(v[i])) { open = false; continue; }
+            float x = r.Width * i / (v.Length - 1);
+            float y = mid - v[i] * amp;
+            if (!open) { p.MoveTo(x, y); open = true; } else p.LineTo(x, y);
+        }
+        canvas.StrokeColor = color;
+        canvas.StrokeSize = 1.6f;
+        canvas.StrokeLineCap = LineCap.Round;
+        canvas.StrokeLineJoin = LineJoin.Round;
+        canvas.DrawPath(p);
+    }
+}
+
 /// <summary>측정 결과의 '측정 구간 신호' 파형(개념도).</summary>
 public sealed class WaveView : GraphicsView, IDrawable
 {
