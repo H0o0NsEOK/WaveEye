@@ -30,6 +30,8 @@ public class PlacesTests
           <latitude>37.5672818668855</latitude><longitude>126.978921749794</longitude><startTime>0900</startTime></item>
         <item><cnt>7672</cnt><distance>0.30</distance><dutyAddr>서울특별시 중구 어딘가</dutyAddr><dutyDivName>약국</dutyDivName>
           <dutyName>시간없는약국</dutyName><hpid>C0000003</hpid><latitude>37.5690</latitude><longitude>126.9790</longitude></item>
+        <item><cnt>7672</cnt><distance>0.05</distance><dutyAddr>좌표 없음</dutyAddr><dutyDivName>약국</dutyDivName>
+          <dutyName>좌표없는약국</dutyName><hpid>C0000004</hpid><startTime>0900</startTime><endTime>1800</endTime></item>
         </items><numOfRows>20</numOfRows><pageNo>1</pageNo><totalCount>7672</totalCount></body></response>
         """;
 
@@ -57,17 +59,18 @@ public class PlacesTests
 
     private static readonly DateTimeOffset KoreaAfternoon = new(2026, 11, 19, 15, 40, 0, TimeSpan.FromHours(9));   // 목요일 15:40
 
-    private static (PlacesService Service, FakeHandler Handler) Create(string body, string key = Key, DateTimeOffset? now = null, HttpStatusCode status = HttpStatusCode.OK)
+    private static (PlacesService Service, FakeHandler Handler) Create(string body, string key = Key, DateTimeOffset? now = null, HttpStatusCode status = HttpStatusCode.OK, string kakaoJsKey = "kakao-js-key")
     {
         var options = Microsoft.Extensions.Options.Options.Create(new PublicDataOptions { ServiceKey = key, MaxResults = 20, CacheMinutes = 5 });
         var handler = new FakeHandler(body, status);
         var client = new MedicalPlacesClient(new HttpClient(handler), options);
-        var service = new PlacesService(client, new MemoryCache(new MemoryCacheOptions()), options,
+        var kakao = Microsoft.Extensions.Options.Options.Create(new KakaoOptions { JavaScriptKey = kakaoJsKey });
+        var service = new PlacesService(client, new MemoryCache(new MemoryCacheOptions()), options, kakao,
             new FixedTime(now ?? KoreaAfternoon), NullLogger<PlacesService>.Instance);
         return (service, handler);
     }
 
-    private static NearbyPlacesRequest Req(string? type = "PHARMACY", double? lat = 37.5665, double? lon = 126.9780, bool openNow = false) =>
+    private static NearbyPlacesRequest Req(string? type = "pharmacy", double? lat = 37.5665, double? lon = 126.9780, bool openNow = false) =>
         new() { Type = type, Latitude = lat, Longitude = lon, OpenNow = openNow };
 
     [Fact]
@@ -76,21 +79,21 @@ public class PlacesTests
         var (service, _) = Create(PharmacyXml);
         var res = await service.FindNearbyAsync(Req(), CancellationToken.None);
 
-        Assert.Equal("PHARMACY", res.Type);
+        Assert.Equal("pharmacy", res.Type);
         Assert.Equal(PlacesService.Source, res.Source);
-        Assert.Equal(["청실약국", "늦게까지약국", "시간없는약국"], res.Places.Select(p => p.Name).ToArray());   // 거리 다시 계산 후 정렬
+        Assert.Equal(["청실약국", "늦게까지약국", "시간없는약국"], res.Items.Select(p => p.Name).ToArray());   // 거리 다시 계산 후 정렬, 좌표 없는 곳은 뺌
 
-        var first = res.Places[0];
+        var first = res.Items[0];
         Assert.Equal("C1110693", first.Id);
         Assert.Equal("02-3789-6953", first.Phone);
-        Assert.InRange(first.DistanceM, 100, 140);   // 서울시청에서 약 120m
-        Assert.Equal(new PlaceHours("09:00", "19:00"), first.TodayHours);
+        Assert.InRange(first.DistanceKm, 0.10, 0.14);   // 서울시청에서 약 120m
+        Assert.Equal("09:00~19:00", first.TodayHours);
         Assert.Equal("OPEN", first.OpenStatus);       // 15:40
 
-        Assert.Equal(new PlaceHours("18:00", "02:00"), res.Places[1].TodayHours);   // 2600 = 다음 날 02:00
-        Assert.Equal("CLOSED", res.Places[1].OpenStatus);
-        Assert.Null(res.Places[2].TodayHours);
-        Assert.Equal("UNKNOWN", res.Places[2].OpenStatus);
+        Assert.Equal("18:00~02:00", res.Items[1].TodayHours);   // 2600 = 다음 날 02:00
+        Assert.Equal("CLOSED", res.Items[1].OpenStatus);
+        Assert.Null(res.Items[2].TodayHours);
+        Assert.Equal("UNKNOWN", res.Items[2].OpenStatus);
         Assert.Equal(TimeSpan.FromHours(9), res.CheckedAt.Offset);   // 한국 시간으로 돌려준다
     }
 
@@ -99,16 +102,16 @@ public class PlacesTests
     {
         var (service, _) = Create(PharmacyXml, now: new DateTimeOffset(2026, 11, 19, 23, 30, 0, TimeSpan.FromHours(9)));
         var res = await service.FindNearbyAsync(Req(openNow: true), CancellationToken.None);
-        Assert.Equal(["늦게까지약국"], res.Places.Select(p => p.Name).ToArray());
+        Assert.Equal(["늦게까지약국"], res.Items.Select(p => p.Name).ToArray());
     }
 
     [Fact]
     public async Task 응급실은_외래_시간을_보여_주지_않고_항상_운영으로_표시한다()
     {
         var (service, _) = Create(PharmacyXml);
-        var res = await service.FindNearbyAsync(Req("emergency"), CancellationToken.None);
-        Assert.Equal("EMERGENCY", res.Type);
-        Assert.All(res.Places, p => { Assert.Equal("ALWAYS", p.OpenStatus); Assert.Null(p.TodayHours); });
+        var res = await service.FindNearbyAsync(Req("EMERGENCY"), CancellationToken.None);   // 대소문자 구분 없음
+        Assert.Equal("emergency", res.Type);
+        Assert.All(res.Items, p => { Assert.Equal("ALWAYS", p.OpenStatus); Assert.Null(p.TodayHours); });
     }
 
     [Fact]
@@ -131,8 +134,8 @@ public class PlacesTests
     public async Task 종류가_다르면_따로_부른다()
     {
         var (service, handler) = Create(PharmacyXml);
-        await service.FindNearbyAsync(Req("PHARMACY"), CancellationToken.None);
-        await service.FindNearbyAsync(Req("HOSPITAL"), CancellationToken.None);
+        await service.FindNearbyAsync(Req("pharmacy"), CancellationToken.None);
+        await service.FindNearbyAsync(Req("hospital"), CancellationToken.None);
         Assert.Equal(2, handler.Requests.Count);
         Assert.Contains("HsptlAsembySearchService/getHsptlMdcncLcinfoInqire", handler.Requests[1].AbsolutePath);
     }
@@ -164,13 +167,22 @@ public class PlacesTests
     }
 
     [Fact]
-    public async Task 서버에_키가_없으면_503_PLACES_UNAVAILABLE()
+    public async Task 서버에_공공데이터_키가_없으면_503_PLACES_NOT_CONFIGURED()
     {
         var (service, handler) = Create(PharmacyXml, key: "");
         var ex = await Assert.ThrowsAsync<ApiException>(() => service.FindNearbyAsync(Req(), CancellationToken.None));
         Assert.Equal(503, ex.StatusCode);
-        Assert.Equal("PLACES_UNAVAILABLE", ex.Code);
+        Assert.Equal("PLACES_NOT_CONFIGURED", ex.Code);
         Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public void 지도_설정은_카카오_JavaScript_키를_주고_없으면_PLACES_NOT_CONFIGURED()
+    {
+        Assert.Equal("kakao-js-key", Create(PharmacyXml).Service.GetConfig().KakaoJavaScriptKey);
+        var ex = Assert.Throws<ApiException>(() => Create(PharmacyXml, kakaoJsKey: " ").Service.GetConfig());
+        Assert.Equal(503, ex.StatusCode);
+        Assert.Equal("PLACES_NOT_CONFIGURED", ex.Code);
     }
 
     [Fact]
@@ -247,5 +259,16 @@ public class PlacesTests
         Assert.Equal(20, options.MaxResults);
         Assert.Equal(5, options.CacheMinutes);
         Assert.Equal("", options.ServiceKey);
+        Assert.Equal("", TestHelpers.LoadOptions<KakaoOptions>(KakaoOptions.SectionName).JavaScriptKey);
+    }
+
+    [Fact]
+    public void 응답_모양이_앱의_PlaceItem과_같다()
+    {
+        // 앱(app/Services/Places.cs)이 같은 이름으로 읽는다. 한쪽만 바꾸면 지도 탭이 깨진다
+        var names = typeof(PlaceResponse).GetProperties().Select(p => p.Name).ToHashSet();
+        foreach (var n in new[] { "Id", "Name", "Kind", "Address", "Phone", "Latitude", "Longitude", "DistanceKm", "OpenStatus", "TodayHours" })
+            Assert.Contains(n, names);
+        Assert.Contains("Items", typeof(NearbyPlacesResponse).GetProperties().Select(p => p.Name));
     }
 }

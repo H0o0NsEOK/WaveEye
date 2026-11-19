@@ -8,17 +8,22 @@ using WaveEye.Api.Options;
 namespace WaveEye.Api.Services;
 
 /// <summary>
-/// 주변 병원·약국·응급실 찾기(POST /places/nearby).
+/// 주변 병원·약국·응급실 찾기(앱 지도 탭: GET /places/config, POST /places/nearby).
 ///   ① 종류·좌표 검사 → ② 좌표를 약 100m 단위(소수점 3자리)로 반올림 → ③ 같은 동네·종류 결과가 메모리에 있으면 그대로(5분)
 ///   → ④ 없으면 공공 API 호출 → ⑤ 요청 위치에서 거리 다시 계산·정렬, 지금(한국 시간) 영업 중인지 계산.
 ///
 /// 위치 보호: 위치는 DB와 로그에 남기지 않는다. 공공 API와 캐시 키에는 반올림한 좌표만 쓰고,
 /// 정확한 좌표는 이 요청 처리 중 거리 계산에만 쓰고 버린다.
+///
+/// 2026-11-19 가을의 지도 탭 서버 구현(GET /places/nearby)과 합침: 응답 모양(items·distanceKm·todayHours 문자열),
+/// /places/config(카카오 지도 키), 키 없음 = PLACES_NOT_CONFIGURED는 가을 쪽을, 위치를 본문으로 받기·로그 끄기·
+/// 정확한 위치로 거리 계산·자정 넘김 처리는 이쪽을 따른다. 거리 제한(5km)은 두지 않는다(응급실은 더 멀 수 있음).
 /// </summary>
 public class PlacesService(
     MedicalPlacesClient client,
     IMemoryCache cache,
     IOptions<PublicDataOptions> options,
+    IOptions<KakaoOptions> kakaoOptions,
     TimeProvider time,
     ILogger<PlacesService> logger)
 {
@@ -26,6 +31,18 @@ public class PlacesService(
 
     private static readonly TimeZoneInfo Korea = TimeZoneInfo.FindSystemTimeZoneById("Asia/Seoul");
     private readonly PublicDataOptions _options = options.Value;
+
+    /// <summary>앱 지도 탭이 카카오 지도를 그릴 JavaScript 키. 설정이 없으면 503 PLACES_NOT_CONFIGURED</summary>
+    public PlacesConfigResponse GetConfig()
+    {
+        string key = kakaoOptions.Value.JavaScriptKey;
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            logger.LogWarning("Kakao:JavaScriptKey가 비어 있어 지도 탭이 지도를 그릴 수 없습니다.");
+            throw NotConfigured();
+        }
+        return new PlacesConfigResponse(key.Trim());
+    }
 
     public async Task<NearbyPlacesResponse> FindNearbyAsync(NearbyPlacesRequest request, CancellationToken ct)
     {
@@ -35,7 +52,7 @@ public class PlacesService(
         if (!client.IsConfigured)
         {
             logger.LogWarning("PublicData:ServiceKey가 비어 있어 주변 병원·약국 찾기를 할 수 없습니다.");
-            throw Unavailable();
+            throw NotConfigured();
         }
 
         double roundLat = Math.Round(lat, 3), roundLon = Math.Round(lon, 3);
@@ -65,12 +82,13 @@ public class PlacesService(
         var nowKorea = TimeZoneInfo.ConvertTime(time.GetUtcNow(), Korea);
         int nowMinutes = nowKorea.Hour * 60 + nowKorea.Minute;
         var places = raw
+            .Where(p => p.Latitude is not null && p.Longitude is not null)   // 좌표가 없으면 지도 마커·길찾기를 할 수 없다
             .Select(p => ToResponse(type, p, lat, lon, nowMinutes))
             .Where(p => !request.OpenNow || p.OpenStatus is "OPEN" or "ALWAYS")
-            .OrderBy(p => p.DistanceM)
+            .OrderBy(p => p.DistanceKm)
             .ToList();
 
-        return new NearbyPlacesResponse(ToCode(type), places, nowKorea, Source);
+        return new NearbyPlacesResponse(ToCode(type), nowKorea, Source, places);
     }
 
     internal static PlaceType ParseType(string? value) => value?.Trim().ToUpperInvariant() switch
@@ -78,14 +96,14 @@ public class PlacesService(
         "PHARMACY" => PlaceType.Pharmacy,
         "HOSPITAL" => PlaceType.Hospital,
         "EMERGENCY" => PlaceType.Emergency,
-        _ => throw ApiException.BadRequest("INVALID_PLACE_TYPE", "type은 PHARMACY, HOSPITAL, EMERGENCY 중 하나여야 합니다."),
+        _ => throw ApiException.BadRequest("INVALID_PLACE_TYPE", "type은 hospital, pharmacy, emergency 중 하나여야 합니다."),
     };
 
     internal static string ToCode(PlaceType type) => type switch
     {
-        PlaceType.Pharmacy => "PHARMACY",
-        PlaceType.Hospital => "HOSPITAL",
-        _ => "EMERGENCY",
+        PlaceType.Pharmacy => "pharmacy",
+        PlaceType.Hospital => "hospital",
+        _ => "emergency",
     };
 
     /// <summary>한국 범위(위도 33~39, 경도 124~132)의 좌표만 받는다. 공공 API가 국내 기관만 다루기 때문</summary>
@@ -100,13 +118,13 @@ public class PlacesService(
         return (lat, lon);
     }
 
+    /// <summary>좌표가 있는 곳만 넘어온다(위에서 걸렀음)</summary>
     private static PlaceResponse ToResponse(PlaceType type, RawPlace p, double lat, double lon, int nowMinutes)
     {
-        int distanceM = p.Latitude is { } plat && p.Longitude is { } plon
-            ? (int)Math.Round(DistanceMeters(lat, lon, plat, plon))
-            : (int)Math.Round((p.DistanceKm ?? 0) * 1000);
+        double plat = p.Latitude!.Value, plon = p.Longitude!.Value;
+        double distanceKm = Math.Round(DistanceMeters(lat, lon, plat, plon) / 1000, 2);
 
-        PlaceHours? hours = null;
+        string? hours = null;
         string status;
         if (type == PlaceType.Emergency)
         {
@@ -119,11 +137,11 @@ public class PlacesService(
             var end = ParseHhmm(p.EndTime);
             if (start is { } s && end is { } e)
             {
-                hours = new PlaceHours(FormatMinutes(s), FormatMinutes(e));
+                hours = $"{FormatMinutes(s)}~{FormatMinutes(e)}";
             }
             status = OpenStatus(start, end, nowMinutes);
         }
-        return new PlaceResponse(p.Id, p.Name, p.Kind, p.Address, p.Phone, distanceM, p.Latitude, p.Longitude, hours, status);
+        return new PlaceResponse(p.Id, p.Name, p.Kind, p.Address, p.Phone, plat, plon, distanceKm, status, hours);
     }
 
     /// <summary>
@@ -166,6 +184,9 @@ public class PlacesService(
                  + Math.Cos(lat1 * Math.PI / 180) * Math.Cos(lat2 * Math.PI / 180) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
         return 2 * R * Math.Asin(Math.Sqrt(a));
     }
+
+    private static ApiException NotConfigured() =>
+        ApiException.ServiceUnavailable("PLACES_NOT_CONFIGURED", "주변 병원·약국 찾기가 아직 준비되지 않았습니다(서버 설정 필요).");
 
     private static ApiException Unavailable() =>
         ApiException.ServiceUnavailable("PLACES_UNAVAILABLE", "지금은 주변 병원·약국 정보를 불러올 수 없습니다. 잠시 후 다시 시도해 주세요.");
