@@ -28,10 +28,38 @@ public sealed class RecordDetailPage : WePage
             Ui.Gap(14), quality, Ui.Gap(12), signal, Ui.Gap(16),
             Ui.Body("의료 진단이 아닌 카메라 기반 추정 기록입니다. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
+        // 한 줄에 [삭제(빨강)] [추이 분석 보기(파랑)]를 반씩. 약관("사용자가 삭제하거나 탈퇴할 때까지 보관")대로 저장한 기록도 지울 수 있게(2026-11-19)
         var bottom = Ui.V(10,
-            new ActionButton("추이 분석 보기").OnClick(() => _ = Nav.Push(new TrendPage())),
+            Ui.Columns(10,
+                new ActionButton("삭제").AsDanger().OnClick(() => _ = DeleteAsync()),
+                new ActionButton("추이 분석 보기").OnClick(() => _ = Nav.Push(new TrendPage()))),
             new ActionButton("기록 목록으로 돌아가기", false).OnClick(() => _ = MainTabsPage.GoHomeAsync(MainTabsPage.TabHistory)));
         Content = Ui.Screen(Ui.TopBar("측정 기록 상세", () => _ = Nav.Pop()), content, bottom);
+    }
+
+    bool deleting;
+
+    /// <summary>
+    /// 기록 삭제: 빨간 확인 팝업 → 서버 삭제(DELETE /measurements/{id}, 소프트 삭제) → 기록 탭으로.
+    /// 실패하면 기록은 그대로 두고 알려 준다(다시 누를 수 있게).
+    /// </summary>
+    async Task DeleteAsync()
+    {
+        if (deleting) return;
+        if (!await Dialog.ConfirmAsync(this, "이 기록을 삭제할까요?",
+                "삭제한 기록은 되돌릴 수 없어요. 추이 분석과 리포트에서도 빠져요.", "삭제", "취소", DialogTone.Danger)) return;
+        deleting = true;
+        try
+        {
+            await AppServices.Records.DeleteAsync(AppServices.UserEmail, record);
+            await MainTabsPage.GoHomeAsync(MainTabsPage.TabHistory);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[WaveEye] record delete failed: {ex.Message}");
+            await Notify("삭제하지 못했어요", "인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
+        }
+        finally { deleting = false; }
     }
 
     void RenderMetrics()

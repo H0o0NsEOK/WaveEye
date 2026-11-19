@@ -466,7 +466,9 @@ public sealed class MeasuringPage : WePage
     async Task ConfirmStopAsync()
     {
         if (finished) return;
-        var choice = await Dialog.ChooseAsync(this, "측정을 중단할까요?", null, "계속 측정하기", "처음부터 다시 측정", "홈으로 이동");
+        // 고르는 동안에도 측정은 멈추지 않는다(멈췄다 이으면 중간이 빈다). 30초가 끝나면 결과 화면으로 넘어가므로 미리 알려 준다
+        var choice = await Dialog.ChooseAsync(this, "측정을 중단할까요?", "고르는 동안에도 측정은 계속돼요. 30초가 끝나면 결과 화면으로 넘어가요.",
+            "계속 측정하기", "처음부터 다시 측정", "홈으로 이동");
         if (finished) return;   // 고르는 동안 30초가 끝났으면 결과 화면으로 가는 중
         if (choice == "처음부터 다시 측정") { Abort(); await Nav.Replace(new PrepPage()); }
         else if (choice == "홈으로 이동") { Abort(); await MainTabsPage.GoHomeAsync(); }

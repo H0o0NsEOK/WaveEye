@@ -29,7 +29,7 @@ public sealed class ResultPage : WePage
             Ui.Body("이 결과는 카메라 기반 웰니스 추정값이에요. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
         save.Clicked += async (_, _) => await SaveAsync();
-        var bottom = Ui.V(10, save, new ActionButton("다시 측정하기", false).OnClick(() => _ = Nav.Replace(new PrepPage(useServer: !record.OnDevice))));
+        var bottom = Ui.V(10, save, new ActionButton("다시 측정하기", false).OnClick(() => _ = RemeasureAsync()));
         Content = Ui.Screen(Ui.TopBar("측정 결과", () => _ = LeaveAsync()), content, bottom);
     }
 
@@ -49,6 +49,23 @@ public sealed class ResultPage : WePage
             // 핵심 측정 플로우: 저장 실패 시 결과를 유지하고 재시도
             await Notify("저장하지 못했어요", "측정 결과는 그대로 있어요. 잠시 후 다시 저장해 주세요.");
         }
+    }
+
+    /// <summary>
+    /// 다시 측정하기: 저장하지 않은 결과면 나가기와 같은 규칙으로 확인한 뒤 서버 기록을 지우고 준비 화면으로 간다.
+    /// (결과는 측정이 끝나는 순간 이미 서버에 저장돼 있어서, 그냥 넘어가면 "저장하기"를 누르지 않은 결과가 기록에 남았다 — 2026-11-19 점검에서 발견)
+    /// </summary>
+    async Task RemeasureAsync()
+    {
+        if (!saved)
+        {
+            bool again = await Dialog.ConfirmAsync(this, "이번 결과는 저장하지 않고 다시 측정할까요?",
+                "다시 측정하면 이번 측정 결과는 기록에 남지 않아요.", "다시 측정", "돌아가기");
+            if (!again) return;
+            try { await AppServices.Records.DeleteAsync(AppServices.UserEmail, record); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WaveEye] discard failed: {ex.Message}"); }
+        }
+        await Nav.Replace(new PrepPage(useServer: !record.OnDevice));
     }
 
     /// <summary>미저장 상태로 나가려 하면 반드시 확인한다.</summary>
