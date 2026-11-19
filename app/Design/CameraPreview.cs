@@ -64,7 +64,7 @@ public sealed class CameraPreview : ContentView, ICameraPrepPreview
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] camera start failed: {ex}");
+            AppLog.Warn($"camera start failed: {ex}");
             return Fail("카메라를 시작하지 못했어요. 다른 앱이 카메라를 사용 중인지 확인해 주세요.");
         }
     }
@@ -108,7 +108,7 @@ public sealed class CameraPreview : ContentView, ICameraPrepPreview
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] recording start failed: {ex.Message}");
+            AppLog.Warn($"recording start failed: {ex.Message}");
             LastError = "녹화를 시작하지 못했어요. 앱을 다시 실행한 뒤 측정해 주세요.";
             return Task.FromResult<string?>(null);
         }
@@ -139,7 +139,7 @@ public sealed class CameraPreview : ContentView, ICameraPrepPreview
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] lighting check failed: {ex.Message}");
+            AppLog.Warn($"lighting check failed: {ex.Message}");
             return LightingLevel.Unknown;
         }
     }

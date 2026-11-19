@@ -214,7 +214,7 @@ public sealed class MeasuringPage : WePage
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[WaveEye] live estimate failed: {ex}");
+                AppLog.Warn($"live estimate failed: {ex}");
             }
             finally
             {
@@ -247,7 +247,7 @@ public sealed class MeasuringPage : WePage
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[WaveEye] live wave failed: {ex}");
+                AppLog.Warn($"live wave failed: {ex}");
             }
             finally
             {
@@ -320,7 +320,7 @@ public sealed class MeasuringPage : WePage
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[WaveEye] camera start failed: {ex}");
+            AppLog.Warn($"camera start failed: {ex}");
             await GiveUpAsync("카메라를 시작하지 못했어요", ex.Message);
             return;
         }
@@ -432,7 +432,7 @@ public sealed class MeasuringPage : WePage
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[WaveEye] on-device save failed: {ex}");
+                AppLog.Warn($"on-device save failed: {ex}");
                 var message = ex is ApiException api ? api.Message : "결과를 저장하지 못했어요.";
                 bool retry = await Dialog.ConfirmAsync(this, "측정 결과를 저장하지 못했어요", message, "다시 시도", "홈으로 이동");
                 if (retry) { analyzingText.Text = "다시 보내고 있어요"; continue; }

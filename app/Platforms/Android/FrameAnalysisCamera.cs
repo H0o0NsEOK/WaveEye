@@ -87,7 +87,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
         try { Bind(owner, selector, fps); }
         catch (Exception ex) when (fps != FallbackFps)
         {
-            Debug.WriteLine($"[WaveEye/proto] {fps}fps bind failed, retry {FallbackFps}fps: {ex.Message}");
+            AppLog.Warn($"{fps}fps bind failed, retry {FallbackFps}fps: {ex.Message}");
             Bind(owner, selector, FallbackFps);
         }
     }
@@ -123,7 +123,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
         provider.BindToLifecycle(owner, selector, preview, analysis);
         IsBound = true;
         Fps = fps;
-        Debug.WriteLine($"[WaveEye/proto] camera bound: preview + analysis, {fps}fps");
+        AppLog.Info($"camera bound: preview + analysis, {fps}fps");
     }
 
     bool SupportsFps(CameraSelector selector, int fps)
@@ -135,7 +135,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
                     if (((JInteger)r.Lower!).IntValue() == fps && ((JInteger)r.Upper!).IntValue() == fps)
                         return true;
         }
-        catch (Exception ex) { Debug.WriteLine($"[WaveEye/proto] fps check failed: {ex.Message}"); }
+        catch (Exception ex) { AppLog.Warn($"fps check failed: {ex.Message}"); }
         return false;
     }
 
@@ -231,7 +231,7 @@ public sealed class FrameAnalysisCameraHandler : ViewHandler<FrameAnalysisCamera
                     new[] { (int)Math.Round(fcU.X), (int)Math.Round(fcU.Y) }, chestBox, Mirrored: true);
                 owner.VirtualView.Raise(new RgbSample(image.ImageInfo.Timestamp, (double)sr / n, (double)sg / n, (double)sb / n, n, watch.Elapsed.TotalMilliseconds), chest);
             }
-            catch (Exception ex) { Debug.WriteLine($"[WaveEye/proto] analyze failed: {ex.Message}"); }
+            catch (Exception ex) { AppLog.Warn($"analyze failed: {ex.Message}"); }
             finally { image.Close(); }
         }
     }

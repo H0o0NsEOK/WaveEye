@@ -78,7 +78,7 @@ public sealed class LiveCameraStage : ContentView, ICameraPrepPreview
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] live camera start failed: {ex}");
+            AppLog.Warn($"live camera start failed: {ex}");
             return Fail("카메라를 시작하지 못했어요. 다른 앱이 카메라를 사용 중인지 확인해 주세요.");
         }
     }

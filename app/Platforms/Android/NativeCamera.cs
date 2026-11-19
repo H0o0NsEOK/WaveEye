@@ -79,7 +79,7 @@ public sealed class NativeCameraViewHandler : ViewHandler<NativeCameraView, Prev
         try { Bind(activity, selector, fps); }
         catch (Exception ex) when (fps != FallbackFps)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] {fps}fps bind failed, retry {FallbackFps}fps: {ex.Message}");
+            AppLog.Warn($"{fps}fps bind failed, retry {FallbackFps}fps: {ex.Message}");
             Bind(activity, selector, FallbackFps);
         }
     }
@@ -104,7 +104,7 @@ public sealed class NativeCameraViewHandler : ViewHandler<NativeCameraView, Prev
         provider.BindToLifecycle(owner, selector, preview, videoCapture.JavaCast<UseCase>()!);
         IsBound = true;
         Fps = fps;
-        System.Diagnostics.Debug.WriteLine($"[WaveEye] camera bound: HD, {VideoBitRate / 1_000_000}Mbps, {fps}fps");
+        AppLog.Info($"camera bound: HD, {VideoBitRate / 1_000_000}Mbps, {fps}fps");
     }
 
     /// <summary>전면 카메라가 정확히 fps 고정 범위(예: 60~60)를 지원하는지</summary>
@@ -117,7 +117,7 @@ public sealed class NativeCameraViewHandler : ViewHandler<NativeCameraView, Prev
                     if (((JInteger)range.Lower!).IntValue() == fps && ((JInteger)range.Upper!).IntValue() == fps)
                         return true;
         }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WaveEye] fps check failed: {ex.Message}"); }
+        catch (Exception ex) { AppLog.Warn($"fps check failed: {ex.Message}"); }
         return false;
     }
 
@@ -170,7 +170,7 @@ public sealed class NativeCameraViewHandler : ViewHandler<NativeCameraView, Prev
         {
             if (e is not VideoRecordEvent.Finalize f) return;
             string? error = f.HasError ? $"녹화 오류(코드 {f.Error}): {f.Cause?.Message}" : null;
-            if (error is not null) System.Diagnostics.Debug.WriteLine($"[WaveEye] {error}");
+            if (error is not null) AppLog.Warn($"{error}");
             owner.finalized?.TrySetResult(error);
         }
     }

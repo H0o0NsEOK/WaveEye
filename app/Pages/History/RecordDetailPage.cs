@@ -56,7 +56,7 @@ public sealed class RecordDetailPage : WePage
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] record delete failed: {ex.Message}");
+            AppLog.Warn($"record delete failed: {ex.Message}");
             await Notify("삭제하지 못했어요", "인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
         }
         finally { deleting = false; }
@@ -88,7 +88,7 @@ public sealed class RecordDetailPage : WePage
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] segment counts not loaded: {ex.Message}");
+            AppLog.Info($"segment counts not loaded: {ex.Message}");
         }
     }
 }

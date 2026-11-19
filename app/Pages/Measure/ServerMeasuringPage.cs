@@ -193,7 +193,7 @@ public sealed class ServerMeasuringPage : WePage
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[WaveEye] analysis failed: {ex}");
+                AppLog.Warn($"analysis failed: {ex}");
                 var message = ex is ApiException api ? api.Message : "결과를 받아오지 못했어요.";
                 bool retry = await Dialog.ConfirmAsync(this, "측정 결과를 보내지 못했어요", message, "다시 시도", "홈으로 이동");
                 if (retry) { analyzingText.Text = "다시 보내고 있어요"; continue; }

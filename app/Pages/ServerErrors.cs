@@ -16,7 +16,7 @@ public static class ServerErrors
             Nav.SetRoot(new IntroPage());
             return;
         }
-        System.Diagnostics.Debug.WriteLine($"[WaveEye] server error: {ex}");
+        AppLog.Warn($"server error: {ex}");
         var message = ex is ApiException api ? api.Message : "잠시 후 다시 시도해 주세요.";
         await Dialog.AlertAsync(page, title, message);
     }
@@ -82,7 +82,7 @@ public static class ServerErrors
         catch (Exception ex)
         {
             // 실패해도 측정 시작 때 EnsureConsentAsync가 다시 받는다
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] consent save failed: {ex.Message}");
+            AppLog.Warn($"consent save failed: {ex.Message}");
         }
     }
 }

@@ -44,7 +44,7 @@ public sealed class ResultPage : WePage
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] save failed: {ex}");
+            AppLog.Warn($"save failed: {ex}");
             save.Enabled = true;
             // 핵심 측정 플로우: 저장 실패 시 결과를 유지하고 재시도
             await Notify("저장하지 못했어요", "측정 결과는 그대로 있어요. 잠시 후 다시 저장해 주세요.");
@@ -63,7 +63,7 @@ public sealed class ResultPage : WePage
                 "다시 측정하면 이번 측정 결과는 기록에 남지 않아요.", "다시 측정", "돌아가기");
             if (!again) return;
             try { await AppServices.Records.DeleteAsync(AppServices.UserEmail, record); }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WaveEye] discard failed: {ex.Message}"); }
+            catch (Exception ex) { AppLog.Warn($"discard failed: {ex.Message}"); }
         }
         await Nav.Replace(new PrepPage(useServer: !record.OnDevice));
     }
@@ -76,7 +76,7 @@ public sealed class ResultPage : WePage
         if (!leave) return;
         // 결과는 이미 서버에 저장돼 있으므로(서버 분석·휴대폰 분석 모두), "저장 안 함"은 서버 기록 삭제로 처리한다.
         try { await AppServices.Records.DeleteAsync(AppServices.UserEmail, record); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WaveEye] discard failed: {ex.Message}"); }
+        catch (Exception ex) { AppLog.Warn($"discard failed: {ex.Message}"); }
         await MainTabsPage.GoHomeAsync();
     }
 

@@ -37,7 +37,7 @@ public static class KakaoLogin
             catch (Exception ex)
             {
                 // 확인이 안 되면 일단 홈으로. 측정 시작 전에 EnsureConsentAsync가 다시 확인한다.
-                System.Diagnostics.Debug.WriteLine($"[WaveEye] consent check failed: {ex.Message}");
+                AppLog.Warn($"consent check failed: {ex.Message}");
             }
 
             if (consented) Nav.SetRoot(new MainTabsPage());

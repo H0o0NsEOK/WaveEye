@@ -135,7 +135,7 @@ public static class SupabaseAuth
 
         if (result.Properties.TryGetValue("error_description", out var reason) || result.Properties.ContainsKey("error"))
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] kakao login error: {reason}");
+            AppLog.Warn($"kakao login error: {reason}");
             throw new ApiException(400, "KAKAO_LOGIN_FAILED", "카카오 로그인을 완료하지 못했어요. 다시 시도해 주세요.");
         }
         if (!result.Properties.TryGetValue("access_token", out var access) ||

@@ -150,7 +150,7 @@ public sealed class ServerAnalysisService : IAnalysisService
         if (hasVideo)
         {
             var size = new FileInfo(capture.VideoPath!).Length;
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] video size: {size / 1024.0 / 1024.0:0.0}MB");
+            AppLog.Info($"video size: {size / 1024.0 / 1024.0:0.0}MB");
             if (size > AppConfig.MaxUploadBytes)
                 throw new ApiException(413, "VIDEO_TOO_LARGE",
                     $"영상 파일이 너무 커요({size / 1024 / 1024}MB, 최대 {AppConfig.MaxUploadBytes / 1024 / 1024}MB).");
