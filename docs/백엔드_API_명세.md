@@ -206,6 +206,34 @@
 **`DELETE /measurements/{id}`** → 204 / 404
 - 목록·조회에서 바로 사라지고, 영상 파일은 서버가 1분 안에 삭제합니다.
 
+### 주변 병원·약국·응급실 (앱 지도 탭)
+**`GET /places/config`** → 200 `{ "kakaoJavaScriptKey": "…" }` (로그인 필요)
+- 지도 탭이 카카오 지도를 그릴 JavaScript 키. 카카오 콘솔에 등록한 도메인(`https://waveeye-api.onrender.com`)에서만 동작합니다. 서버 설정이 없으면 503 `PLACES_NOT_CONFIGURED`.
+
+**`POST /places/nearby`** → 200 (로그인 필요)
+```json
+{ "type": "pharmacy", "latitude": 37.5665, "longitude": 126.9780, "openNow": false }
+```
+- `type`: `hospital`(병·의원) / `pharmacy`(약국) / `emergency`(응급실), 대소문자 구분 없음
+- 위치는 **주소(?lat=)가 아니라 본문**으로 보냅니다(요청 기록에 남지 않게). 서버는 위치를 저장하거나 로그에 남기지 않고, 응답에 `Cache-Control: no-store`를 붙입니다.
+- `openNow`(선택): true면 지금 영업 중인 곳만(응급실은 항상 포함)
+
+응답 (가까운 순, 최대 20곳, 좌표가 있는 곳만)
+```json
+{ "type": "pharmacy",
+  "checkedAt": "2026-11-19T15:40:00+09:00",
+  "source": "국립중앙의료원 (공공데이터포털)",
+  "items": [ { "id": "C1110693", "name": "청실약국", "kind": "약국", "address": "서울특별시 중구 무교로 15 …",
+               "phone": "02-3789-6953", "latitude": 37.56728, "longitude": 126.97892, "distanceKm": 0.12,
+               "openStatus": "OPEN", "todayHours": "09:00~19:00" } ] }
+```
+- `openStatus`: `OPEN`(영업 중) / `CLOSED`(영업 종료) / `UNKNOWN`(시간 정보 없음) / `ALWAYS`(응급실 24시간)
+- `todayHours`: **오늘 요일**의 운영 시간(2026-11-19 월·목 시간이 다른 약국 5곳으로 확인). 시간 정보가 없거나 응급실이면 null. 공휴일·임시 휴무는 반영되지 않을 수 있으니 화면에 "방문 전 전화로 확인해 주세요"와 출처(`source`)를 함께 보여 주세요. 자정을 넘기는 곳은 `"18:00~02:00"`처럼 옵니다.
+- `distanceKm`: 보낸 위치에서의 직선거리(km, 소수 둘째 자리). 거리 제한은 없습니다(응급실은 멀 수 있음).
+- 응급실 전용 전화번호는 위치 검색 결과에 없어 `phone`(대표 번호)만 옵니다.
+- 같은 동네(약 100m)·같은 종류는 5분 동안 서버에 저장한 결과를 줍니다. 병·의원은 공공 API가 느려 첫 응답에 4초쯤 걸릴 수 있으니 불러오는 중 표시를 넣어 주세요.
+- 오류: 400 `INVALID_PLACE_TYPE` / 400 `INVALID_LOCATION`(한국 좌표 위도 33~39, 경도 124~132가 아님) / 503 `PLACES_NOT_CONFIGURED`(서버 키 설정 없음) / 503 `PLACES_UNAVAILABLE`(공공 API 문제, 잠시 후 다시 시도)
+
 ### 회원 탈퇴
 **`DELETE /me`** → 204
 - 영상, 동의 기록, 측정, 분석 결과, 계정이 **모두 영구 삭제**됩니다. 반드시 확인 화면을 거친 뒤 호출하세요.

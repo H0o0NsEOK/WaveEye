@@ -42,9 +42,8 @@ builder.Services.Configure<AdminOptions>(
     builder.Configuration.GetSection(AdminOptions.SectionName));
 builder.Services.Configure<DeviceAnalysisOptions>(
     builder.Configuration.GetSection(DeviceAnalysisOptions.SectionName));
-// 주변 병원·약국·응급실 찾기. 키(Places:PublicDataServiceKey·KakaoJavaScriptKey)는 user-secrets/환경 변수로만 넣는다
-builder.Services.Configure<PlacesOptions>(
-    builder.Configuration.GetSection(PlacesOptions.SectionName));
+builder.Services.Configure<PublicDataOptions>(
+    builder.Configuration.GetSection(PublicDataOptions.SectionName));
 
 // 요청 횟수 제한(로그인 사용자별·IP별 1분 한도, 넘으면 429). 설정은 appsettings.json "RateLimit"
 var rateLimitOptions = builder.Configuration.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>() ?? new RateLimitOptions();
@@ -108,10 +107,14 @@ builder.Services.AddHttpClient<SupabaseStorageClient>();
 builder.Services.AddHttpClient<SupabaseAuthAdminClient>();
 // 카카오 연결 끊기(회원 탈퇴 시) 호출용
 builder.Services.AddHttpClient<KakaoUnlinkClient>();
-// 주변 병원·약국·응급실(공공데이터포털 국립중앙의료원 API). 응답이 늦으면 10초에서 끊고 앱에 "잠시 후 다시"로 알린다
-builder.Services.AddHttpClient<PublicMedicalClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
-builder.Services.AddMemoryCache();   // 같은 위치 검색 결과를 몇 분 동안 서버 메모리에 저장(공공데이터 호출 줄이기)
-builder.Services.AddScoped<PlaceService>();
+// 주변 병원·약국 찾기(공공데이터포털). 이 API는 인증키·좌표를 주소 뒤에 붙여야 해서, .NET이 호출 주소를 로그에 남기지 않도록
+// 이 HttpClient의 로그 기록을 끈다(RemoveAllLoggers). 끄지 않으면 인증키와 사용자 위치가 서버 로그에 남을 수 있다.
+builder.Services.AddHttpClient<MedicalPlacesClient>((sp, client) =>
+        client.Timeout = TimeSpan.FromSeconds(Math.Max(1, sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PublicDataOptions>>().Value.TimeoutSeconds)))
+    .RemoveAllLoggers();
+builder.Services.AddMemoryCache();                     // 주변 찾기 결과를 5분 동안 메모리에 둔다(DB에는 저장하지 않음)
+builder.Services.AddSingleton(TimeProvider.System);    // 지금 시각(테스트에서는 정해진 시각으로 바꿔 끼운다)
+builder.Services.AddScoped<PlacesService>();
 
 // 영상 삭제·정리 백그라운드 작업 (서버가 켜져 있는 동안 주기적으로 실행)
 builder.Services.AddHostedService<VideoCleanupWorker>();

@@ -222,6 +222,41 @@ Authorization: Bearer {{login.response.body.access_token}}
 }
 
 
+######## 주변 병원·약국 찾기 (user-secrets에 PublicData:ServiceKey·Kakao:JavaScriptKey 필요, 없으면 503 PLACES_NOT_CONFIGURED) ########
+
+### 지도 탭이 쓸 카카오 지도 키
+GET {{host}}/places/config
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 서울시청 근처 약국 → 200, 가까운 순 20곳
+POST {{host}}/places/nearby
+Authorization: Bearer {{login.response.body.access_token}}
+Content-Type: application/json
+
+{ "type": "pharmacy", "latitude": 37.5665, "longitude": 126.9780 }
+
+### 지금 영업 중인 병·의원만
+POST {{host}}/places/nearby
+Authorization: Bearer {{login.response.body.access_token}}
+Content-Type: application/json
+
+{ "type": "hospital", "latitude": 37.5665, "longitude": 126.9780, "openNow": true }
+
+### 응급실 (openStatus ALWAYS)
+POST {{host}}/places/nearby
+Authorization: Bearer {{login.response.body.access_token}}
+Content-Type: application/json
+
+{ "type": "emergency", "latitude": 37.5665, "longitude": 126.9780 }
+
+### 한국 밖 좌표 → 400 INVALID_LOCATION
+POST {{host}}/places/nearby
+Authorization: Bearer {{login.response.body.access_token}}
+Content-Type: application/json
+
+{ "type": "pharmacy", "latitude": 35.68, "longitude": 139.69 }
+
+
 ######## 운영 현황 (관리자 전용. 화면은 브라우저에서 {{host}}/admin/ ) ########
 
 ### 화면이 로그인에 쓰는 공개 정보 (로그인 불필요)

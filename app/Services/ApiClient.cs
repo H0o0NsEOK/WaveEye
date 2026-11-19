@@ -124,11 +124,12 @@ public static class ApiClient
     // ── 주변 병원·약국·응급실('지도' 탭) ───────────────────
     public static Task<PlacesConfig> GetPlacesConfigAsync() => Send<PlacesConfig>(HttpMethod.Get, "/places/config");
 
-    /// <summary>type: hospital / pharmacy / emergency. 위치는 검색에만 쓰이고 서버에 저장되지 않는다.</summary>
+    /// <summary>
+    /// type: hospital / pharmacy / emergency. 위치는 검색에만 쓰이고 서버에 저장되지 않는다.
+    /// 위치를 주소(?lat=)가 아니라 본문으로 보낸다: 주소는 서버·프록시 요청 기록에 남을 수 있다(서버 POST /places/nearby).
+    /// </summary>
     public static Task<PlacesResult> GetNearbyPlacesAsync(string type, double lat, double lng) =>
-        Send<PlacesResult>(HttpMethod.Get,
-            $"/places/nearby?type={type}&lat={lat.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)}" +
-            $"&lng={lng.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)}");
+        Send<PlacesResult>(HttpMethod.Post, "/places/nearby", new { type, latitude = lat, longitude = lng });
 
     // ── 공통 ────────────────────────────────────────────
     static async Task<T> Send<T>(HttpMethod method, string path, object? body = null)
