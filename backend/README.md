@@ -17,6 +17,8 @@ ASP.NET Core Web API (.NET 10) + Supabase (PostgreSQL, Auth, Storage)
    dotnet user-secrets set "Supabase:ServiceRoleKey" "<sb_secret_... 키>"
    # 선택: 주변 병원·약국 찾기(/places/nearby)를 쓸 때만. 공공데이터포털 "일반 인증키(Decoding)". 없으면 그 API만 503
    dotnet user-secrets set "PublicData:ServiceKey" "<공공데이터 인증키>"
+   # 선택: 앱 지도 탭이 카카오 지도를 그릴 JavaScript 키(GET /places/config). 없으면 그 API만 503
+   dotnet user-secrets set "Kakao:JavaScriptKey" "<카카오 JavaScript 키>"
    ```
    user-secrets는 저장소 밖(`%APPDATA%\Microsoft\UserSecrets`)에 저장되어 Git에 올라가지 않습니다.
 3. **.http 테스트용 값**: `WaveEye.Api/.env.example`을 복사해 `WaveEye.Api/.env`를 만들고 publishable key와 본인 테스트 계정을 채웁니다. 테스트 계정은 대시보드 → Authentication → Users → Add user로 만듭니다.
@@ -168,6 +170,6 @@ scripts/          smoke-test.ps1 (실제 서버 대상 전체 흐름 점검)
 단계별 방법은 [`DEPLOY.md`](DEPLOY.md)를 봅니다(Render, Dockerfile 준비됨).
 
 - 비밀값은 **환경 변수**로 넣습니다. 이름의 `:`는 `__`(밑줄 2개)로 바꿉니다.
-  - `ConnectionStrings__Supabase`, `Supabase__ServiceRoleKey`, `Kakao__AdminKey`(카카오 연결 끊기용, 없으면 탈퇴는 되고 연결 끊기만 건너뜀), `PublicData__ServiceKey`(주변 병원·약국 찾기용, 없으면 그 API만 503)
+  - `ConnectionStrings__Supabase`, `Supabase__ServiceRoleKey`, `Kakao__AdminKey`(카카오 연결 끊기용, 없으면 탈퇴는 되고 연결 끊기만 건너뜀), `PublicData__ServiceKey`(주변 병원·약국 찾기용, 없으면 그 API만 503), `Kakao__JavaScriptKey`(지도 탭의 카카오 지도 키, 없으면 `/places/config`만 503)
   - `ASPNETCORE_ENVIRONMENT=Production` (OpenAPI 문서가 꺼짐)
 - 서버를 여러 대 띄우면 영상 정리 작업도 여러 개가 돕니다. 삭제는 여러 번 해도 안전하지만, 한 대에서만 `Cleanup__Enabled=true`로 두는 것을 권합니다.
