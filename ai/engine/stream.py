@@ -1,0 +1,462 @@
+"""WaveEye 스트리밍 엔진 (초안 v0.1).
+
+프레임을 하나씩 push(frame, t) 하면 1초마다 결과 dict 를 돌려준다.
+ - HR : 최근 10초 창, 1초마다 갱신 (POS). 처음 10초는 "MEASURING".
+ - RR : 10초부터 5초마다 갱신. 창은 10→15→20→30초로 늘어난다(30초에서 고정).
+ - 얼굴 박스: 처음 lock_sec(5초) 동안 Haar 검출 → 중앙값으로 고정 (시뮬레이션에서 가장 좋았던 방식).
+ - 안정도: 최근 5개 추정값의 퍼짐(max-min). VALID 판정은 쓰지 않는다.
+
+analyze.py 의 _estimate / _judge / _chest_signal / _faces 가 있으면 그대로 쓰고,
+없으면 같은 알고리즘의 내장 대체 함수를 쓴다.
+"""
+from collections import deque
+
+import cv2
+import numpy as np
+from scipy.signal import butter, filtfilt, find_peaks, periodogram, sosfilt, sosfiltfilt
+
+# ---- 설정 (analyze.DEFAULT_CONFIG 가 있으면 hr/rr 는 그것을 덮어쓴다) ----------------
+CFG = {
+    "proc_width": 640,        # 입력 프레임을 이 폭으로 줄여서 처리 (폭이 더 작으면 그대로)
+    "lock_sec": 5.0,          # 얼굴 박스 고정까지 검출하는 시간
+    "face_check_every": 5,    # 몇 프레임마다 얼굴 검출할지
+    "hr_win_sec": 10.0,       # 심박 창
+    "hr_update_sec": 1.0,
+    "rr_wins_sec": [13.0, 15.0, 20.0, 30.0],   # 첫 값 13초(팀 결정 11/19)
+    "rr_update_sec": 5.0,
+    "hr_smooth_n": 5,         # 표시값 = 최근 N개 심박 추정값의 중앙값
+    "spread_n": 5,            # 퍼짐 계산에 쓰는 최근 추정값 개수
+    "hr_spread_ok": 5.0,      # bpm
+    "rr_spread_ok": 2.0,      # 회/분 (창 20초 이상에서만 의미)
+    "counters": True,         # 심박/호흡 횟수 카운터 사용
+    "waves": True,            # 화면에 그릴 파형 출력 (최근 구간, 단위 표준편차로 정규화)
+    "wave_fs": 10,            # 파형 샘플링 (Hz)
+    "hr_wave_sec": 6.0,       # 심박 파형 길이(초)
+    "rr_wave_sec": 15.0,      # 호흡 파형 길이(초)
+    # 심박 카운터: 박동 사이 최소 간격 = f x 박동 주기(스펙트럼 심박 기준). 고정 0.30초는 낮은 심박에서 2배로 세서 폐기.
+    "beat": {"f": 0.7, "dist_min": 0.3, "dist_max": 1.2, "prom": 0.05, "lo": 0.7, "hi": 3.0},
+    "breath": {"dist_s": 1.5, "prom": 0.3, "lo": 0.1, "hi": 0.7},     # 호흡 카운터 (VRWi 4명, 튜닝 효과 없어 기준값)
+    "hr": {"band": [0.7, 3.0], "bpm_range": [40, 180], "peak_width": 0.15, "peak_ratio_min": 0.25},
+    # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래는 임시 기본값)
+    "rr": {"band": [0.1, 0.7], "bpm_range": [6, 40], "peak_width": 0.05, "peak_ratio_min": 0.25},
+}
+
+
+# ---- analyze.py 와 동일한 알고리즘 (대체용) --------------------------------------
+def _estimate_fb(sig, fs, p):
+    arr = np.asarray(sig, dtype=np.float64).flatten()
+    lo, hi = p["band"]
+    b, a = butter(3, [lo / (fs / 2), hi / (fs / 2)], btype="band")
+    s = filtfilt(b, a, arr - np.mean(arr))
+    f, pw = periodogram(s, fs=fs, nfft=16384)
+    m = (f >= lo) & (f <= hi)
+    fm, pm = f[m], pw[m]
+    if pm.sum() <= 0:
+        return None, 0.0
+    pm = pm / np.maximum(fm, 1e-9) ** p.get("peak_weight", 0.0)
+    fpk = fm[int(np.argmax(pm))]
+    ratio = float(pm[np.abs(fm - fpk) <= p["peak_width"]].sum() / pm.sum())
+    return float(fpk * 60.0), ratio
+
+
+def _judge_fb(bpm, ratio, p):
+    if bpm is None or not np.isfinite(bpm):
+        return "HOLD", "ANALYSIS_ERROR"
+    if ratio < p["peak_ratio_min"]:
+        return "HOLD", "LOW_PERIODICITY"
+    lo, hi = p["bpm_range"]
+    if not (lo <= bpm <= hi):
+        return "HOLD", "OUT_OF_RANGE"
+    return "VALID", None
+
+
+def _pos_fb(frames, fs):
+    """POS (Wang 2017). frames: (N,H,W,3) RGB float. rPPG-Toolbox 가 없을 때만 사용."""
+    n = frames.shape[0]
+    rgb = frames.reshape(n, -1, 3).mean(axis=1)
+    w = int(1.6 * fs)
+    h = np.zeros(n)
+    P = np.array([[0, 1, -1], [-2, 1, 1]], dtype=np.float64)
+    for nn in range(w, n):
+        m = nn - w
+        c = rgb[m:nn].T
+        cn = c / np.maximum(c.mean(axis=1, keepdims=True), 1e-9)
+        s = P @ cn
+        hh = s[0] + (np.std(s[0]) / max(np.std(s[1]), 1e-9)) * s[1]
+        h[m:nn] += hh - hh.mean()
+    return h
+
+
+def _peak_idx(sig, fs, p, dist_s=None):
+    """앞에서부터만 필터링(되감기 없음)한 신호의 피크 위치. 매초 전체를 다시 구하므로 앞 구간 결과는 거의 바뀌지 않는다."""
+    x = np.asarray(sig, dtype=np.float64)
+    if len(x) < 30:
+        return np.array([], dtype=int)
+    sos = butter(2, [p["lo"] / (fs / 2), p["hi"] / (fs / 2)], btype="band", output="sos")
+    y = sosfilt(sos, x - np.mean(x))
+    sd = np.std(y)
+    if sd < 1e-9:
+        return np.array([], dtype=int)
+    d = p["dist_s"] if dist_s is None else dist_s
+    pk, _ = find_peaks(y, distance=max(1, int(d * fs)), prominence=p["prom"] * sd)
+    return pk
+
+
+def _count_peaks(sig, fs, p, dist_s=None):
+    return len(_peak_idx(sig, fs, p, dist_s))
+
+
+def _wave_out(y, T, sec, out_fs, std_sec=10.0, causal_end=True):
+    """필터링된 신호 y(시각 T)에서 마지막 sec 초를 out_fs 격자(0.1초의 배수)로 뽑아 표준편차 1 기준으로 정규화한다."""
+    t_end = float(T[-1])
+    lo = max(float(T[0]), t_end - sec)
+    tq = np.arange(np.ceil(lo * out_fs), np.floor(t_end * out_fs) + 1) / out_fs
+    if len(tq) < 2:
+        return None
+    m = T >= t_end - std_sec
+    sd = float(np.std(y[m])) if m.sum() > 3 else float(np.std(y))
+    v = np.clip(np.interp(tq, T, y) / max(sd, 1e-9), -3.0, 3.0)
+    return {"fs": out_fs, "t_end": round(float(tq[-1]), 2), "v": [round(float(x), 2) for x in v]}
+
+
+def _flow_step_fb(prev, cur):
+    """연속한 두 가슴 프레임(흑백) 사이 세로 광류의 중앙값."""
+    flow = cv2.calcOpticalFlowFarneback(prev, cur, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    return float(np.median(flow[..., 1]))
+
+
+def _chest_box_fb(face, W, H):
+    x, y, w, h = face
+    y1, y2 = int(y + h), min(H, int(y + h * 2.2))
+    m = int(w * 0.2)
+    x1, x2 = max(0, int(x - m)), min(W, int(x + w + m))
+    if y2 - y1 < int(h * 0.4) or x2 - x1 < 20:
+        return None
+    return (x1, y1, x2 - x1, y2 - y1)
+
+
+def _clip(b, W, H):
+    x, y, w, h = b
+    x0, y0 = max(0, int(round(x))), max(0, int(round(y)))
+    x1, y1 = min(W, int(round(x + w))), min(H, int(round(y + h)))
+    return (x0, y0, x1 - x0, y1 - y0)
+
+
+class StreamEngine:
+    def __init__(self, cfg=None, analyze_module=None, pos_fn=None, fixed_face_box=None):
+        """
+        analyze_module : ai/engine/analyze.py 를 import 한 모듈 (선택). 있으면 그 함수 사용.
+        pos_fn         : POS_WANG(frames_float32, fps) -> bvp. 없으면 내장 POS.
+        fixed_face_box : (x,y,w,h) 를 주면 검출 없이 바로 고정 (테스트용, 처리 폭 기준 좌표).
+        """
+        self.cfg = {**CFG, **(cfg or {})}
+        Am = analyze_module
+        if Am is not None and hasattr(Am, "DEFAULT_CONFIG"):
+            for k in ("hr", "rr"):
+                if k in Am.DEFAULT_CONFIG:
+                    self.cfg[k] = {**self.cfg[k], **Am.DEFAULT_CONFIG[k]}
+        self._est = getattr(Am, "_estimate", _estimate_fb)
+        self._jdg = getattr(Am, "_judge", _judge_fb)
+        self._pos = pos_fn or _pos_fb
+        self._fixed = fixed_face_box
+        self._cascade = None
+        self.reset()
+
+    # ------------------------------------------------------------------ 상태
+    def reset(self):
+        self.t0 = None
+        self.state = "LOCKING"          # LOCKING -> RUNNING (또는 NO_FACE)
+        self.face_box = None
+        self.chest_box = None
+        self.boxes = []
+        self.lock_buf = []              # 고정 전 프레임: (t, 축소 프레임)
+        self.n_frames = 0
+        self.T = deque()                # 시각
+        self.FACE = deque()             # 72x72 RGB
+        self.FLOW = deque()             # 프레임 사이 세로 광류 중앙값 (T 와 같은 길이, 첫 값 0)
+        self._prev_chest = None
+        self._next_emit = 1.0
+        self._next_rr = None
+        self.hr_hist, self.rr_hist = [], []
+        self.hr_all = []
+        self.rr_last = None
+        self.run_start = None           # 박스 고정된 시점의 t (측정 시작)
+        self.nominal_fs = None
+        self._all_face, self._all_flow, self._all_t = [], [], []   # 측정 시작부터 전부 (카운터용, 측정은 60초 안쪽 가정)
+        self.beats, self.breaths = 0, 0
+        self._beat_from_t = None
+
+    # ------------------------------------------------------------------ 입력
+    def push(self, frame_bgr, t):
+        """프레임 1장 입력. t: 초 단위 시각(단조 증가). 1초가 지났으면 결과 dict 리스트를 반환."""
+        if self.t0 is None:
+            self.t0 = t
+        t = t - self.t0
+        f = self._shrink(frame_bgr)
+        self.n_frames += 1
+        out = []
+
+        if self.state == "RUNNING":
+            self._ingest(f, t)
+        else:
+            self._lock_step(f, t)
+
+        while t + 1e-9 >= self._next_emit:
+            out.append(self._emit(self._next_emit, t))
+            self._next_emit += self.cfg["hr_update_sec"]
+        return out
+
+    def finish(self):
+        """측정 종료 시 요약 (잠정: HR = 10초 이후 추정값의 중앙값, RR = 마지막 값)."""
+        hr = float(np.median(self.hr_all)) if self.hr_all else None   # 잠정: 10초 이후 원시 추정값의 중앙값
+        return {"hr_bpm": None if hr is None else round(hr, 1),
+                "rr_per_min": None if self.rr_last is None else round(self.rr_last["value"], 1),
+                "rr_window_sec": None if self.rr_last is None else self.rr_last["win"],
+                "face_box": self.face_box, "frames": self.n_frames,
+                "wave": self._final_waves()}
+
+    # ------------------------------------------------------------------ 내부
+    def _shrink(self, f):
+        W = f.shape[1]
+        pw = self.cfg["proc_width"]
+        if W > pw:
+            s = pw / W
+            f = cv2.resize(f, (pw, int(round(f.shape[0] * s))), interpolation=cv2.INTER_AREA)
+        return f
+
+    def _detect(self, f):
+        if self._cascade is None:
+            self._cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            if self._cascade.empty():
+                raise RuntimeError("Haar 얼굴 검출 파일을 찾지 못했습니다 (cv2.data.haarcascades). opencv-python 4.x 필요")
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        det = self._cascade.detectMultiScale(g, 1.1, 5, minSize=(60, 60))
+        if len(det) == 0:
+            det = self._cascade.detectMultiScale(cv2.equalizeHist(g), 1.1, 5, minSize=(60, 60))
+        if len(det) == 0:
+            return None
+        return max(det, key=lambda b: b[2] * b[3])
+
+    def _lock_step(self, f, t):
+        if self._fixed is not None:
+            self._set_box(self._fixed, f.shape[1], f.shape[0])
+            self.state, self.run_start = "RUNNING", t
+            self._ingest(f, t)
+            return
+        self.lock_buf.append((t, f))
+        if self.n_frames % self.cfg["face_check_every"] == 0:
+            b = self._detect(f)
+            if b is not None:
+                self.boxes.append(list(map(float, b)))
+        if t >= self.cfg["lock_sec"]:
+            if self.boxes:
+                H, W = f.shape[:2]
+                self._set_box(np.median(np.array(self.boxes), axis=0), W, H)
+                self._flush_lock(t)
+            else:
+                self.state = "NO_FACE"      # 계속 시도 (lock_buf 는 최근 lock_sec 만 유지)
+                while self.lock_buf and self.lock_buf[0][0] < t - self.cfg["lock_sec"]:
+                    self.lock_buf.pop(0)
+
+    def _set_box(self, b, W, H):
+        self.face_box = _clip(b, W, H)
+        self.chest_box = _chest_box_fb(self.face_box, W, H)
+
+    def _flush_lock(self, t):
+        """고정 전에 쌓아 둔 프레임(현재 프레임 포함)을 새 박스로 처리한다."""
+        self.state = "RUNNING"
+        buf, self.lock_buf = self.lock_buf, []
+        self.run_start = buf[0][0] if buf else t
+        for (tt, ff) in buf:
+            self._ingest(ff, tt)
+
+    def _ingest(self, f, t):
+        fx, fy, fw, fh = self.face_box
+        face = cv2.cvtColor(cv2.resize(f[fy:fy + fh, fx:fx + fw], (72, 72)), cv2.COLOR_BGR2RGB)
+        step = 0.0
+        if self.chest_box is not None:
+            cx, cy, cw, ch = self.chest_box
+            g = cv2.resize(cv2.cvtColor(f[cy:cy + ch, cx:cx + cw], cv2.COLOR_BGR2GRAY), (96, 48))
+            if self._prev_chest is not None:
+                step = _flow_step_fb(self._prev_chest, g)
+            self._prev_chest = g
+        self.T.append(t)
+        self.FACE.append(face)
+        self.FLOW.append(step)
+        if self.cfg["counters"] or self.cfg["waves"]:
+            self._all_face.append(face); self._all_flow.append(step); self._all_t.append(t)
+        keep = max(self.cfg["rr_wins_sec"]) + 2.0
+        while self.T and self.T[0] < t - keep:
+            self.T.popleft(); self.FACE.popleft(); self.FLOW.popleft()
+
+    def _window(self, sec):
+        """최근 sec 초 구간의 (face, flow_step, fps)."""
+        T = np.asarray(self.T)
+        if len(T) < 3:
+            return None
+        i0 = int(np.searchsorted(T, T[-1] - sec))
+        n = len(T) - i0
+        if n < 3:
+            return None
+        fps = (n - 1) / max(T[-1] - T[i0], 1e-6)
+        return i0, fps
+
+    def _estimate_hr(self):
+        w = self._window(self.cfg["hr_win_sec"])
+        if w is None:
+            return None
+        i0, fps = w
+        face = np.asarray(list(self.FACE)[i0:], dtype=np.float32)
+        bvp = self._pos(face, fps)
+        bpm, ratio = self._est(bvp, fps, self.cfg["hr"])
+        st, why = self._jdg(bpm, ratio, self.cfg["hr"])
+        return {"bpm": bpm, "ratio": ratio, "status": st, "why": why}
+
+    def _estimate_rr(self, sec):
+        w = self._window(sec)
+        if w is None:
+            return None
+        i0, fps = w
+        flow = np.asarray(list(self.FLOW)[i0 + 1:], dtype=np.float64)   # 첫 값(0)은 제외
+        sig = np.cumsum(flow)           # 세로 이동량 누적 → 가슴 위치 신호
+        bpm, ratio = self._est(sig, fps, self.cfg["rr"])
+        st, why = self._jdg(bpm, ratio, self.cfg["rr"])
+        return {"bpm": bpm, "ratio": ratio, "status": st, "why": why}
+
+    def _update_signals(self, ev):
+        """측정 시작부터의 신호로 카운터와 파형을 갱신한다 (매초 처음부터 다시 계산)."""
+        n = len(self._all_t)
+        if n < 30:
+            return
+        T = np.asarray(self._all_t)
+        fs = (n - 1) / max(T[-1] - T[0], 1e-6)
+        c = self.cfg
+        need_bvp = c["waves"] or (c["counters"] and bool(self.hr_hist))
+        bvp = None
+        if need_bvp and n >= int(2.0 * fs):
+            try:
+                bvp = self._pos(np.asarray(self._all_face, dtype=np.float32), fs)
+            except Exception:
+                bvp = None
+        pos = None
+        try:
+            pos = np.cumsum(np.asarray(self._all_flow[1:], dtype=np.float64))     # 가슴 위치 신호 (T[1:] 와 대응)
+        except Exception:
+            pass
+        if c["counters"]:
+            # 심박 카운터: 첫 심박 값이 나온 뒤부터, 그 값으로 정한 최소 간격으로 센다
+            if self.hr_hist and bvp is not None:
+                try:
+                    if self._beat_from_t is None:
+                        self._beat_from_t = float(T[-1])
+                    S = float(np.median(self.hr_hist[-c["hr_smooth_n"]:]))
+                    p = c["beat"]
+                    dist = min(p["dist_max"], max(p["dist_min"], p["f"] * 60.0 / S))
+                    pk = _peak_idx(bvp, fs, p, dist)
+                    self.beats = max(self.beats, int(np.sum(T[pk] >= self._beat_from_t)))
+                except Exception:
+                    pass
+            if pos is not None:
+                try:
+                    self.breaths = max(self.breaths, _count_peaks(pos, fs, c["breath"]))
+                except Exception:
+                    pass
+            ev["beats"], ev["breaths"] = int(self.beats), int(self.breaths)
+        if c["waves"]:
+            wv = {}
+            try:
+                if bvp is not None:
+                    p = c["beat"]
+                    sos = butter(2, [p["lo"] / (fs / 2), p["hi"] / (fs / 2)], btype="band", output="sos")
+                    wv["hr"] = _wave_out(sosfilt(sos, bvp - np.mean(bvp)), T, c["hr_wave_sec"], c["wave_fs"])
+                if pos is not None and len(pos) > 30:
+                    p = c["breath"]
+                    sos = butter(2, [p["lo"] / (fs / 2), p["hi"] / (fs / 2)], btype="band", output="sos")
+                    wv["rr"] = _wave_out(sosfilt(sos, pos - np.mean(pos)), T[1:], c["rr_wave_sec"], c["wave_fs"])
+            except Exception:
+                pass
+            ev["wave"] = wv or None
+
+    def _final_waves(self):
+        """측정 전체 파형 (결과 화면용). 되감기 필터로 지연 없이 부드럽게."""
+        n = len(self._all_t)
+        c = self.cfg
+        if not c["waves"] or n < 60:
+            return None
+        T = np.asarray(self._all_t)
+        fs = (n - 1) / max(T[-1] - T[0], 1e-6)
+        out = {}
+        try:
+            bvp = self._pos(np.asarray(self._all_face, dtype=np.float32), fs)
+            p = c["beat"]
+            sos = butter(2, [p["lo"] / (fs / 2), p["hi"] / (fs / 2)], btype="band", output="sos")
+            out["hr"] = _wave_out(sosfiltfilt(sos, bvp - np.mean(bvp)), T, T[-1] - T[0], c["wave_fs"], std_sec=1e9)
+        except Exception:
+            pass
+        try:
+            pos = np.cumsum(np.asarray(self._all_flow[1:], dtype=np.float64))
+            p = c["breath"]
+            sos = butter(2, [p["lo"] / (fs / 2), p["hi"] / (fs / 2)], btype="band", output="sos")
+            out["rr"] = _wave_out(sosfiltfilt(sos, pos - np.mean(pos)), T[1:], T[-1] - T[0], c["wave_fs"], std_sec=1e9)
+        except Exception:
+            pass
+        return out or None
+
+    @staticmethod
+    def _spread(vals, n):
+        v = vals[-n:]
+        return None if len(v) < n else float(max(v) - min(v))
+
+    def _emit(self, sec, t_now):
+        ev = {"t": sec, "state": self.state, "hr": None, "rr": None, "beats": 0, "breaths": 0, "wave": None}
+        c = self.cfg
+        if self.state != "RUNNING":
+            ev.update(hr={"state": "NO_FACE" if self.state == "NO_FACE" else "MEASURING", "ready_in": max(0.0, c["hr_win_sec"] - sec)},
+                      rr={"state": "NO_FACE" if self.state == "NO_FACE" else "MEASURING", "ready_in": max(0.0, c["rr_wins_sec"][0] - sec)})
+            return ev
+        elapsed = t_now - self.run_start if self.run_start is not None else 0.0
+
+        # ---- HR: 10초 채워지면 1초마다
+        if elapsed + 1e-6 < c["hr_win_sec"] - 0.5:
+            ev["hr"] = {"state": "MEASURING", "ready_in": round(max(0.0, c["hr_win_sec"] - elapsed), 1)}
+        else:
+            r = self._estimate_hr()
+            if r is None or r["bpm"] is None:
+                ev["hr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR"}
+            else:
+                self.hr_hist.append(r["bpm"]); self.hr_all.append(r["bpm"])
+                sp = self._spread(self.hr_hist, c["spread_n"])
+                sm = float(np.median(self.hr_hist[-c["hr_smooth_n"]:]))
+                ev["hr"] = {"state": "LIVE", "bpm": round(sm, 1), "bpm_raw": round(r["bpm"], 1), "peak_ratio": round(r["ratio"], 3),
+                            "engine_status": r["status"], "spread": None if sp is None else round(sp, 1),
+                            "stable": None if sp is None else sp <= c["hr_spread_ok"]}
+
+        # ---- RR: 13초 첫 값, 15초, 이후 5초마다, 창은 가능한 가장 긴 것
+        if elapsed + 1e-6 < c["rr_wins_sec"][0] - 0.5:
+            ev["rr"] = {"state": "MEASURING", "ready_in": round(max(0.0, c["rr_wins_sec"][0] - elapsed), 1)}
+        else:
+            first = self._next_rr is None
+            if first:
+                self._next_rr = sec
+            if sec + 1e-9 >= self._next_rr:
+                # 13초 첫 값 → 15초 → 이후 5초마다 (20, 25, 30)
+                self._next_rr = sec + (2.0 if first else c["rr_update_sec"])
+                wins = [w for w in c["rr_wins_sec"] if w <= elapsed + 0.5]
+                win = max(wins)
+                r = self._estimate_rr(win)
+                if r and r["bpm"] is not None:
+                    self.rr_hist.append(r["bpm"])
+                    self.rr_last = {"value": r["bpm"], "win": win, "ratio": r["ratio"], "t": sec}
+            if self.rr_last is None:
+                ev["rr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR"}
+            else:
+                win = self.rr_last["win"]
+                st = "APPROX" if win < 20 else ("ESTIMATING" if win < c["rr_wins_sec"][-1] else "FINAL")
+                sp = self._spread(self.rr_hist, 3) if win >= 20 else None
+                ev["rr"] = {"state": st, "per_min": round(self.rr_last["value"], 1), "window_sec": win,
+                            "peak_ratio": round(self.rr_last["ratio"], 3),
+                            "spread": None if sp is None else round(sp, 1),
+                            "stable": None if sp is None else sp <= c["rr_spread_ok"]}
+        if c["counters"] or c["waves"]:
+            self._update_signals(ev)
+        return ev
