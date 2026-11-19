@@ -42,6 +42,9 @@ builder.Services.Configure<AdminOptions>(
     builder.Configuration.GetSection(AdminOptions.SectionName));
 builder.Services.Configure<DeviceAnalysisOptions>(
     builder.Configuration.GetSection(DeviceAnalysisOptions.SectionName));
+// 주변 병원·약국·응급실 찾기. 키(Places:PublicDataServiceKey·KakaoJavaScriptKey)는 user-secrets/환경 변수로만 넣는다
+builder.Services.Configure<PlacesOptions>(
+    builder.Configuration.GetSection(PlacesOptions.SectionName));
 
 // 요청 횟수 제한(로그인 사용자별·IP별 1분 한도, 넘으면 429). 설정은 appsettings.json "RateLimit"
 var rateLimitOptions = builder.Configuration.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>() ?? new RateLimitOptions();
@@ -105,6 +108,10 @@ builder.Services.AddHttpClient<SupabaseStorageClient>();
 builder.Services.AddHttpClient<SupabaseAuthAdminClient>();
 // 카카오 연결 끊기(회원 탈퇴 시) 호출용
 builder.Services.AddHttpClient<KakaoUnlinkClient>();
+// 주변 병원·약국·응급실(공공데이터포털 국립중앙의료원 API). 응답이 늦으면 10초에서 끊고 앱에 "잠시 후 다시"로 알린다
+builder.Services.AddHttpClient<PublicMedicalClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddMemoryCache();   // 같은 위치 검색 결과를 몇 분 동안 서버 메모리에 저장(공공데이터 호출 줄이기)
+builder.Services.AddScoped<PlaceService>();
 
 // 영상 삭제·정리 백그라운드 작업 (서버가 켜져 있는 동안 주기적으로 실행)
 builder.Services.AddHostedService<VideoCleanupWorker>();

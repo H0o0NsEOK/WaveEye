@@ -1,17 +1,19 @@
 namespace WaveEye.Pages;
 
 /// <summary>
-/// 로그인 후 기본 화면. 하단 탭(홈·측정·기록·마이페이지)과 각 탭 화면을 담는다.
+/// 로그인 후 기본 화면. 하단 탭(홈·측정·지도·기록·마이페이지)과 각 탭 화면을 담는다.
 /// '측정' 탭은 화면 전환 대신 측정 흐름(권한 → 준비)을 시작한다.
 /// </summary>
 public sealed class MainTabsPage : WePage
 {
-    public const int TabHome = 0, TabMeasure = 1, TabHistory = 2, TabMy = 3;
+    // '지도'(주변 병원·약국·응급실 찾기)는 측정과 기록 사이, 가운데 탭(2026-11-19 결정)
+    public const int TabHome = 0, TabMeasure = 1, TabMap = 2, TabHistory = 3, TabMy = 4;
     public static MainTabsPage? Instance { get; private set; }
 
     readonly ContentView body = new();
     readonly HomeView home;
     readonly HistoryView history;
+    readonly MapView map;
     readonly MyPageView my;
     readonly List<(View icon, Label label, string name)> tabItems = new();
     readonly Grid overlayHost = new() { IsVisible = false };
@@ -22,6 +24,7 @@ public sealed class MainTabsPage : WePage
         Instance = this;
         home = new HomeView();
         history = new HistoryView();
+        map = new MapView();
         my = new MyPageView(this);
 
         var root = new Grid { RowDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
@@ -36,9 +39,9 @@ public sealed class MainTabsPage : WePage
     View BuildTabBar()
     {
         var grid = new Grid { HeightRequest = 68, BackgroundColor = C.Surface, Padding = new Thickness(0, 6, 0, 4) };
-        string[] icons = { "home", "scan", "chart", "user" };
-        string[] names = { "홈", "측정", "기록", "마이페이지" };
-        for (int i = 0; i < 4; i++)
+        string[] icons = { "home", "scan", "map-pin", "chart", "user" };
+        string[] names = { "홈", "측정", "지도", "기록", "마이페이지" };
+        for (int i = 0; i < icons.Length; i++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             var icon = Icons.Get(icons[i], 26, C.Body);
@@ -63,7 +66,7 @@ public sealed class MainTabsPage : WePage
     public void SelectTab(int index)
     {
         current = index;
-        body.Content = index switch { TabHistory => history, TabMy => my, _ => home };
+        body.Content = index switch { TabMap => map, TabHistory => history, TabMy => my, _ => home };
         for (int i = 0; i < tabItems.Count; i++)
         {
             bool on = i == index;
@@ -77,6 +80,7 @@ public sealed class MainTabsPage : WePage
     void RefreshCurrent()
     {
         if (current == TabHistory) history.Bind();
+        else if (current == TabMap) map.Bind();
         else if (current == TabMy) my.Bind();
         else home.Bind();
         UpdatePendingPolling();
