@@ -27,8 +27,11 @@ public sealed record FrameInfo(int Width, int Height, int RotationDegrees, int R
 /// 화면의 얼굴 원·가슴 상자 배치(화면 단위 dp). 화면 그리기와 카메라 계산이 같은 값을 쓴다.
 /// 가슴 상자는 서버 엔진(ai/engine/analyze.py _chest_box)과 같은 규칙: 얼굴 상자(원을 감싸는 정사각형) 기준
 ///   위 = 턱 끝(얼굴 상자 아래), 아래 = 얼굴 위에서 얼굴 높이 × 2.2, 좌우 = 얼굴 폭 양쪽으로 0.2배씩 넓힘(전체 1.4배)
+/// 단, 휴대폰 화면에서는 위쪽을 ChestTopInset(dp)만큼 아래로 내린다(2026-11-19 화면 확인: 턱 끝에 바로 붙이면
+/// 목·턱이 상자에 들어와 어깨·가슴을 맞추기 헷갈림). 아래 끝·좌우 폭은 엔진 규칙 그대로다.
+/// 화면 점선과 카메라 계산(가슴 상자 흑백 96×48)이 같은 상자를 쓰므로 두 곳이 함께 바뀐다.
 /// </summary>
-public sealed record RoiLayout(double FaceRadius = 80, double TopPad = 56, double BottomPad = 24)
+public sealed record RoiLayout(double FaceRadius = 80, double TopPad = 56, double BottomPad = 24, double ChestTopInset = 24)
 {
     public const double ChestBottomFaceHeights = 2.2;   // 엔진: y + h * 2.2
     public const double ChestSideMargin = 0.2;          // 엔진: margin = w * 0.2
@@ -41,7 +44,9 @@ public sealed record RoiLayout(double FaceRadius = 80, double TopPad = 56, doubl
     public Rect ChestBox(double stageWidth)
     {
         double side = FaceRadius * 2, x = stageWidth / 2 - FaceRadius, y = TopPad, margin = side * ChestSideMargin;
-        return new Rect(x - margin, y + side, side + margin * 2, side * (ChestBottomFaceHeights - 1));
+        double top = y + side + ChestTopInset;                    // 턱 끝에서 ChestTopInset만큼 아래
+        double bottom = y + side * ChestBottomFaceHeights;        // 아래 끝은 그대로
+        return new Rect(x - margin, top, side + margin * 2, bottom - top);
     }
 }
 
