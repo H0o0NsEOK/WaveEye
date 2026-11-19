@@ -3,11 +3,11 @@ using WaveEye.Platforms.Android;
 using WaveEye.Services.OnDevice;
 using MShapes = Microsoft.Maui.Controls.Shapes;
 using OnDeviceRecorder = WaveEye.Analysis.OnDeviceRecorder;
-using LiveRateMonitor = WaveEye.Analysis.LiveRateMonitor;
-using LiveReading = WaveEye.Analysis.LiveReading;
+using StreamRateMonitor = WaveEye.Analysis.StreamRateMonitor;
+using StreamReading = WaveEye.Analysis.StreamReading;
 using LiveStatus = WaveEye.Analysis.LiveStatus;
 using LiveValue = WaveEye.Analysis.LiveValue;
-using LiveWave = WaveEye.Analysis.LiveWave;
+using StreamWave = WaveEye.Analysis.StreamWave;
 
 namespace WaveEye.Pages;
 
@@ -19,8 +19,10 @@ namespace WaveEye.Pages;
 /// 를 기록기(OnDeviceRecorder)에 넣는다. 기록기는 ②를 녹화하면서 바로 가슴 움직임 숫자로 바꿔 둔다.
 /// 30초가 차면 AppServices.Analysis(DeviceAnalysisService)가 분석 라이브러리(shared/WaveEye.Analysis)로 계산하고
 /// 서버에 결과를 저장한다(POST /measurements DEVICE → device-result). 그래서 기록·추이에 서버 분석 결과와 똑같이 남는다.
-/// 측정 중에는 1초마다 최근 구간으로 심박수(5초 흐린 숫자, 8초부터 진한 숫자)·호흡수(13초부터)를 미리 계산해 보여 주고(LiveRateMonitor),
-/// 0.2초마다 맥박·호흡 파형을 그린다(LiveWave, 맥박 2.5초·호흡 4초부터). 모두 참고용이며 저장하지 않는다.
+/// 측정 중에는 재홍의 스트리밍 엔진(ai/engine/stream.py, PR #33)을 옮긴 StreamRateMonitor로 1초마다 심박수(10초부터)·
+/// 호흡수(13·15·20·25·30초에 계산)를 보여 주고, 0.2초마다 맥박(최근 6초)·호흡(최근 15초) 파형을 그린다(StreamWave).
+/// 퍼짐이 작으면(안정) 진한 숫자, 아니면 흐린 숫자("추정 중"). 모두 참고용이며 저장하지 않는다.
+/// (11-18에 만든 LiveRateMonitor·LiveWave는 shared에 남아 있어 되돌릴 수 있다)
 /// 예전 서버 분석 흐름(녹화 → 업로드 → 분석 서버)은 ServerMeasuringPage(로고 7번 누르기)에 있다.
 /// 화면 구성: 가을(proto/on-device e3b4dc4), 계산·서버 저장 연결: 백엔드 담당(2026-11-16).
 /// </summary>
@@ -44,7 +46,7 @@ public sealed class MeasuringPage : WePage
     readonly View warning;
     readonly Grid analyzing;
     // 실시간 심박수·호흡수(참고용). 계산은 화면 스레드가 아닌 곳에서 1초마다, 한 번에 하나만
-    readonly LiveRateMonitor live = new();
+    readonly StreamRateMonitor live = new();
     readonly Label hrLive = LiveNumber(), rrLive = LiveNumber();
     readonly Label hrLiveNote = LiveNote(), rrLiveNote = LiveNote();
     readonly LiveWaveLine hrWave = new(C.CameraGuide, 12), rrWave = new(C.CameraGuide, 12);
@@ -105,7 +107,7 @@ public sealed class MeasuringPage : WePage
         liveRow.Add(LivePill("heart", "심박", hrLive, hrLiveNote, hrWave, LayoutOptions.Start), 0, 0);
         liveRow.Add(LivePill("wind", "호흡", rrLive, rrLiveNote, rrWave, LayoutOptions.End), 1, 0);
         stage.AddTopOverlay(liveRow);
-        ShowLive(new LiveReading(LiveValue.Collecting(live.Options.HrPreviewSec), LiveValue.Collecting(live.Options.RrStartSec)), 0);
+        ShowLive(live.Update(null, 0));
 
         var content = Ui.V(0,
             Ui.Gap(8), head, Ui.Gap(14), stage, Ui.Gap(14), progressHead, Ui.Gap(8), bar, Ui.Gap(8),
@@ -166,16 +168,13 @@ public sealed class MeasuringPage : WePage
     }
 
     /// <summary>
-    /// 실시간 값 표시. 값 → "77 BPM", 미리 보기(심박 5~8초) → 흐린 "77 추정 중", 아직 모으는 중 → "3초 후", 믿기 어려움 → 짧은 이유.
-    /// 호흡은 구간이 20초가 차기 전(측정 20초 전)에는 아직 숫자를 못 낸 것을 "세는 중"으로 안내한다:
-    /// 느린 호흡(분당 9회 = 약 7초에 1번)은 13초에 2번도 안 쌓여, 대역 아래 끝(7.2) 근처 값(7.4~7.6)이 나와 범위(8~28) 밖으로 숨겨진다
-    /// (2026-11-18 실기기 2회, 최종 RR 9.1).
+    /// 실시간 값 표시. 안정 → "77 BPM", 아직 흔들림(심박 처음 4초·퍼짐 큼, 호흡 창 20초 전) → 흐린 "77 추정 중",
+    /// 아직 모으는 중 → "3초 후", 계산 실패·가슴이 안 보임 → 짧은 이유.
     /// </summary>
-    void ShowLive(LiveReading r, double elapsed)
+    void ShowLive(StreamReading r)
     {
-        bool rrWarming = elapsed < live.Options.RrWindowSec;
         ShowOne(r.Hr, hrLive, hrLiveNote, "BPM", "얼굴을 원에", "확인 중");
-        ShowOne(r.Rr, rrLive, rrLiveNote, "회/분", "가슴을 상자에", rrWarming ? "세는 중" : "확인 중");
+        ShowOne(r.Rr, rrLive, rrLiveNote, "회/분", "가슴을 상자에", "확인 중");
 
         static void ShowOne(LiveValue v, Label number, Label note, string unit, string roiHint, string unclearHint)
         {
@@ -210,7 +209,7 @@ public sealed class MeasuringPage : WePage
                 double elapsed = recorder.ElapsedSeconds;
                 var reading = live.Update(recorder.SnapshotRecent(live.Options.SnapshotSec), elapsed);
                 LogLive(elapsed, reading, watch.ElapsedMilliseconds);
-                MainThread.BeginInvokeOnMainThread(() => { if (!finished) ShowLive(reading, elapsed); });
+                MainThread.BeginInvokeOnMainThread(() => { if (!finished) ShowLive(reading); });
             }
             catch (Exception ex)
             {
@@ -235,9 +234,9 @@ public sealed class MeasuringPage : WePage
         {
             try
             {
-                var recent = recorder.SnapshotRecent(LiveWave.SnapshotSec);
-                var pulse = LiveWave.Pulse(recent, 90);
-                var breath = LiveWave.Breath(recent, 90);
+                var all = recorder.SnapshotRecent(StreamWave.SnapshotSec);
+                var pulse = StreamWave.Pulse(all, 90);
+                var breath = StreamWave.Breath(all, 90);
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
                     if (finished) return;
@@ -256,18 +255,23 @@ public sealed class MeasuringPage : WePage
         });
     }
 
-    /// <summary>실시간 값 확인용 기록(logcat 태그 WaveEye/live). 숫자만 남긴다. "뚜렷" = 리듬 뚜렷함(기준: 심박 0.62/0.55, 호흡 0.70)</summary>
-    static void LogLive(double elapsed, LiveReading r, long ms)
+    /// <summary>
+    /// 실시간 값 확인용 기록(logcat 태그 WaveEye/live). 숫자만 남긴다.
+    /// "이번" = 이번 계산값, "뚜렷" = 리듬 뚜렷함, "판정" = 최종 결과 기준이었다면 숨겼을 이유(표시는 그대로 함), "퍼짐" = 최근 계산값의 최대-최소
+    /// </summary>
+    static void LogLive(double elapsed, StreamReading r, long ms)
     {
-        static string D(LiveValue v) => $"이번 {(v.Raw is { } raw ? raw.ToString("0.0") : "-")}, 뚜렷 {(v.Ratio is { } q ? q.ToString("0.00") : "-")}";
+        static string D(LiveValue v) => $"이번 {(v.Raw is { } raw ? raw.ToString("0.0") : "-")}, 뚜렷 {(v.Ratio is { } q ? q.ToString("0.00") : "-")}{(v.Reason is { } why && v.Status != LiveStatus.Unclear ? $", 판정 {why}" : "")}";
         static string S(LiveValue v) => v.Status switch
         {
-            LiveStatus.Value => $"{v.Bpm}({(v.Held ? $"유지 {v.Reason}, " : "")}{D(v)})",
-            LiveStatus.Preview => $"~{v.Bpm}({(v.Held ? $"유지 {v.Reason}, " : "")}{D(v)})",
-            LiveStatus.Unclear => $"--({v.Reason}, {D(v)})",
-            _ => v.Ratio is null ? "대기" : $"대기({v.Reason}, {D(v)})",
+            LiveStatus.Value => $"{v.Bpm}({D(v)})",
+            LiveStatus.Preview => $"~{v.Bpm}({D(v)})",
+            LiveStatus.Unclear => $"--({v.Reason})",
+            _ => "대기",
         };
-        global::Android.Util.Log.Info("WaveEye/live", $"{elapsed:0.0}초: 심박 {S(r.Hr)} · 호흡 {S(r.Rr)} · 계산 {ms}ms");
+        static string F(double? x) => x is { } v ? v.ToString("0.0") : "-";
+        global::Android.Util.Log.Info("WaveEye/live",
+            $"{elapsed:0.0}초: 심박 {S(r.Hr)} 퍼짐 {F(r.HrSpread)} · 호흡 {S(r.Rr)} 창 {F(r.RrWindowSec)} 퍼짐 {F(r.RrSpread)} · 박동 {r.Beats} · 숨 {r.Breaths} · 계산 {ms}ms");
     }
 
     void UpdateProgress(double ratio)
