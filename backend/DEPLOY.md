@@ -45,6 +45,7 @@
    |---|---|
    | `ConnectionStrings__Supabase` | DB 연결 문자열 (`dotnet user-secrets list`로 확인) |
    | `Supabase__ServiceRoleKey` | `sb_secret_...` 키 |
+   | `PublicData__ServiceKey` | (선택) 주변 병원·약국 찾기용 공공데이터포털 "일반 인증키(Decoding)". 없으면 `/places/nearby`만 503 |
    | `Admin__UserIds` | (선택) 운영 현황 화면 `/admin/`을 볼 관리자의 사용자 ID. 여러 명이면 쉼표로 구분. 없으면 아무도 볼 수 없음 → 아래 "운영 현황 화면 관리자 등록" |
 
    `ASPNETCORE_ENVIRONMENT=Production`과 포트는 Dockerfile에 이미 들어 있습니다.
