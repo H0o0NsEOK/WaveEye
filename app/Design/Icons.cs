@@ -1,4 +1,4 @@
-using MShapes = Microsoft.Maui.Controls.Shapes;
+using System.Numerics;
 
 namespace WaveEye.Design;
 
@@ -48,35 +48,71 @@ public static class Icons
         ["trash"] = "M3 6 H21 M19 6 L18 20 A2 2 0 0 1 16 22 H8 A2 2 0 0 1 6 20 L5 6 M10 11 V17 M14 11 V17 M9 6 V4 A1 1 0 0 1 10 3 H14 A1 1 0 0 1 15 4 V6",
         ["signal"] = "M2 12 H5 L7.5 5 L11 19 L14 9 L16 15 L18 12 H22",
         ["trend"] = "M3 3 V21 H21 M7 15 L11 11 L14 14 L20 8",
+        ["map-pin"] = "M20 10 C20 16 12 22 12 22 C12 22 4 16 4 10 A8 8 0 0 1 20 10 Z M12 13 A3 3 0 1 0 12 7 A3 3 0 0 0 12 13 Z",
+        ["phone"] = "M22 16.9 V19.9 A2 2 0 0 1 19.8 21.9 A19.8 19.8 0 0 1 11.2 18.9 A19.5 19.5 0 0 1 5.2 12.9 A19.8 19.8 0 0 1 2.1 4.2 A2 2 0 0 1 4.1 2 H7.1 A2 2 0 0 1 9.1 3.7 C9.2 4.7 9.5 5.6 9.8 6.5 A2 2 0 0 1 9.4 8.6 L8.1 9.9 A16 16 0 0 0 14.1 15.9 L15.4 14.6 A2 2 0 0 1 17.5 14.2 C18.4 14.5 19.3 14.8 20.3 14.9 A2 2 0 0 1 22 16.9 Z",
+        ["navigation"] = "M3 11 L22 2 L13 21 L11 13 Z",
     };
 
-    /// <summary>선형 아이콘을 만든다. size는 화면 단위(dp), stroke는 24 기준 선 굵기.</summary>
-    public static MShapes.Path Get(string name, double size, Color color, double stroke = 2)
-    {
-        var geometry = (MShapes.Geometry)new MShapes.PathGeometryConverter().ConvertFromInvariantString(Data[name])!;
-        var scale = size / 24.0;
-        return new MShapes.Path
-        {
-            Data = geometry,
-            Stroke = color,
-            StrokeThickness = stroke * scale,
-            StrokeLineCap = MShapes.PenLineCap.Round,
-            StrokeLineJoin = MShapes.PenLineJoin.Round,
-            Aspect = Stretch.None,
-            RenderTransform = new MShapes.ScaleTransform(scale, scale),
-            WidthRequest = size,
-            HeightRequest = size,
-            HorizontalOptions = LayoutOptions.Center,
-            VerticalOptions = LayoutOptions.Center,
-            InputTransparent = true,
-        };
-    }
+    /// <summary>
+    /// 선형 아이콘을 만든다. size는 화면 단위(dp), stroke는 24 기준 선 굵기.
+    /// (2026-11-19) 예전에는 Shapes.Path에 24 기준 경로를 넣고 RenderTransform으로 줄였는데, 안드로이드에서
+    /// 줄이기 "전" 크기로 잘린 뒤 가운데를 기준으로 줄어들어, 24보다 작은 아이콘(체크 16·안내 13·버튼 22)이
+    /// 한쪽으로 치우치거나 가장자리 선이 잘렸다. 지금은 캔버스에 직접 그려 항상 정해진 칸 가운데에 온다.
+    /// </summary>
+    public static IconView Get(string name, double size, Color color, double stroke = 2) => new(Data[name], size, color, stroke);
 
     public static void Tint(View? icon, Color color)
     {
-        if (icon is MShapes.Path p) p.Stroke = color;
+        if (icon is IconView v) v.Stroke = color;
     }
 
     public static IEnumerable<string> Names => Data.Keys;
     public static string Raw(string name) => Data[name];
+}
+
+/// <summary>
+/// 아이콘 한 개. 24×24 기준 경로를 size×size 칸에 맞춰 캔버스에 직접 그린다(가운데 정렬, 잘림 없음).
+/// 칸이 size보다 크게 배치되어도 가운데에 그린다.
+/// </summary>
+public sealed class IconView : GraphicsView, IDrawable
+{
+    readonly PathF path;
+    readonly float size, stroke;
+    Color strokeColor;
+
+    public IconView(string data, double size, Color color, double stroke)
+    {
+        this.size = (float)size;
+        // 경로 자체를 size 크기로 줄여 둔다(캔버스 Scale을 쓰지 않아 선 굵기가 기기마다 달라지지 않는다)
+        path = PathBuilder.Build(data);
+        path.Transform(Matrix3x2.CreateScale(this.size / 24f));
+        this.stroke = (float)stroke;
+        strokeColor = color;
+        Drawable = this;
+        WidthRequest = size;
+        HeightRequest = size;
+        HorizontalOptions = LayoutOptions.Center;
+        VerticalOptions = LayoutOptions.Center;
+        BackgroundColor = Colors.Transparent;
+        InputTransparent = true;
+    }
+
+    /// <summary>선 색(탭 선택 등으로 바꿀 때)</summary>
+    public Color Stroke
+    {
+        get => strokeColor;
+        set { strokeColor = value; Invalidate(); }
+    }
+
+    public void Draw(ICanvas canvas, RectF r)
+    {
+        canvas.SaveState();
+        canvas.Translate(r.Left + (r.Width - size) / 2f, r.Top + (r.Height - size) / 2f);
+        canvas.StrokeColor = strokeColor;
+        canvas.StrokeSize = stroke * size / 24f;     // 24 기준 굵기를 아이콘 크기에 맞춰(예전과 같은 굵기)
+        canvas.StrokeLineCap = LineCap.Round;
+        canvas.StrokeLineJoin = LineJoin.Round;
+        canvas.DrawPath(path);
+        canvas.RestoreState();
+    }
 }
