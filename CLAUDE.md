@@ -11,7 +11,7 @@ WaveEye는 스마트폰 RGB 영상으로 심박수(HR)와 호흡수(RR)를 추�
 - `ai/` — Python 분석 엔진 (rPPG, 호흡 추정)
 - `docs/` — 기획서, 요구사항 정의서, DB 설계
 
-현재(2026-11-19) **메인 측정은 휴대폰 분석**(심박·호흡을 앱 안에서 계산하고 결과만 서버에 저장, 팀 결정 2026-11-13)이고, 영상을 올리는 서버 분석은 로고 7번 숨은 화면의 예비 수단이다. 서버 쪽(device-result·운영 현황 구분·DB 명세서)은 main 병합·배포 완료(PR #30~#32), 앱 쪽은 `feature/on-device-analysis`(11-30~12-02 main 병합 예정). 이전 상태(2026-11-10): `backend/`는 기능 구현 완료·Render 배포 완료(`https://waveeye-api.onrender.com`), `app/`은 서버 연동 완료(실기기 확인), `ai/`는 분석 엔진(`ai/engine/analyze.py`, POS HR + 가슴 optical flow RR)과 작업자(`ai/worker/worker.py`)가 있고 Colab에서 실행한다(앱 촬영 → 서버 → Colab 분석 → 앱 결과 화면까지 실기기 확인, 실제 분석 모델 DB 등록 완료). 발표·시연은 2026-12-16.
+현재(2026-11-19) **메인 측정은 휴대폰 분석**(심박·호흡을 앱 안에서 계산하고 결과만 서버에 저장, 팀 결정 2026-11-13)이고, 영상을 올리는 서버 분석은 로고 7번 숨은 화면의 예비 수단이다. 서버 쪽(device-result·운영 현황 구분·DB 명세서)은 main 병합·배포 완료(PR #30~#32), 앱 쪽은 `feature/on-device-analysis` → **PR #41로 2026-11-20 main 병합**(앱 0.4.0, 팀 확인 후 예정보다 앞당김). 이전 상태(2026-11-10): `backend/`는 기능 구현 완료·Render 배포 완료(`https://waveeye-api.onrender.com`), `app/`은 서버 연동 완료(실기기 확인), `ai/`는 분석 엔진(`ai/engine/analyze.py`, POS HR + 가슴 optical flow RR)과 작업자(`ai/worker/worker.py`)가 있고 Colab에서 실행한다(앱 촬영 → 서버 → Colab 분석 → 앱 결과 화면까지 실기기 확인, 실제 분석 모델 DB 등록 완료). 발표·시연은 2026-12-16.
 
 ## 백엔드 명령
 
