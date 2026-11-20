@@ -10,8 +10,8 @@ namespace WaveEye.Api.Models.Dtos;
 public class CreateConsentRequest
 {
     [Required]
-    [RegularExpression("^(VIDEO_UPLOAD|HEALTH_DATA|DEV_RETENTION)$",
-        ErrorMessage = "purpose는 VIDEO_UPLOAD, HEALTH_DATA, DEV_RETENTION 중 하나여야 합니다.")]
+    [RegularExpression("^(VIDEO_UPLOAD|HEALTH_DATA|DEV_RETENTION|AI_SUMMARY)$",
+        ErrorMessage = "purpose는 VIDEO_UPLOAD, HEALTH_DATA, DEV_RETENTION, AI_SUMMARY 중 하나여야 합니다.")]
     public string Purpose { get; set; } = string.Empty;
 
     /// <summary>사용자가 동의한 약관 문구의 버전 (DB 컬럼 varchar(20))</summary>
