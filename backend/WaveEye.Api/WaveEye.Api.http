@@ -257,6 +257,30 @@ Content-Type: application/json
 { "type": "pharmacy", "latitude": 35.68, "longitude": 139.69 }
 
 
+######## AI 리포트 해설 (user-secrets에 Anthropic:ApiKey, DB에 backend/sql/2026-11-20_ai_report.sql 필요) ########
+
+### AI 해설 동의 (먼저 한 번)
+POST {{host}}/consents
+Authorization: Bearer {{login.response.body.access_token}}
+Content-Type: application/json
+
+{ "purpose": "AI_SUMMARY", "textVersion": "2026-11-20" }
+
+### 최근 7일 해설 → 200. 같은 기록이면 두 번째부터 cached: true (Claude를 다시 부르지 않음)
+POST {{host}}/reports/ai-summary
+Authorization: Bearer {{login.response.body.access_token}}
+Content-Type: application/json
+
+{ "from": "2026-11-14", "to": "2026-11-20" }
+
+### 잘못된 기간 → 400 INVALID_PERIOD
+POST {{host}}/reports/ai-summary
+Authorization: Bearer {{login.response.body.access_token}}
+Content-Type: application/json
+
+{ "from": "2026-11-20", "to": "2026-11-14" }
+
+
 ######## 운영 현황 (관리자 전용. 화면은 브라우저에서 {{host}}/admin/ ) ########
 
 ### 화면이 로그인에 쓰는 공개 정보 (로그인 불필요)
