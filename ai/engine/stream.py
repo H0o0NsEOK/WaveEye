@@ -25,6 +25,9 @@ CFG = {
     "rr_wins_sec": [13.0, 15.0, 20.0, 30.0],   # 첫 값 13초(팀 결정 11/19)
     "rr_update_sec": 5.0,
     "hr_smooth_n": 5,         # 표시값 = 최근 N개 심박 추정값의 중앙값
+    # 표시값 보호 (None = 끔). jump_bpm: 새 중앙값이 표시값과 이만큼 넘게 다르면 바로 바꾸지 않고,
+    # 같은 방향으로 hold_sec 초 계속 유지될 때만 바꾼다. ratio_min: peak_ratio 가 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다.
+    "hr_gate": {"jump_bpm": 15.0, "hold_sec": 5.0, "ratio_min": None},
     "spread_n": 5,            # 퍼짐 계산에 쓰는 최근 추정값 개수
     "hr_spread_ok": 5.0,      # bpm
     "rr_spread_ok": 2.0,      # 회/분 (창 20초 이상에서만 의미)
@@ -142,6 +145,35 @@ def _clip(b, W, H):
     return (x0, y0, x1 - x0, y1 - y0)
 
 
+class HrDisplay:
+    """화면에 보일 심박 값을 만든다: (선택) 낮은 신뢰도 제외 -> 최근 N개 중앙값 -> (선택) 점프 제한.
+    update(sec, bpm_raw, ratio) -> dict(bpm, med, held, excluded). 앱(C#)에 옮길 때 이 클래스와 같은 규칙을 쓴다."""
+    def __init__(self, smooth_n=5, jump_bpm=None, hold_sec=5.0, ratio_min=None):
+        self.n, self.jump, self.hold, self.rmin = smooth_n, jump_bpm, hold_sec, ratio_min
+        self.hist, self.shown = [], None
+        self.pend_dir, self.pend_since = 0, None
+
+    def update(self, sec, bpm, ratio):
+        excluded = self.rmin is not None and ratio is not None and ratio < self.rmin
+        if not excluded:
+            self.hist.append(float(bpm))
+        if not self.hist:
+            return {"bpm": None, "med": None, "held": False, "excluded": excluded}
+        med = float(np.median(self.hist[-self.n:]))
+        held = False
+        if self.shown is None or self.jump is None or abs(med - self.shown) <= self.jump:
+            self.shown = med; self.pend_dir, self.pend_since = 0, None
+        else:
+            d = 1 if med > self.shown else -1
+            if d != self.pend_dir:
+                self.pend_dir, self.pend_since = d, sec
+            if sec - self.pend_since >= self.hold:
+                self.shown = med; self.pend_dir, self.pend_since = 0, None
+            else:
+                held = True
+        return {"bpm": self.shown, "med": med, "held": held, "excluded": excluded}
+
+
 class StreamEngine:
     def __init__(self, cfg=None, analyze_module=None, pos_fn=None, fixed_face_box=None):
         """
@@ -178,6 +210,8 @@ class StreamEngine:
         self._next_emit = 1.0
         self._next_rr = None
         self.hr_hist, self.rr_hist = [], []
+        g = self.cfg.get("hr_gate") or {}
+        self.hr_disp = HrDisplay(self.cfg["hr_smooth_n"], g.get("jump_bpm"), g.get("hold_sec", 5.0), g.get("ratio_min"))
         self.hr_all = []
         self.rr_last = None
         self.run_start = None           # 박스 고정된 시점의 t (측정 시작)
@@ -424,12 +458,18 @@ class StreamEngine:
             if r is None or r["bpm"] is None:
                 ev["hr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR"}
             else:
-                self.hr_hist.append(r["bpm"]); self.hr_all.append(r["bpm"])
-                sp = self._spread(self.hr_hist, c["spread_n"])
-                sm = float(np.median(self.hr_hist[-c["hr_smooth_n"]:]))
-                ev["hr"] = {"state": "LIVE", "bpm": round(sm, 1), "bpm_raw": round(r["bpm"], 1), "peak_ratio": round(r["ratio"], 3),
-                            "engine_status": r["status"], "spread": None if sp is None else round(sp, 1),
-                            "stable": None if sp is None else sp <= c["hr_spread_ok"]}
+                d = self.hr_disp.update(sec, r["bpm"], r["ratio"])
+                self.hr_all.append(r["bpm"])
+                if not d["excluded"]:
+                    self.hr_hist.append(r["bpm"])
+                if d["bpm"] is None:
+                    ev["hr"] = {"state": "HOLD", "reason": "LOW_PERIODICITY"}
+                else:
+                    sp = self._spread(self.hr_hist, c["spread_n"])
+                    ev["hr"] = {"state": "LIVE", "bpm": round(d["bpm"], 1), "bpm_med": round(d["med"], 1), "bpm_raw": round(r["bpm"], 1),
+                                "peak_ratio": round(r["ratio"], 3), "held": d["held"], "excluded": d["excluded"],
+                                "engine_status": r["status"], "spread": None if sp is None else round(sp, 1),
+                                "stable": None if sp is None else sp <= c["hr_spread_ok"]}
 
         # ---- RR: 13초 첫 값, 15초, 이후 5초마다, 창은 가능한 가장 긴 것
         if elapsed + 1e-6 < c["rr_wins_sec"][0] - 0.5:

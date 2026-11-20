@@ -124,6 +124,9 @@ builder.Services.AddSingleton<IAiSummaryModel, ClaudeSummaryClient>();
 builder.Services.AddScoped<AiReportRepository>();
 builder.Services.AddScoped<AiReportService>();
 
+// 오늘의 건강 상식: 서버 시작 때 Data/health_tips.json을 한 번 읽어 두고 계속 쓴다(싱글턴)
+builder.Services.AddSingleton<HealthTipService>();
+
 // 영상 삭제·정리 백그라운드 작업 (서버가 켜져 있는 동안 주기적으로 실행)
 builder.Services.AddHostedService<VideoCleanupWorker>();
 builder.Services.AddScoped<MeasurementService>();
@@ -148,6 +151,9 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// 건강 상식 파일을 지금 읽어 검사한다 → 파일이 잘못됐으면 첫 요청이 아니라 서버 시작에서 바로 멈춘다
+app.Services.GetRequiredService<HealthTipService>();
 
 // 프록시가 넘겨준 원래 요청 정보(HTTPS 여부, 클라이언트 IP)를 가장 먼저 반영한다.
 app.UseForwardedHeaders();
