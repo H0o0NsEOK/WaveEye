@@ -271,7 +271,7 @@ public sealed class MeasuringPage : WePage
         };
         static string F(double? x) => x is { } v ? v.ToString("0.0") : "-";
         global::Android.Util.Log.Info("WaveEye/live",
-            $"{elapsed:0.0}초: 심박 {S(r.Hr)} 퍼짐 {F(r.HrSpread)} · 호흡 {S(r.Rr)} 창 {F(r.RrWindowSec)} 퍼짐 {F(r.RrSpread)} · 박동 {r.Beats} · 숨 {r.Breaths} · 계산 {ms}ms");
+            $"{elapsed:0.0}초: 심박 {S(r.Hr)} 중앙 {F(r.HrMedian)}{(r.HrHeld ? " 제한중" : "")} 퍼짐 {F(r.HrSpread)} · 호흡 {S(r.Rr)} 창 {F(r.RrWindowSec)} 퍼짐 {F(r.RrSpread)} · 박동 {r.Beats} · 숨 {r.Breaths} · 계산 {ms}ms");
     }
 
     void UpdateProgress(double ratio)

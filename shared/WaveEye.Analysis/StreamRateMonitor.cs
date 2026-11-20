@@ -8,6 +8,9 @@ namespace WaveEye.Analysis;
 /// <param name="HrSmoothCount">화면 심박 = 최근 몇 번의 계산값의 중앙값인지</param>
 /// <param name="HrSpreadCount">심박 "퍼짐"(최댓값 - 최솟값)을 볼 최근 계산 횟수</param>
 /// <param name="HrSpreadOk">심박 퍼짐이 이 값(회/분) 이하면 안정</param>
+/// <param name="HrJumpBpm">심박 점프 제한(PR #38): 새 중앙값이 화면 값과 이만큼(회/분) 넘게 다르면 바로 바꾸지 않는다. null = 끔</param>
+/// <param name="HrHoldSec">점프가 같은 방향으로 이 시간(초) 계속될 때만 화면 값을 바꾼다</param>
+/// <param name="HrRatioMin">리듬 뚜렷함이 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다. null = 끔(stream.py 기본값)</param>
 /// <param name="RrUpdateSec">호흡: 13초 첫 값 → 15초 → 이후 이 간격(초)마다 다시 계산</param>
 /// <param name="RrSpreadFromWinSec">호흡 창이 이 길이(초) 이상일 때만 퍼짐을 본다(그 전은 "대략")</param>
 /// <param name="RrSpreadCount">호흡 퍼짐을 볼 최근 계산 횟수</param>
@@ -16,6 +19,7 @@ namespace WaveEye.Analysis;
 /// <param name="BreathDistSec">호흡 카운터: 봉우리 사이 최소 간격(초)</param>
 public sealed record StreamOptions(
     double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 5.0,
+    double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null,
     double RrUpdateSec = 5.0, double RrSpreadFromWinSec = 20.0, int RrSpreadCount = 3, double RrSpreadOk = 2.0,
     double BeatF = 0.7, double BeatDistMinSec = 0.3, double BeatDistMaxSec = 1.2, double BeatProm = 0.05, double BeatLowHz = 0.7, double BeatHighHz = 3.0,
     double BreathDistSec = 1.5, double BreathProm = 0.3, double BreathLowHz = 0.1, double BreathHighHz = 0.7,
@@ -38,7 +42,10 @@ public sealed record StreamOptions(
 /// <param name="HrSpread">최근 5번 심박 계산값의 퍼짐(5번이 안 쌓였으면 null)</param>
 /// <param name="RrSpread">최근 3번 호흡 계산값의 퍼짐(창 20초 미만이면 null)</param>
 /// <param name="RrWindowSec">지금 보여 주는 호흡 값을 계산한 창 길이(초)</param>
-public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Breaths, double? HrSpread, double? RrSpread, double? RrWindowSec);
+/// <param name="HrMedian">점프 제한 전 중앙값(로그용, 화면 값과 다르면 제한 중)</param>
+/// <param name="HrHeld">점프 제한으로 화면 심박을 직전 값에 붙잡아 둔 상태인지(로그용)</param>
+public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Breaths, double? HrSpread, double? RrSpread, double? RrWindowSec,
+    double? HrMedian = null, bool HrHeld = false);
 
 /// <summary>
 /// 측정 중 실시간 심박수·호흡수 — 재홍의 스트리밍 엔진(ai/engine/stream.py, PR #33) C# 이식.
@@ -46,6 +53,7 @@ public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Br
 ///
 /// 규칙(stream.py와 같음)
 ///   - 심박: 최근 10초 창, 9.5초부터 1초마다 계산(POS). 화면 값 = 최근 5번 계산값의 중앙값.
+///           단, 중앙값이 화면 값과 15회/분 넘게 다르면 같은 방향으로 5초 계속될 때만 바꾼다(<see cref="HrDisplay"/>, PR #38, 2026-11-20).
 ///           최근 5번의 퍼짐이 5회/분 이하면 "안정"(진한 숫자), 아니면 흐린 숫자("추정 중").
 ///   - 호흡: 13초 첫 값(창 13초) → 15초(창 15초) → 20·25초(창 20초) → 30초(창 30초). 사이에는 마지막 값을 유지.
 ///           가슴 세로 움직임을 누적한 "가슴 위치" 신호로 계산한다(analyze.py는 움직임 자체를 쓴다).
@@ -66,6 +74,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
     private readonly StreamOptions _opt = options ?? StreamOptions.Default;
     private readonly AnalysisConfig _cfg = config ?? OnDeviceEngine.Config;
     private readonly List<double> _hrHist = new();
+    private HrDisplay? _hrDisplay;
     private readonly List<double> _rrHist = new();
     private (double Value, double Win, double Ratio, string? Reason)? _rrLast;
     private bool _rrRoiLost;
@@ -91,7 +100,8 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
 
         // ---- 심박: 10초가 차면 1초마다
         LiveValue hr;
-        double? hrSpread = null;
+        double? hrSpread = null, hrMedian = null;
+        bool hrHeld = false;
         if (elapsedSec < _opt.HrWinSec - 0.5)
         {
             hr = waitHr;
@@ -105,11 +115,22 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
             }
             else
             {
-                _hrHist.Add(raw);
-                hrSpread = Spread(_hrHist, _opt.HrSpreadCount);
-                double shown = Median(Last(_hrHist, _opt.HrSmoothCount));
-                bool stable = hrSpread <= _opt.HrSpreadOk;
-                hr = (stable ? LiveValue.Of(shown, raw) : LiveValue.PreviewOf(shown, raw)) with { Ratio = est.PeakRatio, Reason = JudgeReason(est, _cfg.Hr) };
+                // stream.py와 같은 순서: 화면 값(HrDisplay: 뚜렷함 낮은 값 빼기 → 중앙값 → 점프 제한) → 뺀 값이 아니면 퍼짐 기록에 추가
+                _hrDisplay ??= new HrDisplay(_opt.HrSmoothCount, _opt.HrJumpBpm, _opt.HrHoldSec, _opt.HrRatioMin);
+                var d = _hrDisplay.Update(elapsedSec, raw, est.PeakRatio);
+                if (!d.Excluded) _hrHist.Add(raw);
+                if (d.Bpm is not { } shown)
+                {
+                    hr = LiveValue.Unclear(HoldReason.LowPeriodicity);
+                }
+                else
+                {
+                    hrSpread = Spread(_hrHist, _opt.HrSpreadCount);
+                    hrMedian = d.Median;
+                    hrHeld = d.Held;
+                    bool stable = hrSpread <= _opt.HrSpreadOk;
+                    hr = (stable ? LiveValue.Of(shown, raw) : LiveValue.PreviewOf(shown, raw)) with { Ratio = est.PeakRatio, Reason = JudgeReason(est, _cfg.Hr) };
+                }
             }
         }
 
@@ -161,7 +182,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         }
 
         UpdateCounters(all, times, fps);
-        return new StreamReading(hr, rr, _beats, _breaths, hrSpread, rrSpread, rrWin);
+        return new StreamReading(hr, rr, _beats, _breaths, hrSpread, rrSpread, rrWin, hrMedian, hrHeld);
     }
 
     /// <summary>
