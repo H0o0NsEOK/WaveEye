@@ -196,6 +196,15 @@ public class AiReportTests
         Assert.Equal("INVALID_TIME_ZONE", Assert.Throws<ApiException>(() => AiReportService.ValidatePeriod(new DateOnly(2026, 11, 14), new DateOnly(2026, 11, 20), "Mars/Base")).Code);
     }
 
+    [Theory]
+    [InlineData(4, false, false)]
+    [InlineData(5, false, true)]    // 6번째 새 해설부터 막힘
+    [InlineData(50, true, false)]   // 관리자(시험용)는 1인 한도 없음
+    public void 하루_1인_한도는_관리자에게_적용하지_않는다(int today, bool isAdmin, bool expected)
+    {
+        Assert.Equal(expected, AiReportService.ExceedsUserLimit(today, 5, isAdmin));
+    }
+
     // ── 고른 날짜(기록 탭 달력에서 하루씩, 2026-11-20) ──────────────
 
     private static DateOnly D(int day) => new(2026, 11, day);

@@ -24,6 +24,7 @@ public class AiReportService(
     ConsentService consentService,
     IAiSummaryModel model,
     IOptions<AiReportOptions> options,
+    IOptions<AdminOptions> adminOptions,
     ILogger<AiReportService> logger)
 {
     public const int MaxDays = 92;
@@ -106,7 +107,8 @@ public class AiReportService(
         }
 
         var (userToday, totalToday) = await repository.CountTodayAsync(userId, ct);
-        if (userToday >= _options.DailyLimitPerUser)
+        // 관리자 목록(Admin:UserIds)의 계정은 시험을 위해 1인 하루 한도를 받지 않는다(2026-11-20 사용자 요청). 전체 하루 한도는 그대로
+        if (ExceedsUserLimit(userToday, _options.DailyLimitPerUser, adminOptions.Value.GetUserIdSet().Contains(userId)))
         {
             throw ApiException.TooManyRequests("AI_SUMMARY_LIMIT", $"AI 해설은 하루 {_options.DailyLimitPerUser}번까지 새로 만들 수 있어요. 내일 다시 시도해 주세요.");
         }
@@ -125,6 +127,9 @@ public class AiReportService(
             result.Text, result.Source, model.ModelName, _options.PromptVersion, ct);
         return new AiSummaryResponse(row.Summary, row.Source, false, ToUtc(row.CreatedAt), input.Count);
     }
+
+    /// <summary>1인 하루 한도를 넘었는지. 관리자(시험용)는 넘지 않은 것으로 본다</summary>
+    internal static bool ExceedsUserLimit(int userToday, int limit, bool isAdmin) => !isAdmin && userToday >= limit;
 
     /// <summary>시간대·기간 검사(기본 최대 92일). 날짜별 평균 API와 같은 오류 코드를 쓴다</summary>
     internal static string ValidatePeriod(DateOnly from, DateOnly to, string? timeZone, int maxDays = MaxDays)
