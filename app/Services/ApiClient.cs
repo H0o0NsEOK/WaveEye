@@ -36,6 +36,11 @@ public static class ApiClient
         Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
             new { from = from.ToString("yyyy-MM-dd"), to = to.ToString("yyyy-MM-dd"), timeZone = "Asia/Seoul" });
 
+    /// <summary>고른 날짜(기록 탭 달력에서 하루씩)의 AI 해설. 띄엄띄엄 골라도 그 날짜의 측정만 쓴다</summary>
+    public static Task<AiSummary> GetAiSummaryAsync(IReadOnlyCollection<DateTime> dates) =>
+        Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
+            new { dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToArray(), timeZone = "Asia/Seoul" });
+
     public static Task WithdrawConsentAsync(string purpose) =>
         Send<object>(HttpMethod.Post, $"/consents/{purpose}/withdraw");
 

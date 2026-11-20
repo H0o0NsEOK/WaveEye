@@ -65,6 +65,8 @@ public sealed class MainTabsPage : WePage
 
     public void SelectTab(int index)
     {
+        // 기록 탭을 떠나면 "기간 별 AI리포트" 날짜 고르기를 끝낸다 → 다시 기록 탭에 오면 원래 기록 탭(2026-11-20)
+        if (current == TabHistory && index != TabHistory) history.ExitPickMode();
         current = index;
         body.Content = index switch { TabMap => map, TabHistory => history, TabMy => my, _ => home };
         for (int i = 0; i < tabItems.Count; i++)
@@ -167,6 +169,8 @@ public sealed class MainTabsPage : WePage
     {
         if (Dialog.TryDismiss(this)) return true;
         if (overlayHost.IsVisible) { HideOverlay(); return true; }
+        // 기록 탭에서 AI 리포트 날짜를 고르는 중이면 홈이 아니라 원래 기록 탭으로
+        if (current == TabHistory && history.InPickMode) { history.ExitPickMode(); return true; }
         if (current != TabHome) { SelectTab(TabHome); return true; }
         return base.OnBackButtonPressed();
     }

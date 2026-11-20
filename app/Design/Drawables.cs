@@ -373,6 +373,56 @@ public sealed class MonthCalendar : VerticalStackLayout
     HashSet<DateTime> recordDays = new();
     public event Action<DateTime>? DateSelected;
 
+    // ── 날짜 고르기 모드(기록 탭 "기간 별 AI리포트 보기", 2026-11-20) ──
+    // 날짜를 누를 때마다 고르기/해제(하루씩). 1~2개는 연한 색, AI 리포트가 가능한 3개부터 진한 파란색.
+    public const int PickReadyCount = 3;
+    bool pickMode;
+    readonly SortedSet<DateTime> picked = new();
+    /// <summary>고른 날짜가 바뀔 때</summary>
+    public event Action? PickedChanged;
+
+    public IReadOnlyCollection<DateTime> Picked => picked;
+
+    public bool PickMode
+    {
+        get => pickMode;
+        set { pickMode = value; picked.Clear(); ApplyCompact(); Render(); }
+    }
+
+    // 날짜 고르기 중에는 달력을 조금 낮게(줄 높이·간격 줄이고 안내 줄 숨김) → 아래 AI 해설이 화면에 더 보이게(2026-11-20)
+    View? legendRow;
+    double RowHeight => pickMode ? 44 : 50;
+    double CellSize => pickMode ? 42 : 46;
+    void ApplyCompact()
+    {
+        Spacing = pickMode ? 10 : 14;
+        if (legendRow is not null) legendRow.IsVisible = !pickMode;
+    }
+
+    /// <summary>날짜를 코드로 고른다(예: 이번 달 전체 선택). 첫 날짜가 있는 달을 보여 준다</summary>
+    public void SetPicked(IEnumerable<DateTime> dates)
+    {
+        picked.Clear();
+        foreach (var d in dates) picked.Add(d.Date);
+        if (picked.Count > 0) month = new DateTime(picked.Min.Year, picked.Min.Month, 1);
+        Render();
+        PickedChanged?.Invoke();
+    }
+
+    public void ClearPicked()
+    {
+        picked.Clear();
+        Render();
+        PickedChanged?.Invoke();
+    }
+
+    void TogglePick(DateTime date)
+    {
+        if (!picked.Remove(date)) picked.Add(date);
+        Render();
+        PickedChanged?.Invoke();
+    }
+
     public MonthCalendar()
     {
         Spacing = 14;
@@ -397,7 +447,7 @@ public sealed class MonthCalendar : VerticalStackLayout
         Add(week);
         for (int i = 0; i < 7; i++) days.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         Add(days);
-        var legendRow = Ui.H(6, new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, legend);
+        legendRow = Ui.H(6, new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, legend);
         Add(legendRow);
         month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         selected = DateTime.Today;
@@ -422,26 +472,34 @@ public sealed class MonthCalendar : VerticalStackLayout
         int offset = (int)month.DayOfWeek;
         var start = month.AddDays(-offset);
         int weeks = (int)Math.Ceiling((offset + DateTime.DaysInMonth(month.Year, month.Month)) / 7.0);
-        for (int w = 0; w < weeks; w++) days.RowDefinitions.Add(new RowDefinition(new GridLength(50)));
+        for (int w = 0; w < weeks; w++) days.RowDefinitions.Add(new RowDefinition(new GridLength(RowHeight)));
         for (int i = 0; i < weeks * 7; i++)
         {
             var date = start.AddDays(i);
             bool inMonth = date.Month == month.Month;
-            bool isSel = date == selected;
+            // 날짜 고르기 모드: 고른 날이 3개 이상이면 진한 파란색, 1~2개면 연한 색. 보통 모드: 고른 날 하나만 진한 색
+            bool isPicked = pickMode && picked.Contains(date);
+            bool ready = picked.Count >= PickReadyCount;
+            bool isSel = pickMode ? isPicked && ready : date == selected;
+            bool isLight = isPicked && !ready;
             bool has = recordDays.Contains(date);
             var number = Ui.Text(date.Day.ToString(), 16, isSel ? Colors.White : (inMonth ? C.Ink : C.Hint), isSel, 1.0, TextAlignment.Center);
             var dot = new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = isSel ? Colors.White : C.Teal, IsVisible = has && inMonth, HorizontalOptions = LayoutOptions.Center };
             var cell = new Border
             {
-                WidthRequest = 46,
-                HeightRequest = 46,
+                WidthRequest = CellSize,
+                HeightRequest = CellSize,
                 HorizontalOptions = LayoutOptions.Center,
-                BackgroundColor = isSel ? C.Teal : Colors.Transparent,
+                BackgroundColor = isSel ? C.Teal : (isLight && inMonth ? C.Mint : Colors.Transparent),
                 StrokeThickness = 0,
                 StrokeShape = new MShapes.RoundRectangle { CornerRadius = 12 },
                 Content = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { number, dot } },
             };
-            if (inMonth) Ui.OnTap(cell, () => { selected = date; Render(); DateSelected?.Invoke(date); });
+            if (inMonth) Ui.OnTap(cell, () =>
+            {
+                if (pickMode) { TogglePick(date); return; }
+                selected = date; Render(); DateSelected?.Invoke(date);
+            });
             days.Add(cell, i % 7, i / 7);
         }
     }

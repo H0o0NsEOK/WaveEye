@@ -1,12 +1,33 @@
 namespace WaveEye.Pages;
 
-/// <summary>[피그마 6·7·8] 기록: 캘린더 + 날짜별 기록 / 선택일 기록 없음 / 전체 기록 없음.</summary>
+/// <summary>
+/// [피그마 6·7·8] 기록: 캘린더 + 날짜별 기록 / 선택일 기록 없음 / 전체 기록 없음.
+/// "기간 별 AI리포트 보기"(2026-11-20): 새 화면이 아니라 같은 달력에서 날짜를 하루씩 골라 AI 해설을 본다.
+///   고르는 동안 달력 카드만 밝고 나머지는 어둡다. 카드 안 위에 제목·[이번 달 전체 선택], 아래에 상태 줄·[AI 리포트 보기]·해설.
+///   끝내기: 휴대폰 뒤로 가기, 어두운 곳 누르기, 다른 탭으로 이동.
+/// </summary>
 public sealed class HistoryView : ContentView
 {
     readonly MonthCalendar calendar = new();
     readonly ContentView trendLink = new();
     readonly VerticalStackLayout daySection = new() { Spacing = 0 };
     readonly VerticalStackLayout pendingSection = new() { Spacing = 10 };   // 분석 중·실패 카드
+    readonly ContentView aiEntry = new();   // 평소: 달력 아래 "기간 별 AI리포트 보기 >"
+
+    // 날짜 고르기 중에만 보이는 달력 카드 안 위·아래
+    readonly Grid pickTop = new() { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 8, IsVisible = false };
+    readonly VerticalStackLayout pickBottom = new() { Spacing = 0, IsVisible = false };
+    readonly Label pickStatus = Ui.Text("", 12, C.Body, false, 1.35);
+    readonly ActionButton pickShow = new("AI 리포트 보기", true, null, 40);
+    readonly ContentView aiHost = new();
+    readonly Border monthChip;
+    readonly Label monthChipLabel = Ui.Text("이번 달 전체 선택", 13, C.Teal, true);
+
+    // 고르는 동안 어둡게 덮는 것들(제목 줄 영역, 달력 카드 뒤 양옆 여백, 아래 기록 영역)
+    readonly List<BoxView> dims = new();
+    readonly Grid bottomWrap;
+    readonly BoxView headGap = Ui.Gap(20);
+
     IReadOnlyList<MeasurementRecord> records = Array.Empty<MeasurementRecord>();
     DateTime? shownDay;
 
@@ -18,11 +39,64 @@ public sealed class HistoryView : ContentView
         trendLink.Content = Ui.ArrowLink("추이 분석", () => _ = Nav.Push(new TrendPage()));
 
         calendar.DateSelected += d => RenderDay(d);
-        var calCard = Ui.Card(calendar, C.Surface, C.Line, 24, new Thickness(16, 18, 16, 16));
+        calendar.PickedChanged += UpdatePick;
 
-        var stack = Ui.V(0, header, Ui.Gap(20), pendingSection, calCard, Ui.Gap(22), daySection, Ui.Gap(16));
-        stack.Padding = new Thickness(Space.Side, 0);
+        // 달력 카드 안 위: 제목 + [이번 달 전체 선택](다시 누르면 해제)
+        var pickTitle = Ui.Text("AI 리포트 기간 선택", 15, C.Ink, true);
+        pickTitle.VerticalOptions = LayoutOptions.Center;
+        monthChip = new Border
+        {
+            Content = monthChipLabel, BackgroundColor = C.Mint, Stroke = C.Line, StrokeThickness = 1, Padding = new Thickness(12, 7),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 }, VerticalOptions = LayoutOptions.Center,
+        };
+        Ui.OnTap(monthChip, ToggleThisMonth);
+        pickTop.Add(pickTitle, 0, 0);
+        pickTop.Add(monthChip, 1, 0);
+        pickTop.Margin = new Thickness(0, 0, 0, 6);
+
+        // 달력 카드 안 아래: 상태 줄 + [AI 리포트 보기](처음부터 자리를 잡고 3일부터 켜짐) + 해설
+        var actionRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
+        pickStatus.VerticalOptions = LayoutOptions.Center;
+        pickShow.WidthRequest = 140;
+        pickShow.OnClick(ShowAi);
+        actionRow.Add(pickStatus, 0, 0);
+        actionRow.Add(pickShow, 1, 0);
+        pickBottom.Add(Ui.Gap(8));
+        pickBottom.Add(Ui.Divider());
+        pickBottom.Add(Ui.Gap(10));
+        pickBottom.Add(actionRow);
+        pickBottom.Add(aiHost);
+
+        var calCard = Ui.Card(Ui.V(0, pickTop, calendar, pickBottom), C.Surface, C.Line, 24, new Thickness(16, 18, 16, 16));
+
+        // 달력 줄: 고르는 동안 카드 뒤(양옆 여백 포함)를 어둡게 → 달력 카드만 떠 보인다
+        var calRow = new Grid();
+        calRow.Add(NewDim());
+        calRow.Add(Side(calCard));
+
+        bottomWrap = Dimmable(Ui.V(0, Ui.Gap(14), aiEntry, Ui.Gap(8), daySection, Ui.Gap(16)));
+        // 제목과 달력 사이 간격: 평소 20, 날짜 고르기 중 10(AI 해설이 화면에 더 보이게)
+        var stack = Ui.V(0, Dimmable(Ui.V(0, header, headGap, pendingSection)), calRow, bottomWrap);
         Content = new ScrollView { Content = stack };
+    }
+
+    static View Side(View v) => new ContentView { Content = v, Padding = new Thickness(Space.Side, 0) };
+
+    BoxView NewDim()
+    {
+        var dim = new BoxView { Color = Colors.Black.WithAlpha(0.4f), IsVisible = false };
+        Ui.OnTap(dim, ExitPickMode);   // 어두운 곳을 누르면 원래 기록 탭
+        dims.Add(dim);
+        return dim;
+    }
+
+    /// <summary>고르는 동안 어둡게 덮을 부분. 여백은 안쪽에 두어 양옆까지 덮는다</summary>
+    Grid Dimmable(View content)
+    {
+        var g = new Grid();
+        g.Add(Side(content));
+        g.Add(NewDim());
+        return g;
     }
 
     /// <param name="keepDay">true면 보고 있던 날짜를 유지한다(분석 중 자동 새로 고침 때 화면이 다른 날짜로 튀지 않게).</param>
@@ -35,6 +109,94 @@ public sealed class HistoryView : ContentView
         calendar.Bind(records.Select(r => r.MeasuredAt.Date), selected, records.Count > 0);
         RenderPending();
         RenderDay(selected);
+        RenderAiEntry();
+        if (calendar.PickMode) UpdatePick();
+    }
+
+    // ── 기간 별 AI리포트 ─────────────
+
+    /// <summary>평소 달력 아래 한 줄: "기간 별 AI리포트 보기 >"(서버 연동이고 기록이 있을 때만)</summary>
+    void RenderAiEntry()
+    {
+        if (!AppConfig.UseServer || records.Count == 0) { aiEntry.Content = null; return; }
+        var row = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 12, Padding = new Thickness(4, 6) };
+        row.Add(Icons.Get("info", 22, C.RrBlue), 0, 0);
+        var label = Ui.Text("기간 별 AI리포트 보기", 15, C.RrBlue, true);
+        label.VerticalOptions = LayoutOptions.Center;
+        row.Add(label, 1, 0);
+        row.Add(Icons.Get("chevron-right", 20, C.RrBlue), 2, 0);
+        var card = Ui.Card(row, C.InfoBg, Colors.Transparent, 18, new Thickness(14, 12));
+        Ui.OnTap(card, EnterPickMode);
+        aiEntry.Content = card;
+    }
+
+    public bool InPickMode => calendar.PickMode;
+
+    void EnterPickMode()
+    {
+        calendar.PickMode = true;
+        pickTop.IsVisible = pickBottom.IsVisible = true;
+        headGap.HeightRequest = 10;
+        foreach (var d in dims) d.IsVisible = true;
+        bottomWrap.MinimumHeightRequest = 700;   // 기록이 짧아도 화면 아래까지 어둡게
+        UpdatePick();
+    }
+
+    /// <summary>원래 기록 탭으로(뒤로 가기, 어두운 곳 누르기, 다른 탭으로 이동할 때)</summary>
+    public void ExitPickMode()
+    {
+        if (!calendar.PickMode) return;
+        calendar.PickMode = false;
+        pickTop.IsVisible = pickBottom.IsVisible = false;
+        headGap.HeightRequest = 20;
+        foreach (var d in dims) d.IsVisible = false;
+        bottomWrap.MinimumHeightRequest = -1;
+        aiHost.Content = null;
+    }
+
+    /// <summary>이번 달 1일 ~ 이번 달에 기록이 있는 마지막 날의 모든 날짜. 기록이 없으면 빈 목록</summary>
+    List<DateTime> ThisMonthDays()
+    {
+        var first = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var last = records.Where(r => r.MeasuredAt.Date >= first && r.MeasuredAt.Date <= DateTime.Today).Select(r => r.MeasuredAt.Date).DefaultIfEmpty().Max();
+        return last == default ? new() : Enumerable.Range(0, (last - first).Days + 1).Select(i => first.AddDays(i)).ToList();
+    }
+
+    bool IsThisMonthPicked(List<DateTime> month) => month.Count > 0 && calendar.Picked.Count == month.Count && month.All(calendar.Picked.Contains);
+
+    void ToggleThisMonth()
+    {
+        var month = ThisMonthDays();
+        if (month.Count == 0)
+        {
+            if (MainTabsPage.Instance is { } page) _ = Dialog.AlertAsync(page, "이번 달 기록이 없어요", "기록이 있는 다른 달에서 날짜를 골라 주세요.");
+            return;
+        }
+        if (IsThisMonthPicked(month)) calendar.ClearPicked();
+        else calendar.SetPicked(month);
+    }
+
+    /// <summary>고른 날짜가 바뀔 때: 상태 줄·버튼·[이번 달 전체 선택] 색을 맞추고, 보이던 해설은 지운다(다른 날짜의 해설이므로)</summary>
+    void UpdatePick()
+    {
+        int need = MonthCalendar.PickReadyCount;
+        // 안내 글씨는 고르는 동안 바꾸지 않는다(사용자 결정 2026-11-20). 몇 개 골랐는지는 달력 색(1~2개 연한 색, 3개부터 파란색)과 버튼으로 보인다
+        pickStatus.Text = $"날짜를 눌러 골라 주세요. {need}일부터 리포트를 볼 수 있어요.";
+        pickShow.Enabled = calendar.Picked.Count >= need;
+        aiHost.Content = null;
+
+        bool on = IsThisMonthPicked(ThisMonthDays());
+        monthChip.BackgroundColor = on ? C.Teal : C.Mint;
+        monthChip.Stroke = on ? C.Teal : C.Line;
+        monthChipLabel.TextColor = on ? Colors.White : C.Teal;
+    }
+
+    void ShowAi()
+    {
+        if (calendar.Picked.Count < MonthCalendar.PickReadyCount) return;
+        var card = new AiSummaryCard(() => MainTabsPage.Instance, calendar.Picked.ToList());
+        aiHost.Content = Ui.V(0, Ui.Gap(10), card);
+        _ = card.LoadAsync();
     }
 
     /// <summary>아직 결과가 없는 측정을 캘린더 위에 카드로 보여 준다. 분석이 끝나면 카드가 사라지고 기록 목록에 나타난다.</summary>

@@ -127,8 +127,7 @@ public sealed class ReportSummaryPage : WePage
         head.Add(Ui.Text($"{this.from:yyyy.MM.dd} – {this.to:MM.dd}", 16, C.Ink, true), 0, 0);
 
         // AI 해설 카드: 서버 연동일 때만(시험용 로컬 모드에는 서버가 없다). 누르기 전에는 Claude를 부르지 않는다(비용·동의)
-        var aiSection = AppConfig.UseServer ? Ui.V(0, aiCard, Ui.Gap(14)) : new VerticalStackLayout();
-        ShowAiIdle();
+        var aiSection = AppConfig.UseServer ? Ui.V(0, new AiSummaryCard(() => this, this.from, this.to), Ui.Gap(14)) : new VerticalStackLayout();
 
         var content = Ui.V(0,
             Ui.Gap(8), head, Ui.Gap(14), summary, Ui.Gap(14), aiSection,
@@ -141,91 +140,6 @@ public sealed class ReportSummaryPage : WePage
             new ActionButton("PDF 저장").OnClick(() => _ = ExportAsync("PDF 저장")),
             new ActionButton("공유", false).OnClick(() => _ = ExportAsync("WaveEye 건강 리포트 공유")));
         Content = Ui.Screen(Ui.TopBar("건강 리포트 요약", () => _ = Nav.Pop()), content, bottom);
-    }
-
-    // ── AI 해설 (POST /reports/ai-summary, 재홍 지시문 v4 · Claude) ─────────────
-    readonly ContentView aiCard = new();
-    bool aiBusy;
-
-    static View AiCardFrame(View body) => Ui.Card(Ui.V(10,
-            Ui.H(8, Icons.Get("info", 18, C.RrBlue), Ui.Text("AI 해설", 15, C.Ink, true)), body),
-        C.InfoBg, Colors.Transparent, 20, new Thickness(20, 16));
-
-    void ShowAiIdle()
-    {
-        aiCard.Content = AiCardFrame(Ui.V(10,
-            Ui.Text("이 기간의 기록을 AI가 쉬운 말로 요약해 드려요.", 13, C.Body, false, 1.45),
-            new ActionButton("AI 해설 보기", false, null, 44).OnClick(() => _ = LoadAiAsync())));
-    }
-
-    void ShowAiLoading() =>
-        aiCard.Content = AiCardFrame(Ui.H(10,
-            new ActivityIndicator { IsRunning = true, Color = C.RrBlue, WidthRequest = 20, HeightRequest = 20 },
-            Ui.Text("기록을 읽고 있어요", 13, C.Body)));
-
-    void ShowAiResult(AiSummary s) =>
-        aiCard.Content = AiCardFrame(Ui.V(10,
-            Ui.Text(s.Summary, 14, C.Ink, false, 1.6),
-            Ui.Caption("AI가 측정 기록을 요약한 것으로, 의료 진단이 아니에요.")));
-
-    void ShowAiError(string message) =>
-        aiCard.Content = AiCardFrame(Ui.V(10,
-            Ui.Text(message, 13, C.Body, false, 1.45),
-            new ActionButton("다시 시도", false, "refresh", 44).OnClick(() => _ = LoadAiAsync())));
-
-    /// <summary>
-    /// AI 해설 불러오기. 동의가 없으면(403 AI_CONSENT_REQUIRED) 그 자리에서 동의 팝업 → 동의하면 기록하고 한 번 더 부른다.
-    /// 해설 내용은 로그에 남기지 않는다.
-    /// </summary>
-    async Task LoadAiAsync()
-    {
-        if (aiBusy) return;
-        aiBusy = true;
-        ShowAiLoading();
-        try
-        {
-            ShowAiResult(await GetAiWithConsentAsync());
-        }
-        catch (OperationCanceledException)
-        {
-            ShowAiIdle();   // 동의 팝업에서 취소
-        }
-        catch (ApiException ex)
-        {
-            AppLog.Warn($"ai summary failed: {ex.Code}");
-            ShowAiError(ex.Code switch
-            {
-                "AI_SUMMARY_LIMIT" => ex.Message,
-                "AI_SUMMARY_UNAVAILABLE" => "지금은 AI 해설을 만들 수 없어요. 잠시 후 다시 시도해 주세요.",
-                "NETWORK_ERROR" or "TIMEOUT" => ex.Message,
-                _ => "AI 해설을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.",
-            });
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"ai summary failed: {ex.GetType().Name}");
-            ShowAiError("AI 해설을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
-        }
-        finally
-        {
-            aiBusy = false;
-        }
-    }
-
-    async Task<AiSummary> GetAiWithConsentAsync()
-    {
-        try
-        {
-            return await ApiClient.GetAiSummaryAsync(from, to);
-        }
-        catch (ApiException ex) when (ex.Code == "AI_CONSENT_REQUIRED")
-        {
-            bool agree = await Dialog.ConfirmAsync(this, LegalTexts.AiSummaryTitle, LegalTexts.AiSummaryConsent, "동의하고 보기", "취소");
-            if (!agree) throw new OperationCanceledException();
-            ShowAiLoading();
-            await ApiClient.GiveConsentAsync(ServerErrors.AiSummary, LegalTexts.AiSummaryVersion);
-            return await ApiClient.GetAiSummaryAsync(from, to);
-        }
     }
 
     static View Value(string number, string unit)
