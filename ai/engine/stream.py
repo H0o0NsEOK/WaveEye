@@ -28,6 +28,10 @@ CFG = {
     # 표시값 보호 (None = 끔). jump_bpm: 새 중앙값이 표시값과 이만큼 넘게 다르면 바로 바꾸지 않고,
     # 같은 방향으로 hold_sec 초 계속 유지될 때만 바꾼다. ratio_min: peak_ratio 가 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다.
     "hr_gate": {"jump_bpm": 15.0, "hold_sec": 5.0, "ratio_min": None},
+    # 실시간 호흡은 움직임을 누적합(위치 신호)해서 쓴다. 누적합은 이미 저주파가 커지므로 peak_weight(주파수로 나눔)를
+    # 또 걸면 대역 아래쪽 가장자리(분당 7~10)로 쏠린다. VRWi 4명(실제 앱 설정 0.12~0.5Hz, 8~28): 20초 오차 0.96 -> 0.36.
+    # None 이면 cfg["rr"]["peak_weight"] 를 그대로 쓴다. 서버 최종 분석(누적하지 않은 신호)은 이 값과 무관.
+    "rr_live_peak_weight": 0.0,
     "spread_n": 5,            # 퍼짐 계산에 쓰는 최근 추정값 개수
     "hr_spread_ok": 5.0,      # bpm
     "rr_spread_ok": 2.0,      # 회/분 (창 20초 이상에서만 의미)
@@ -40,8 +44,8 @@ CFG = {
     "beat": {"f": 0.7, "dist_min": 0.3, "dist_max": 1.2, "prom": 0.05, "lo": 0.7, "hi": 3.0},
     "breath": {"dist_s": 1.5, "prom": 0.3, "lo": 0.1, "hi": 0.7},     # 호흡 카운터 (VRWi 4명, 튜닝 효과 없어 기준값)
     "hr": {"band": [0.7, 3.0], "bpm_range": [40, 180], "peak_width": 0.15, "peak_ratio_min": 0.25},
-    # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래는 임시 기본값)
-    "rr": {"band": [0.1, 0.7], "bpm_range": [6, 40], "peak_width": 0.05, "peak_ratio_min": 0.25},
+    # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래 기본값은 앱 C# 설정과 같은 값: 대역 0.12~0.5Hz, 8~28, peak_weight 1.0)
+    "rr": {"band": [0.12, 0.5], "bpm_range": [8, 28], "peak_width": 0.05, "peak_ratio_min": 0.25, "peak_weight": 1.0},
 }
 
 
@@ -353,8 +357,11 @@ class StreamEngine:
         i0, fps = w
         flow = np.asarray(list(self.FLOW)[i0 + 1:], dtype=np.float64)   # 첫 값(0)은 제외
         sig = np.cumsum(flow)           # 세로 이동량 누적 → 가슴 위치 신호
-        bpm, ratio = self._est(sig, fps, self.cfg["rr"])
-        st, why = self._jdg(bpm, ratio, self.cfg["rr"])
+        p = dict(self.cfg["rr"])
+        if self.cfg.get("rr_live_peak_weight") is not None:
+            p["peak_weight"] = self.cfg["rr_live_peak_weight"]       # 누적합 신호용 (위 설정 설명 참고)
+        bpm, ratio = self._est(sig, fps, p)
+        st, why = self._jdg(bpm, ratio, p)
         return {"bpm": bpm, "ratio": ratio, "status": st, "why": why}
 
     def _update_signals(self, ev):
