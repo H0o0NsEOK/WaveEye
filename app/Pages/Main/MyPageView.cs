@@ -21,7 +21,7 @@ public sealed class MyPageView : ContentView
 
         var service = Ui.Card(Ui.V(0,
                 Widgets.MenuRow("book", "앱 사용 가이드", null, () => _ = Nav.Push(new GuidePage())),
-                Widgets.MenuRow("shield", "개인정보 및 데이터 보호", "영상과 측정 데이터 처리 방식 안내", () => _ = Nav.Push(new PrivacyPage()))),
+                Widgets.MenuRow("shield", "개인정보 및 데이터 보호", "영상·측정 데이터·위치 처리 방식 안내", () => _ = Nav.Push(new PrivacyPage()))),
             C.Surface, C.Line, 24, new Thickness(18, 6));
         var support = Ui.Card(Ui.V(0,
                 Widgets.MenuRow("message", "고객 지원", null, () => _ = Nav.Push(new SupportPage())),
