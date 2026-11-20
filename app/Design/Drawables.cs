@@ -121,6 +121,60 @@ public sealed class CameraGuideOverlay : GraphicsView, IDrawable
     }
 }
 
+/// <summary>
+/// 측정 중 실시간 파형(맥박·호흡). 값은 -1~1(위가 +), NaN 칸은 그리지 않는다(아직 채워지지 않은 왼쪽).
+/// 값이 없으면 흐린 가운데 선만 그린다. 실제 신호를 그대로 그린다(WaveEye.Analysis.LiveWave).
+/// </summary>
+public sealed class LiveWaveLine : GraphicsView, IDrawable
+{
+    readonly Color color;
+    float[]? values;
+
+    public LiveWaveLine(Color color, double height = 16)
+    {
+        this.color = color;
+        Drawable = this;
+        HeightRequest = height;
+        BackgroundColor = Colors.Transparent;
+        InputTransparent = true;
+    }
+
+    public void SetValues(float[]? v)
+    {
+        values = v;
+        Invalidate();
+    }
+
+    public void Draw(ICanvas canvas, RectF r)
+    {
+        float mid = r.Height / 2f;
+        var v = values;
+        if (v is null || v.Length < 2)
+        {
+            canvas.StrokeColor = color.WithAlpha(0.35f);
+            canvas.StrokeSize = 1;
+            canvas.StrokeDashPattern = [3, 3];
+            canvas.DrawLine(0, mid, r.Width, mid);
+            return;
+        }
+        float amp = r.Height * 0.42f;
+        var p = new PathF();
+        bool open = false;
+        for (int i = 0; i < v.Length; i++)
+        {
+            if (float.IsNaN(v[i])) { open = false; continue; }
+            float x = r.Width * i / (v.Length - 1);
+            float y = mid - v[i] * amp;
+            if (!open) { p.MoveTo(x, y); open = true; } else p.LineTo(x, y);
+        }
+        canvas.StrokeColor = color;
+        canvas.StrokeSize = 1.6f;
+        canvas.StrokeLineCap = LineCap.Round;
+        canvas.StrokeLineJoin = LineJoin.Round;
+        canvas.DrawPath(p);
+    }
+}
+
 /// <summary>측정 결과의 '측정 구간 신호' 파형(개념도).</summary>
 public sealed class WaveView : GraphicsView, IDrawable
 {
@@ -151,9 +205,14 @@ public sealed class WaveView : GraphicsView, IDrawable
 }
 
 /// <summary>추이 분석·리포트 그래프(점 = 측정 1회).</summary>
+/// <summary>
+/// 추이 그래프. 점 하나 = 측정 1회(가로 위치 = 측정 순서).
+/// 값이 없는 측정(예: 호흡수 계산 불가)도 자리는 비워 두고 그린다 → 심박수·호흡수 그래프의 같은 가로 위치가 항상 같은 측정이다.
+/// 값이 없는 자리는 점을 찍지 않고, 선은 앞뒤 값이 있는 점끼리 잇는다.
+/// </summary>
 public sealed class TrendChart : GraphicsView, IDrawable
 {
-    IReadOnlyList<(double value, string date, string time)> points = Array.Empty<(double, string, string)>();
+    IReadOnlyList<(double? value, string date, string time)> points = Array.Empty<(double?, string, string)>();
     readonly Color lineColor;
     readonly Color pointColor;
     public int SelectedIndex { get; set; } = -1;
@@ -180,7 +239,7 @@ public sealed class TrendChart : GraphicsView, IDrawable
         GestureRecognizers.Add(tap);
     }
 
-    public void SetPoints(IReadOnlyList<(double value, string date, string time)> data, int selected)
+    public void SetPoints(IReadOnlyList<(double? value, string date, string time)> data, int selected)
     {
         points = data;
         SelectedIndex = selected;
@@ -191,10 +250,11 @@ public sealed class TrendChart : GraphicsView, IDrawable
 
     public void Draw(ICanvas canvas, RectF r)
     {
-        if (points.Count == 0) return;
+        var present = Enumerable.Range(0, points.Count).Where(i => points[i].value.HasValue).ToList();
+        if (present.Count == 0) return;
         var (left, right) = XRange(r.Width);
         float top = 26f, bottom = r.Height - 52f;
-        double min = Math.Floor(points.Min(p => p.value)), max = Math.Ceiling(points.Max(p => p.value));
+        double min = Math.Floor(present.Min(i => points[i].value!.Value)), max = Math.Ceiling(present.Max(i => points[i].value!.Value));
         if (max - min < 4) { double c = (max + min) / 2; min = Math.Floor(c - 3); max = Math.Ceiling(c + 3); }
         double[] ticks = { max, (max + min) / 2, min };
 
@@ -211,6 +271,7 @@ public sealed class TrendChart : GraphicsView, IDrawable
 
         float X(int i) => points.Count == 1 ? (left + right) / 2f : left + (right - left) * i / (points.Count - 1);
         float Y(double v) => bottom - (float)((v - min) / (max - min)) * (bottom - top);
+        float Yi(int i) => Y(points[i].value!.Value);
 
         if (ShowSelection && SelectedIndex >= 0 && SelectedIndex < points.Count)
         {
@@ -221,28 +282,83 @@ public sealed class TrendChart : GraphicsView, IDrawable
 
         canvas.StrokeColor = lineColor;
         canvas.StrokeSize = 2f;
-        for (int i = 1; i < points.Count; i++) canvas.DrawLine(X(i - 1), Y(points[i - 1].value), X(i), Y(points[i].value));
+        for (int k = 1; k < present.Count; k++) canvas.DrawLine(X(present[k - 1]), Yi(present[k - 1]), X(present[k]), Yi(present[k]));
 
-        for (int i = 0; i < points.Count; i++)
+        int selIndex = ShowSelection && SelectedIndex >= 0 && SelectedIndex < points.Count ? SelectedIndex : -1;
+
+        // 측정이 많아지면 숫자·날짜가 겹치므로, 겹치지 않는 것만 골라 쓴다(점과 선은 모두 그린다).
+        //   값 숫자: 선택한 점·가장 높은 점·가장 낮은 점·마지막 점을 먼저, 나머지는 옆 숫자와 겹치지 않을 때만
+        //   아래 날짜·시각: 선택한 점·마지막·처음을 먼저, 나머지는 일정 간격으로. 날짜는 바뀔 때만 다시 쓴다
+        int maxIndex = present[0], minIndex = present[0];
+        foreach (int i in present)
         {
-            float x = X(i), y = Y(points[i].value);
-            bool sel = ShowSelection && i == SelectedIndex;
+            if (points[i].value > points[maxIndex].value) maxIndex = i;
+            if (points[i].value < points[minIndex].value) minIndex = i;
+        }
+        var valueLabels = PickLabels(present, new[] { selIndex, maxIndex, minIndex, present[^1], present[0] },
+            (a, b) => Math.Abs(X(a) - X(b)) >= ValueLabelWidth || Math.Abs(Yi(a) - Yi(b)) >= ValueLabelHeight);
+        var axisLabels = PickLabels(Enumerable.Range(0, points.Count), new[] { selIndex, points.Count - 1, 0 },
+            (a, b) => Math.Abs(X(a) - X(b)) >= AxisLabelWidth);
+
+        // 선택한 측정에 이 값이 없으면(예: 호흡수 계산 불가) 점 대신 "값 없음"을 표시한다
+        if (selIndex >= 0 && !points[selIndex].value.HasValue)
+        {
+            canvas.FontColor = C.Hint;
+            canvas.FontSize = 12;
+            canvas.DrawString("값 없음", X(selIndex) - 30, (top + bottom) / 2f - 9, 60, 18, HorizontalAlignment.Center, VerticalAlignment.Center);
+        }
+
+        foreach (int i in present)
+        {
+            float x = X(i), y = Yi(i);
+            bool sel = i == selIndex;
             canvas.FillColor = sel ? pointColor : Colors.White;
             canvas.StrokeColor = pointColor;
             canvas.StrokeSize = 2f;
-            float rad = sel ? 7f : 4f;
+            float rad = sel ? 7f : points.Count > 20 ? 3f : 4f;
             canvas.FillCircle(x, y, rad);
             canvas.DrawCircle(x, y, rad);
+            if (!valueLabels.Contains(i)) continue;
             canvas.FontColor = pointColor;
             canvas.FontSize = 14;
             canvas.Font = Microsoft.Maui.Graphics.Font.DefaultBold;
-            canvas.DrawString(points[i].value.ToString("0"), x - 20, y - 30, 40, 18, HorizontalAlignment.Center, VerticalAlignment.Center);
+            canvas.DrawString(points[i].value!.Value.ToString("0"), x - 20, y - 30, 40, 18, HorizontalAlignment.Center, VerticalAlignment.Center);
             canvas.Font = Microsoft.Maui.Graphics.Font.Default;
-            canvas.FontColor = C.Body;
-            canvas.FontSize = 12;
-            canvas.DrawString(points[i].date, x - 30, bottom + 14, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
-            canvas.DrawString(points[i].time, x - 30, bottom + 32, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
         }
+
+        string? lastDate = null;
+        foreach (int i in axisLabels.OrderBy(i => i))
+        {
+            float x = X(i);
+            bool sel = i == selIndex;
+            canvas.FontColor = sel ? pointColor : C.Body;
+            canvas.FontSize = 12;
+            canvas.Font = sel ? Microsoft.Maui.Graphics.Font.DefaultBold : Microsoft.Maui.Graphics.Font.Default;
+            if (points[i].date != lastDate)   // 날짜는 바뀔 때만(같은 날 측정이 여러 번이면 시각만)
+                canvas.DrawString(points[i].date, x - 30, bottom + 14, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
+            canvas.DrawString(points[i].time, x - 30, bottom + 32, 60, 16, HorizontalAlignment.Center, VerticalAlignment.Center);
+            lastDate = points[i].date;
+        }
+        canvas.Font = Microsoft.Maui.Graphics.Font.Default;
+    }
+
+    const float ValueLabelWidth = 30f, ValueLabelHeight = 18f;   // 값 숫자(최대 3자리, 굵게 14) 한 개가 차지하는 크기
+    const float AxisLabelWidth = 52f;                            // "11/18"·"15:39" 한 개가 차지하는 폭 + 여유
+
+    /// <summary>
+    /// 겹치지 않는 글자 위치를 고른다. 먼저 꼭 보여 줄 점(must)을 넣고, 나머지 점은 왼쪽부터
+    /// 이미 고른 모든 점과 떨어져 있을 때(apart)만 넣는다. 꼭 보여 줄 점끼리도 겹치면 앞쪽(우선순위 높은) 것만 남긴다.
+    /// </summary>
+    static HashSet<int> PickLabels(IEnumerable<int> candidates, int[] must, Func<int, int, bool> apart)
+    {
+        var allowed = candidates.ToList();
+        var chosen = new HashSet<int>();
+        bool Fits(int i) => chosen.All(j => apart(i, j));
+        foreach (int i in must)
+            if (allowed.Contains(i) && !chosen.Contains(i) && Fits(i)) chosen.Add(i);
+        foreach (int i in allowed)
+            if (!chosen.Contains(i) && Fits(i)) chosen.Add(i);
+        return chosen;
     }
 }
 
@@ -256,6 +372,56 @@ public sealed class MonthCalendar : VerticalStackLayout
     DateTime selected;
     HashSet<DateTime> recordDays = new();
     public event Action<DateTime>? DateSelected;
+
+    // ── 날짜 고르기 모드(기록 탭 "기간 별 AI리포트 보기", 2026-11-20) ──
+    // 날짜를 누를 때마다 고르기/해제(하루씩). 1~2개는 연한 색, AI 리포트가 가능한 3개부터 진한 파란색.
+    public const int PickReadyCount = 3;
+    bool pickMode;
+    readonly SortedSet<DateTime> picked = new();
+    /// <summary>고른 날짜가 바뀔 때</summary>
+    public event Action? PickedChanged;
+
+    public IReadOnlyCollection<DateTime> Picked => picked;
+
+    public bool PickMode
+    {
+        get => pickMode;
+        set { pickMode = value; picked.Clear(); ApplyCompact(); Render(); }
+    }
+
+    // 날짜 고르기 중에는 달력을 조금 낮게(줄 높이·간격 줄이고 안내 줄 숨김) → 아래 AI 해설이 화면에 더 보이게(2026-11-20)
+    View? legendRow;
+    double RowHeight => pickMode ? 44 : 50;
+    double CellSize => pickMode ? 42 : 46;
+    void ApplyCompact()
+    {
+        Spacing = pickMode ? 10 : 14;
+        if (legendRow is not null) legendRow.IsVisible = !pickMode;
+    }
+
+    /// <summary>날짜를 코드로 고른다(예: 이번 달 전체 선택). 첫 날짜가 있는 달을 보여 준다</summary>
+    public void SetPicked(IEnumerable<DateTime> dates)
+    {
+        picked.Clear();
+        foreach (var d in dates) picked.Add(d.Date);
+        if (picked.Count > 0) month = new DateTime(picked.Min.Year, picked.Min.Month, 1);
+        Render();
+        PickedChanged?.Invoke();
+    }
+
+    public void ClearPicked()
+    {
+        picked.Clear();
+        Render();
+        PickedChanged?.Invoke();
+    }
+
+    void TogglePick(DateTime date)
+    {
+        if (!picked.Remove(date)) picked.Add(date);
+        Render();
+        PickedChanged?.Invoke();
+    }
 
     public MonthCalendar()
     {
@@ -281,7 +447,7 @@ public sealed class MonthCalendar : VerticalStackLayout
         Add(week);
         for (int i = 0; i < 7; i++) days.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         Add(days);
-        var legendRow = Ui.H(6, new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, legend);
+        legendRow = Ui.H(6, new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, legend);
         Add(legendRow);
         month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         selected = DateTime.Today;
@@ -306,26 +472,34 @@ public sealed class MonthCalendar : VerticalStackLayout
         int offset = (int)month.DayOfWeek;
         var start = month.AddDays(-offset);
         int weeks = (int)Math.Ceiling((offset + DateTime.DaysInMonth(month.Year, month.Month)) / 7.0);
-        for (int w = 0; w < weeks; w++) days.RowDefinitions.Add(new RowDefinition(new GridLength(50)));
+        for (int w = 0; w < weeks; w++) days.RowDefinitions.Add(new RowDefinition(new GridLength(RowHeight)));
         for (int i = 0; i < weeks * 7; i++)
         {
             var date = start.AddDays(i);
             bool inMonth = date.Month == month.Month;
-            bool isSel = date == selected;
+            // 날짜 고르기 모드: 고른 날이 3개 이상이면 진한 파란색, 1~2개면 연한 색. 보통 모드: 고른 날 하나만 진한 색
+            bool isPicked = pickMode && picked.Contains(date);
+            bool ready = picked.Count >= PickReadyCount;
+            bool isSel = pickMode ? isPicked && ready : date == selected;
+            bool isLight = isPicked && !ready;
             bool has = recordDays.Contains(date);
             var number = Ui.Text(date.Day.ToString(), 16, isSel ? Colors.White : (inMonth ? C.Ink : C.Hint), isSel, 1.0, TextAlignment.Center);
             var dot = new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = isSel ? Colors.White : C.Teal, IsVisible = has && inMonth, HorizontalOptions = LayoutOptions.Center };
             var cell = new Border
             {
-                WidthRequest = 46,
-                HeightRequest = 46,
+                WidthRequest = CellSize,
+                HeightRequest = CellSize,
                 HorizontalOptions = LayoutOptions.Center,
-                BackgroundColor = isSel ? C.Teal : Colors.Transparent,
+                BackgroundColor = isSel ? C.Teal : (isLight && inMonth ? C.Mint : Colors.Transparent),
                 StrokeThickness = 0,
                 StrokeShape = new MShapes.RoundRectangle { CornerRadius = 12 },
                 Content = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { number, dot } },
             };
-            if (inMonth) Ui.OnTap(cell, () => { selected = date; Render(); DateSelected?.Invoke(date); });
+            if (inMonth) Ui.OnTap(cell, () =>
+            {
+                if (pickMode) { TogglePick(date); return; }
+                selected = date; Render(); DateSelected?.Invoke(date);
+            });
             days.Add(cell, i % 7, i / 7);
         }
     }

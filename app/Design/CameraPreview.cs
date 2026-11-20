@@ -9,7 +9,7 @@ namespace WaveEye.Design;
 /// - 실제 카메라 제어는 NativeCameraView(Platforms/Android/NativeCamera.cs, CameraX 직접 사용)가 한다.
 ///   녹화 설정: 720p · 8Mbps · 60fps(지원 시) · 소리 없음 → 30초 약 30MB
 /// </summary>
-public sealed class CameraPreview : ContentView
+public sealed class CameraPreview : ContentView, ICameraPrepPreview
 {
     readonly Grid stage;
     readonly CameraGuideOverlay overlay = new();
@@ -64,7 +64,7 @@ public sealed class CameraPreview : ContentView
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] camera start failed: {ex}");
+            AppLog.Warn($"camera start failed: {ex}");
             return Fail("카메라를 시작하지 못했어요. 다른 앱이 카메라를 사용 중인지 확인해 주세요.");
         }
     }
@@ -108,7 +108,7 @@ public sealed class CameraPreview : ContentView
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] recording start failed: {ex.Message}");
+            AppLog.Warn($"recording start failed: {ex.Message}");
             LastError = "녹화를 시작하지 못했어요. 앱을 다시 실행한 뒤 측정해 주세요.";
             return Task.FromResult<string?>(null);
         }
@@ -139,7 +139,7 @@ public sealed class CameraPreview : ContentView
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] lighting check failed: {ex.Message}");
+            AppLog.Warn($"lighting check failed: {ex.Message}");
             return LightingLevel.Unknown;
         }
     }

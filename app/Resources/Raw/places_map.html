@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<!--
+  WaveEye '지도' 탭의 카카오 지도(앱 안 WebView에서 연다, Pages/Main/MapView.cs).
+  - {{KAKAO_JS_KEY}}는 앱이 서버(GET /places/config)에서 받은 JavaScript 키로 바꿔 넣는다.
+  - 카카오 콘솔 [플랫폼 키] > JavaScript 키 > JavaScript SDK 도메인에 이 페이지의 기준 주소(앱 AppConfig.ApiBaseUrl)를 등록해야 지도가 뜬다.
+  - 앱 → 지도: setMe / setPlacesB64 / focusPlace 함수를 부른다(EvaluateJavaScriptAsync).
+  - 지도 → 앱: 마커를 누르면 waveeye-map://select/{id} 로 이동을 시도하고, 앱이 그 이동을 막고 받아 쓴다(WebView.Navigating).
+-->
+<style>
+  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #E8EEF1; }
+  .pin { position: relative; transform: translate(-50%, -100%); cursor: pointer; }
+  .pin .head { min-width: 28px; height: 28px; padding: 0 6px; box-sizing: border-box; border-radius: 14px; color: #fff;
+               font: 700 13px/28px sans-serif; text-align: center; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(21,45,67,.35); }
+  .pin .tail { width: 0; height: 0; margin: -1px auto 0; border-left: 6px solid transparent; border-right: 6px solid transparent; }
+  .pin.closed .head { opacity: .55; }
+  .pin.selected .head { transform: scale(1.25); box-shadow: 0 2px 8px rgba(21,45,67,.5); }
+  .pin.selected { z-index: 10; }
+  .me { width: 16px; height: 16px; border-radius: 50%; background: #1565D0; border: 3px solid #fff;
+        box-shadow: 0 0 0 6px rgba(21,101,208,.18); transform: translate(-50%, -50%); }
+  .label { transform: translate(-50%, 8px); background: #fff; color: #152D43; border-radius: 8px; padding: 3px 8px;
+           font: 700 12px sans-serif; white-space: nowrap; box-shadow: 0 1px 4px rgba(21,45,67,.25); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+  window.mapReady = false;
+  window.mapError = null;
+  var map = null, meOverlay = null, pins = [], labelOverlay = null, places = [], selectedId = null;
+
+  function post(path) { window.location.href = 'waveeye-map://' + path; }
+
+  function init() {
+    try {
+      kakao.maps.load(function () {
+        map = new kakao.maps.Map(document.getElementById('map'), {
+          center: new kakao.maps.LatLng(37.5665, 126.9780), level: 5
+        });
+        window.mapReady = true;
+      });
+    } catch (e) { window.mapError = String(e); }
+  }
+
+  function setMe(lat, lng) {
+    if (!map) return;
+    var pos = new kakao.maps.LatLng(lat, lng);
+    if (meOverlay) meOverlay.setMap(null);
+    var el = document.createElement('div'); el.className = 'me';
+    meOverlay = new kakao.maps.CustomOverlay({ position: pos, content: el, zIndex: 5 });
+    meOverlay.setMap(map);
+    map.setCenter(pos);
+  }
+
+  // 앱이 보낸 목록(JSON을 base64로 감싼 것: 따옴표·한글이 깨지지 않게)
+  function setPlacesB64(b64, color, meLat, meLng, zoomInOneLevel) {
+    var json = new TextDecoder('utf-8').decode(Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); }));
+    setPlaces(JSON.parse(json), color, meLat, meLng, zoomInOneLevel);
+  }
+
+  function setPlaces(list, color, meLat, meLng, zoomInOneLevel) {
+    if (!map) return;
+    pins.forEach(function (p) { p.overlay.setMap(null); });
+    pins = []; places = list || []; selectedId = null;
+    if (labelOverlay) { labelOverlay.setMap(null); labelOverlay = null; }
+
+    var bounds = new kakao.maps.LatLngBounds();
+    bounds.extend(new kakao.maps.LatLng(meLat, meLng));
+    places.forEach(function (p) {
+      var pos = new kakao.maps.LatLng(p.lat, p.lng);
+      var el = document.createElement('div');
+      el.className = 'pin' + (p.open ? '' : ' closed');
+      el.innerHTML = '<div class="head" style="background:' + color + '"></div>' +
+                     '<div class="tail" style="border-top:8px solid ' + color + '"></div>';
+      el.firstChild.textContent = p.mark;
+      el.addEventListener('click', function () { focusPlace(p.id); post('select/' + encodeURIComponent(p.id)); });
+      var overlay = new kakao.maps.CustomOverlay({ position: pos, content: el, yAnchor: 0, xAnchor: 0, zIndex: 3 });
+      overlay.setMap(map);
+      pins.push({ id: p.id, el: el, overlay: overlay, pos: pos, name: p.name });
+      bounds.extend(pos);
+    });
+    if (places.length > 0) {
+      map.setBounds(bounds, 40, 40, 40, 40);
+      if (zoomInOneLevel) map.setLevel(Math.max(1, map.getLevel() - 1));
+    }
+    else map.setCenter(new kakao.maps.LatLng(meLat, meLng));
+  }
+
+  // 목록에서 고른 곳(또는 마커를 누른 곳)을 지도 가운데로 옮기고 이름표를 띄운다
+  function focusPlace(id) {
+    if (!map) return;
+    selectedId = id;
+    var hit = null;
+    pins.forEach(function (p) {
+      var on = p.id === id;
+      p.el.classList.toggle('selected', on);
+      p.overlay.setZIndex(on ? 10 : 3);
+      if (on) hit = p;
+    });
+    if (labelOverlay) { labelOverlay.setMap(null); labelOverlay = null; }
+    if (!hit) return;
+    var label = document.createElement('div'); label.className = 'label'; label.textContent = hit.name;
+    labelOverlay = new kakao.maps.CustomOverlay({ position: hit.pos, content: label, zIndex: 11 });
+    labelOverlay.setMap(map);
+    if (map.getLevel() > 4) map.setLevel(4);
+    map.panTo(hit.pos);
+  }
+</script>
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey={{KAKAO_JS_KEY}}&autoload=false"
+        onload="init()" onerror="window.mapError='SDK_LOAD_FAILED'"></script>
+</body>
+</html>

@@ -1,17 +1,19 @@
 namespace WaveEye.Pages;
 
 /// <summary>
-/// 로그인 후 기본 화면. 하단 탭(홈·측정·기록·마이페이지)과 각 탭 화면을 담는다.
+/// 로그인 후 기본 화면. 하단 탭(홈·측정·지도·기록·마이페이지)과 각 탭 화면을 담는다.
 /// '측정' 탭은 화면 전환 대신 측정 흐름(권한 → 준비)을 시작한다.
 /// </summary>
 public sealed class MainTabsPage : WePage
 {
-    public const int TabHome = 0, TabMeasure = 1, TabHistory = 2, TabMy = 3;
+    // '지도'(주변 병원·약국·응급실 찾기)는 측정과 기록 사이, 가운데 탭(2026-11-19 결정)
+    public const int TabHome = 0, TabMeasure = 1, TabMap = 2, TabHistory = 3, TabMy = 4;
     public static MainTabsPage? Instance { get; private set; }
 
     readonly ContentView body = new();
     readonly HomeView home;
     readonly HistoryView history;
+    readonly MapView map;
     readonly MyPageView my;
     readonly List<(View icon, Label label, string name)> tabItems = new();
     readonly Grid overlayHost = new() { IsVisible = false };
@@ -22,6 +24,7 @@ public sealed class MainTabsPage : WePage
         Instance = this;
         home = new HomeView();
         history = new HistoryView();
+        map = new MapView();
         my = new MyPageView(this);
 
         var root = new Grid { RowDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
@@ -36,9 +39,9 @@ public sealed class MainTabsPage : WePage
     View BuildTabBar()
     {
         var grid = new Grid { HeightRequest = 68, BackgroundColor = C.Surface, Padding = new Thickness(0, 6, 0, 4) };
-        string[] icons = { "home", "scan", "chart", "user" };
-        string[] names = { "홈", "측정", "기록", "마이페이지" };
-        for (int i = 0; i < 4; i++)
+        string[] icons = { "home", "scan", "map-pin", "chart", "user" };
+        string[] names = { "홈", "측정", "지도", "기록", "마이페이지" };
+        for (int i = 0; i < icons.Length; i++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             var icon = Icons.Get(icons[i], 26, C.Body);
@@ -62,8 +65,10 @@ public sealed class MainTabsPage : WePage
 
     public void SelectTab(int index)
     {
+        // 기록 탭을 떠나면 "기간 별 AI리포트" 날짜 고르기를 끝낸다 → 다시 기록 탭에 오면 원래 기록 탭(2026-11-20)
+        if (current == TabHistory && index != TabHistory) history.ExitPickMode();
         current = index;
-        body.Content = index switch { TabHistory => history, TabMy => my, _ => home };
+        body.Content = index switch { TabMap => map, TabHistory => history, TabMy => my, _ => home };
         for (int i = 0; i < tabItems.Count; i++)
         {
             bool on = i == index;
@@ -77,6 +82,7 @@ public sealed class MainTabsPage : WePage
     void RefreshCurrent()
     {
         if (current == TabHistory) history.Bind();
+        else if (current == TabMap) map.Bind();
         else if (current == TabMy) my.Bind();
         else home.Bind();
         UpdatePendingPolling();
@@ -163,6 +169,8 @@ public sealed class MainTabsPage : WePage
     {
         if (Dialog.TryDismiss(this)) return true;
         if (overlayHost.IsVisible) { HideOverlay(); return true; }
+        // 기록 탭에서 AI 리포트 날짜를 고르는 중이면 홈이 아니라 원래 기록 탭으로
+        if (current == TabHistory && history.InPickMode) { history.ExitPickMode(); return true; }
         if (current != TabHome) { SelectTab(TabHome); return true; }
         return base.OnBackButtonPressed();
     }
@@ -178,13 +186,15 @@ public sealed class MainTabsPage : WePage
 /// <summary>측정 시작 시 카메라 권한 상태에 따라 알맞은 화면으로 보낸다(핵심 측정 플로우 01).</summary>
 public static class MeasureFlow
 {
-    public static async Task StartAsync()
+    /// <param name="useServer">true면 숨은 서버 분석 흐름(로고 7번 누르기). 기본은 기기 안 실시간 측정.</param>
+    public static async Task StartAsync(bool useServer = false)
     {
-        // 촬영 전에 서버 동의부터 확인(동의 없이 촬영하면 업로드 단계에서 거절되므로)
-        if (Nav.Current is Page page && !await ServerErrors.EnsureConsentAsync(page)) return;
+        // 촬영 전에 서버 동의부터 확인(동의 없이 촬영하면 결과 저장 단계에서 거절되므로).
+        // 휴대폰 분석은 건강 데이터 동의만, 서버 분석은 영상 업로드 동의까지 받는다.
+        if (Nav.Current is Page page && !await ServerErrors.EnsureConsentAsync(page, useServer)) return;
 
         var status = await Permissions.CheckStatusAsync<Permissions.Camera>();
-        if (status == PermissionStatus.Granted) { await Nav.Push(new PrepPage()); return; }
+        if (status == PermissionStatus.Granted) { await Nav.Push(new PrepPage(useServer)); return; }
         if (!CameraAccessState.WasAsked) await Nav.Push(new CameraPermissionPage());
         else await Nav.Push(new CameraDeniedPage());
     }

@@ -87,17 +87,19 @@ public sealed class TrendPage : WePage
                          Ui.Text("각 점 = 측정 1회 · 날짜/시각 순서", 12, C.Body)));
         body.Add(Ui.Gap(12));
 
-        var hrPoints = data.Where(r => r.HrBpm.HasValue).Select(r => (r.HrBpm!.Value, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList();
-        var rrPoints = data.Where(r => r.RrPerMin.HasValue).Select(r => (r.RrPerMin!.Value, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList();
+        // 두 그래프 모두 data 전체를 같은 순서로 넘긴다(값이 없는 측정은 빈자리) → 점 번호 = data 번호.
+        // 예전에는 값이 있는 측정만 넘겨서, 한쪽 값이 빠진 측정이 있으면 두 그래프·아래 카드가 서로 다른 측정을 가리켰다.
+        var hrPoints = data.Select(r => (r.HrBpm, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList();
+        var rrPoints = data.Select(r => (r.RrPerMin, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList();
         var hrChart = new TrendChart(C.HrLine, C.Teal);
         var rrChart = new TrendChart(C.RrLine, C.RrBlue);
         hrChart.SetPoints(hrPoints, selected);
         rrChart.SetPoints(rrPoints, selected);
         hrChart.PointTapped += i => { selected = i; Render(); };
         rrChart.PointTapped += i => { selected = i; Render(); };
-        body.Add(ChartCard("heart", C.Teal, "심박수 · BPM", hrPoints.Select(p => p.Item1), hrChart));
+        body.Add(ChartCard("heart", C.Teal, "심박수 · BPM", data.Where(r => r.HrBpm.HasValue).Select(r => r.HrBpm!.Value), hrChart));
         body.Add(Ui.Gap(14));
-        body.Add(ChartCard("wind", C.RrBlue, "호흡수 · 회/분", rrPoints.Select(p => p.Item1), rrChart));
+        body.Add(ChartCard("wind", C.RrBlue, "호흡수 · 회/분", data.Where(r => r.RrPerMin.HasValue).Select(r => r.RrPerMin!.Value), rrChart));
         body.Add(Ui.Gap(14));
 
         var sel = data[selected];

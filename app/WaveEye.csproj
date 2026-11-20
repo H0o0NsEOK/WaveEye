@@ -9,9 +9,19 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>WaveEye</ApplicationTitle>
     <ApplicationId>com.waveeye.app</ApplicationId>
-    <ApplicationDisplayVersion>0.3.1</ApplicationDisplayVersion>
-    <ApplicationVersion>4</ApplicationVersion>
+    <ApplicationDisplayVersion>0.4.0</ApplicationDisplayVersion>
+    <ApplicationVersion>5</ApplicationVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+  <!-- 배포용(Release) APK는 요즘 휴대폰 CPU(arm64)용만 넣는다 → 크기 약 절반.
+       에뮬레이터(x86_64)·아주 오래된 32비트 휴대폰은 Release APK를 설치할 수 없다(개발용 Debug 빌드는 그대로 모두 지원).
+       팀 기기(SM-S948N, SM-F711N, SM-F966N)는 모두 arm64 (2026-11-17) -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <!-- 시험용 빌드: -p:LocalApi=true → 앱이 내 PC 서버(http://localhost:5268, adb reverse)로 연결 (Services/AppConfig.cs) -->
+  <PropertyGroup Condition="'$(LocalApi)' == 'true'">
+    <DefineConstants>$(DefineConstants);WAVEEYE_LOCAL_API</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <!-- 앱 아이콘: 앱의 대표 이미지는 이 파일 하나뿐입니다(아이콘·시작 화면·화면 상단 로고 공용).
@@ -34,5 +44,27 @@
     <PackageReference Include="Xamarin.AndroidX.Camera.Video" Version="1.4.2.3" />
     <PackageReference Include="Xamarin.AndroidX.Camera.View" Version="1.4.2.3" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 휴대폰 분석 라이브러리: 서버 엔진(engine-0.2)의 심박·호흡 계산을 C#으로 옮긴 것(shared/WaveEye.Analysis, 테스트는 shared 폴더) -->
+    <ProjectReference Include="..\shared\WaveEye.Analysis\WaveEye.Analysis.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- OpenCV 4.14.0 안드로이드판(서버와 같은 버전): 호흡수의 가슴 움직임(Farneback) 계산용.
+         Bind=false: C#용 변환(바인딩) 없이 앱에 넣기만 하고, 필요한 함수 몇 개는 Platforms/Android/OpenCvFlow.cs에서 이름으로 직접 부른다.
+         파일이 커서(123MB, GitHub 파일당 100MB 제한) Git에 올리지 않는다 → app/scripts/get-opencv.ps1로 한 번 내려받는다 -->
+    <AndroidLibrary Include="libs\opencv-4.14.0.aar" Bind="false" />
+  </ItemGroup>
+  <!-- (가을 작성, 2026-11-16) OpenCV는 C#으로 변환(바인딩)하지 않는다. Android SDK는 obj\...\library_project_jars에 남아 있는 jar를 설정과 상관없이
+       변환 대상에 넣는데(AddLibraryJarsToBind), VS Code 분석 빌드 등이 그 폴더에 OpenCV jar를 남기면 변환된 코드가
+       컴파일 오류(CS0507)를 낸다. 그래서 변환 대상 목록에서 OpenCV jar를 뺀다. -->
+  <Target Name="WaveEyeSkipOpenCvBinding" AfterTargets="AddLibraryJarsToBind">
+    <ItemGroup>
+      <InputJar Remove="@(InputJar)" Condition="$([System.String]::Copy('%(InputJar.FullPath)').Contains('opencv-4.14.0.aar'))" />
+    </ItemGroup>
+  </Target>
+  <!-- OpenCV 파일이 없으면 빌드를 멈추고 받는 방법을 알려 준다(없이 빌드되면 앱의 호흡수가 모두 "보류"로 나와 원인을 찾기 어렵다) -->
+  <Target Name="WaveEyeCheckOpenCv" BeforeTargets="PrepareForBuild" Condition="!Exists('$(MSBuildProjectDirectory)\libs\opencv-4.14.0.aar')">
+    <Error Text="OpenCV 안드로이드판이 없습니다. 저장소 최상위 폴더에서 한 번 실행하세요: powershell -ExecutionPolicy Bypass -File .\app\scripts\get-opencv.ps1" />
+  </Target>
 </Project>
 

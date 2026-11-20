@@ -1,0 +1,78 @@
+[
+  {
+    "index": 0,
+    "start_sec": 0.0,
+    "end_sec": 20.0,
+    "start_ms": 0,
+    "end_ms": 20000,
+    "i0": 0,
+    "i1": 600,
+    "face_det_rate": 0.4,
+    "status": "HOLD",
+    "hold_reason": "ROI_LOST",
+    "bpm_raw": null,
+    "value": null
+  },
+  {
+    "index": 1,
+    "start_sec": 5.0,
+    "end_sec": 25.0,
+    "start_ms": 5000,
+    "end_ms": 25000,
+    "i0": 150,
+    "i1": 750,
+    "face_det_rate": 0.45,
+    "status": "HOLD",
+    "hold_reason": "ROI_LOST",
+    "bpm_raw": null,
+    "value": null
+  },
+  {
+    "index": 2,
+    "start_sec": 10.0,
+    "end_sec": 30.0,
+    "start_ms": 10000,
+    "end_ms": 30000,
+    "i0": 300,
+    "i1": 900,
+    "face_det_rate": 0.65,
+    "status": "VALID",
+    "hold_reason": null,
+    "bpm_raw": 50.31471218021866,
+    "value": 50.3,
+    "peak_freq_hz": 0.8385785363369778,
+    "peak_ratio": 0.4928246188122832,
+    "band_power_sum": 0.8110645929980141,
+    "freq_resolution_hz": 0.0018309575029191655,
+    "pos_window_frames": 48,
+    "pos_filter_b": [
+      0.19360820725469038,
+      0.0,
+      -0.19360820725469038
+    ],
+    "pos_filter_a": [
+      1.0,
+      -1.5323482583635846,
+      0.6127835854906191
+    ],
+    "estimate_filter_b": [
+      0.009110781968924515,
+      0.0,
+      -0.027332345906773546,
+      0.0,
+      0.027332345906773546,
+      0.0,
+      -0.009110781968924515
+    ],
+    "estimate_filter_a": [
+      1.0,
+      -4.80947420108293,
+      9.847507810312829,
+      -11.01140574990251,
+      7.102221948866206,
+      -2.5061430320927798,
+      0.3777913230784222
+    ],
+    "csv": "hr_seg2.csv"
+  }
+]

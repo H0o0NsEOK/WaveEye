@@ -19,7 +19,14 @@ public static class AppServices
     // AppConfig.UseServer = true면 실제 서버 구현(ServerServices.cs), false면 기기 내 가짜 구현(화면 작업용)
     public static IAuthService Auth { get => auth ??= AppConfig.UseServer ? new SupabaseAuthService() : new LocalAuthService(Store); set => auth = value; }
     public static IRecordRepository Records { get => records ??= AppConfig.UseServer ? new ServerRecordRepository() : new LocalRecordRepository(Store); set => records = value; }
-    public static IAnalysisService Analysis { get => analysis ??= AppConfig.UseServer ? new ServerAnalysisService() : new LocalAnalysisService(); set => analysis = value; }
+    // 서버 구현: 휴대폰 분석 데이터가 있으면 휴대폰 분석(결과만 저장), 영상이면 서버 분석 (Services/OnDevice/DeviceAnalysisService.cs)
+    public static IAnalysisService Analysis
+    {
+        get => analysis ??= AppConfig.UseServer
+            ? new OnDevice.RoutingAnalysisService(new OnDevice.DeviceAnalysisService(), new ServerAnalysisService())
+            : new LocalAnalysisService();
+        set => analysis = value;
+    }
 
     /// <summary>로그인 실패 등의 서버 오류 문구(서버 구현일 때만 값이 있음)</summary>
     public static string? AuthErrorMessage => (Auth as SupabaseAuthService)?.LastErrorMessage;

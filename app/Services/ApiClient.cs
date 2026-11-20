@@ -24,15 +24,39 @@ public static class ApiClient
     public static Task GiveConsentAsync(string purpose) =>
         Send<object>(HttpMethod.Post, "/consents", new { purpose, textVersion = AppConfig.ConsentTextVersion });
 
+    /// <summary>동의 문구가 따로 있는 동의(예: AI 해설)는 그 문구의 버전으로 기록한다</summary>
+    public static Task GiveConsentAsync(string purpose, string textVersion) =>
+        Send<object>(HttpMethod.Post, "/consents", new { purpose, textVersion });
+
+    /// <summary>
+    /// AI 리포트 해설. from·to는 리포트에서 고른 날짜(둘 다 포함, 한국 시간). 처음이면 서버가 Claude를 불러 2~5초 걸릴 수 있다.
+    /// 오류 코드: AI_CONSENT_REQUIRED(동의 필요) / AI_SUMMARY_LIMIT(하루 한도) / AI_SUMMARY_UNAVAILABLE(서버 준비 안 됨)
+    /// </summary>
+    public static Task<AiSummary> GetAiSummaryAsync(DateTime from, DateTime to) =>
+        Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
+            new { from = from.ToString("yyyy-MM-dd"), to = to.ToString("yyyy-MM-dd"), timeZone = "Asia/Seoul" });
+
+    /// <summary>고른 날짜(기록 탭 달력에서 하루씩)의 AI 해설. 띄엄띄엄 골라도 그 날짜의 측정만 쓴다</summary>
+    public static Task<AiSummary> GetAiSummaryAsync(IReadOnlyCollection<DateTime> dates) =>
+        Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
+            new { dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToArray(), timeZone = "Asia/Seoul" });
+
+    /// <summary>오늘의 건강 상식(홈 카드). 한국 날짜마다 바뀌고, 그날은 모든 사용자에게 같다</summary>
+    public static Task<TodayTip> GetTodayTipAsync() => Send<TodayTip>(HttpMethod.Get, "/tips/today");
+
     public static Task WithdrawConsentAsync(string purpose) =>
         Send<object>(HttpMethod.Post, $"/consents/{purpose}/withdraw");
 
     // ── 측정 ────────────────────────────────────────────
-    /// <summary>측정 생성. clientRequestId는 측정마다 새로 만들고, 재시도할 때는 같은 값을 쓴다(중복 방지).</summary>
-    public static Task<Measurement> CreateMeasurementAsync(Guid clientRequestId) =>
+    /// <summary>
+    /// 측정 생성. clientRequestId는 측정마다 새로 만들고, 재시도할 때는 같은 값을 쓴다(중복 방지).
+    /// analysisMode: null 또는 "SERVER"면 영상 업로드 → 서버 분석, "DEVICE"면 휴대폰 분석(업로드 경로 없음).
+    /// </summary>
+    public static Task<Measurement> CreateMeasurementAsync(Guid clientRequestId, string? analysisMode = null) =>
         Send<Measurement>(HttpMethod.Post, "/measurements", new
         {
             clientRequestId,
+            analysisMode,
             captureInfo = new
             {
                 appVersion = AppInfo.Current.VersionString,
@@ -49,6 +73,13 @@ public static class ApiClient
             width = video.Width,
             height = video.Height,
         });
+
+    /// <summary>
+    /// 휴대폰 분석 결과 저장(analysisMode: DEVICE로 만든 측정). 응답은 결과 조회와 같은 모양이며 바로 COMPLETED다.
+    /// 응답을 못 받아 다시 보내도 서버가 저장된 결과를 그대로 돌려준다(두 번 저장되지 않음).
+    /// </summary>
+    public static Task<MeasurementResult> SaveDeviceResultAsync(Guid measurementId, WaveEye.Analysis.DeviceReport report) =>
+        Send<MeasurementResult>(HttpMethod.Post, $"/measurements/{measurementId}/device-result", report);
 
     public static Task<Measurement> GetMeasurementAsync(Guid id) => Send<Measurement>(HttpMethod.Get, $"/measurements/{id}");
     public static Task<MeasurementResult> GetResultAsync(Guid id) => Send<MeasurementResult>(HttpMethod.Get, $"/measurements/{id}/result");
@@ -82,6 +113,8 @@ public static class ApiClient
     {
         var token = await SupabaseAuth.GetAccessTokenAsync();
         await using var file = File.OpenRead(filePath);
+        if (m.UploadBucket is null || m.VideoPath is null)
+            throw new InvalidOperationException("휴대폰 분석 측정에는 영상 업로드 경로가 없습니다.");
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/storage/v1/object/{m.UploadBucket}/{m.VideoPath}")
         {
             Content = new ProgressStreamContent(file, progress),
@@ -107,6 +140,16 @@ public static class ApiClient
             throw new ApiException((int)response.StatusCode, "UPLOAD_FAILED", "영상 업로드에 실패했어요. 잠시 후 다시 시도해 주세요.");
         }
     }
+
+    // ── 주변 병원·약국·응급실('지도' 탭) ───────────────────
+    public static Task<PlacesConfig> GetPlacesConfigAsync() => Send<PlacesConfig>(HttpMethod.Get, "/places/config");
+
+    /// <summary>
+    /// type: hospital / pharmacy / emergency. 위치는 검색에만 쓰이고 서버에 저장되지 않는다.
+    /// 위치를 주소(?lat=)가 아니라 본문으로 보낸다: 주소는 서버·프록시 요청 기록에 남을 수 있다(서버 POST /places/nearby).
+    /// </summary>
+    public static Task<PlacesResult> GetNearbyPlacesAsync(string type, double lat, double lng) =>
+        Send<PlacesResult>(HttpMethod.Post, "/places/nearby", new { type, latitude = lat, longitude = lng });
 
     // ── 공통 ────────────────────────────────────────────
     static async Task<T> Send<T>(HttpMethod method, string path, object? body = null)

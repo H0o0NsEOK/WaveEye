@@ -7,9 +7,10 @@ namespace WaveEye.Services;
 public record ConsentItem(Guid ConsentId, string Purpose, string TextVersion, DateTime ConsentedAt);
 public record ConsentStatus(bool RequiredSatisfied, List<ConsentItem> Active);
 
+/// <summary>측정. 휴대폰 분석 측정(videoStatus = NONE)은 올릴 영상이 없어 uploadBucket·videoPath가 null.</summary>
 public record Measurement(
     Guid MeasurementId, Guid ClientRequestId, string Status, string VideoStatus,
-    string UploadBucket, string VideoPath, long? FileSizeBytes, decimal? DurationSec,
+    string? UploadBucket, string? VideoPath, long? FileSizeBytes, decimal? DurationSec,
     decimal? Fps, int? Width, int? Height, DateTime CreatedAt);
 
 public record Segment(int StartMs, int EndMs, decimal? Value, string Status, decimal? SignalQuality, string? HoldReason);
@@ -21,6 +22,18 @@ public record MeasurementList(List<MeasurementListItem> Items, DateTime? NextBef
 
 public record DailySummaryItem(string Date, int MeasurementCount, decimal? HrMean, decimal? RrMean);
 public record DailySummary(string From, string To, string TimeZone, List<DailySummaryItem> Items);
+
+/// <summary>
+/// AI 리포트 해설(POST /reports/ai-summary). Source: AI(Claude 해설) / FALLBACK(서버 기본 문구) / FIXED(측정이 적거나 값이 이상해 Claude를 부르지 않은 고정 문장).
+/// Cached: 같은 기록으로 전에 만든 해설을 다시 받은 것
+/// </summary>
+public record AiSummary(string Summary, string Source, bool Cached, DateTimeOffset GeneratedAt, int MeasurementCount);
+
+/// <summary>오늘의 건강 상식 (GET /tips/today). Date는 한국 날짜 yyyy-MM-dd</summary>
+public record TodayTip(string Date, string Id, string Topic, string Tip, TipQuiz Quiz, string Source);
+
+/// <summary>OX 퀴즈. Answer는 "O" 또는 "X"</summary>
+public record TipQuiz(string Question, string Answer, string Explanation);
 
 /// <summary>영상 정보 (upload-complete에 보냄)</summary>
 public record VideoInfo(decimal DurationSec, decimal Fps, int Width, int Height);

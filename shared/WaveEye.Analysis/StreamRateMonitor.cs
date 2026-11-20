@@ -1,0 +1,391 @@
+namespace WaveEye.Analysis;
+
+/// <summary>
+/// 스트리밍 엔진 설정. 값은 재홍의 ai/engine/stream.py CFG(PR #33, 2026-11-19, 초안 v0.1)와 같다.
+/// 심박·호흡 판정 기준(대역·범위·뚜렷함)은 stream.py가 analyze.DEFAULT_CONFIG를 쓰는 것처럼 <see cref="OnDeviceEngine.Config"/>를 쓴다.
+/// </summary>
+/// <param name="HrWinSec">심박 창(초). 10초가 차면(9.5초부터) 1초마다 계산한다</param>
+/// <param name="HrSmoothCount">화면 심박 = 최근 몇 번의 계산값의 중앙값인지</param>
+/// <param name="HrSpreadCount">심박 "퍼짐"(최댓값 - 최솟값)을 볼 최근 계산 횟수</param>
+/// <param name="HrSpreadOk">심박 퍼짐이 이 값(회/분) 이하면 안정</param>
+/// <param name="HrJumpBpm">심박 점프 제한(PR #38): 새 중앙값이 화면 값과 이만큼(회/분) 넘게 다르면 바로 바꾸지 않는다. null = 끔</param>
+/// <param name="HrHoldSec">점프가 같은 방향으로 이 시간(초) 계속될 때만 화면 값을 바꾼다</param>
+/// <param name="HrRatioMin">리듬 뚜렷함이 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다. null = 끔(stream.py 기본값)</param>
+/// <param name="RrUpdateSec">호흡: 13초 첫 값 → 15초 → 이후 이 간격(초)마다 다시 계산</param>
+/// <param name="RrSpreadFromWinSec">호흡 창이 이 길이(초) 이상일 때만 퍼짐을 본다(그 전은 "대략")</param>
+/// <param name="RrSpreadCount">호흡 퍼짐을 볼 최근 계산 횟수</param>
+/// <param name="RrSpreadOk">호흡 퍼짐이 이 값(회/분) 이하면 안정</param>
+/// <param name="BeatF">박동 카운터: 봉우리 사이 최소 간격 = BeatF × 박동 주기(현재 심박 기준)</param>
+/// <param name="BreathDistSec">호흡 카운터: 봉우리 사이 최소 간격(초)</param>
+public sealed record StreamOptions(
+    double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 5.0,
+    double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null,
+    double RrUpdateSec = 5.0, double RrSpreadFromWinSec = 20.0, int RrSpreadCount = 3, double RrSpreadOk = 2.0,
+    double BeatF = 0.7, double BeatDistMinSec = 0.3, double BeatDistMaxSec = 1.2, double BeatProm = 0.05, double BeatLowHz = 0.7, double BeatHighHz = 3.0,
+    double BreathDistSec = 1.5, double BreathProm = 0.3, double BreathLowHz = 0.1, double BreathHighHz = 0.7,
+    double HrWaveSec = 6.0, double RrWaveSec = 15.0, double WaveStdSec = 10.0)
+{
+    public static StreamOptions Default { get; } = new();
+
+    /// <summary>호흡 창(초): 첫 값 13초(팀 결정 2026-11-19) → 15 → 20 → 30. 그때까지 찍은 시간 안에서 가장 긴 창을 쓴다</summary>
+    public double[] RrWinsSec { get; init; } = [13.0, 15.0, 20.0, 30.0];
+
+    public double RrFirstSec => RrWinsSec[0];
+
+    /// <summary>기록기에서 꺼낼 구간(초). 박동·호흡 카운터와 파형은 측정 시작부터 전부 쓰므로 측정 전체(30초)보다 길게</summary>
+    public double SnapshotSec => 40;
+}
+
+/// <summary>실시간 읽기 한 번의 결과(스트리밍 엔진). 퍼짐·창은 로그용</summary>
+/// <param name="Beats">측정 중 센 박동 수(첫 심박 값이 나온 뒤부터)</param>
+/// <param name="Breaths">측정 중 센 호흡 수(측정 시작부터)</param>
+/// <param name="HrSpread">최근 5번 심박 계산값의 퍼짐(5번이 안 쌓였으면 null)</param>
+/// <param name="RrSpread">최근 3번 호흡 계산값의 퍼짐(창 20초 미만이면 null)</param>
+/// <param name="RrWindowSec">지금 보여 주는 호흡 값을 계산한 창 길이(초)</param>
+/// <param name="HrMedian">점프 제한 전 중앙값(로그용, 화면 값과 다르면 제한 중)</param>
+/// <param name="HrHeld">점프 제한으로 화면 심박을 직전 값에 붙잡아 둔 상태인지(로그용)</param>
+public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Breaths, double? HrSpread, double? RrSpread, double? RrWindowSec,
+    double? HrMedian = null, bool HrHeld = false);
+
+/// <summary>
+/// 측정 중 실시간 심박수·호흡수 — 재홍의 스트리밍 엔진(ai/engine/stream.py, PR #33) C# 이식.
+/// 화면이 1초마다 기록기의 측정 전체(<see cref="OnDeviceRecorder.SnapshotRecent"/>)를 넘겨 부른다.
+///
+/// 규칙(stream.py와 같음)
+///   - 심박: 최근 10초 창, 9.5초부터 1초마다 계산(POS). 화면 값 = 최근 5번 계산값의 중앙값.
+///           단, 중앙값이 화면 값과 15회/분 넘게 다르면 같은 방향으로 5초 계속될 때만 바꾼다(<see cref="HrDisplay"/>, PR #38, 2026-11-20).
+///           최근 5번의 퍼짐이 5회/분 이하면 "안정"(진한 숫자), 아니면 흐린 숫자("추정 중").
+///   - 호흡: 13초 첫 값(창 13초) → 15초(창 15초) → 20·25초(창 20초) → 30초(창 30초). 사이에는 마지막 값을 유지.
+///           가슴 세로 움직임을 누적한 "가슴 위치" 신호로 계산한다(analyze.py는 움직임 자체를 쓴다).
+///           창 20초 미만은 "대략"(흐린 숫자), 20초 이상에서 최근 3번의 퍼짐이 2회/분 이하면 진한 숫자.
+///   - 리듬 뚜렷함·허용 범위로 숫자를 숨기지 않는다(stream.py: "VALID 판정은 쓰지 않는다"). 판정 결과는 로그(Reason)로만 남긴다.
+///   - 박동 수·호흡 수 카운터: 측정 시작부터의 신호에서 봉우리를 센다(앞쪽만 보는 필터라 지난 결과가 거의 바뀌지 않음).
+///
+/// 휴대폰에 맞춘 점(stream.py와 다른 곳)
+///   - 얼굴 찾기(처음 5초 Haar 검출 후 고정)는 하지 않는다. 앱은 화면의 얼굴 원·가슴 상자를 쓰므로 0초부터 바로 계산한다.
+///   - 프레임 시각이 고르지 않을 수 있어 최종 분석과 같이 일정 간격으로 다시 채운 뒤(Resampler) 계산한다.
+///   - 가슴 상자를 쓸 수 있던 프레임이 절반 미만이면 호흡은 "가슴을 상자에"(ROI_LOST)로 알린다(stream.py에는 가슴 상자 판단이 없음).
+///
+/// 이 값은 저장하지 않는다. 30초 최종 결과(RppgAnalyzer, 20초 구간 3개)와 서버 저장은 그대로다.
+/// 측정 1회마다 새로 만든다. 한 스레드에서만 부른다.
+/// </summary>
+public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisConfig? config = null)
+{
+    private readonly StreamOptions _opt = options ?? StreamOptions.Default;
+    private readonly AnalysisConfig _cfg = config ?? OnDeviceEngine.Config;
+    private readonly List<double> _hrHist = new();
+    private HrDisplay? _hrDisplay;
+    private readonly List<double> _rrHist = new();
+    private (double Value, double Win, double Ratio, string? Reason)? _rrLast;
+    private bool _rrRoiLost;
+    private double? _nextRr;
+    private double? _beatFromSec;
+    private int _beats, _breaths;
+
+    public StreamOptions Options => _opt;
+
+    /// <summary>
+    /// 한 번 계산한다. all = 측정 시작부터의 기록(SnapshotRecent(Options.SnapshotSec)), elapsedSec = 측정 시작부터 지난 시간.
+    /// 계산이 수 ms 걸리므로 화면 스레드가 아닌 곳에서 부른다.
+    /// </summary>
+    public StreamReading Update(OnDeviceCaptureData? all, double elapsedSec)
+    {
+        var waitHr = LiveValue.Collecting(_opt.HrWinSec - elapsedSec);
+        var waitRr = LiveValue.Collecting(_opt.RrFirstSec - elapsedSec);
+        if (all is null || all.FrameCount < 3) return new(waitHr, waitRr, _beats, _breaths, null, null, null);
+        var times = all.TimesSec();
+        double span = times[^1];
+        if (!(span > 0)) return new(waitHr, waitRr, _beats, _breaths, null, null, null);
+        double fps = (all.FrameCount - 1) / span;
+
+        // ---- 심박: 10초가 차면 1초마다
+        LiveValue hr;
+        double? hrSpread = null, hrMedian = null;
+        bool hrHeld = false;
+        if (elapsedSec < _opt.HrWinSec - 0.5)
+        {
+            hr = waitHr;
+        }
+        else
+        {
+            var est = EstimateHr(all, times, fps);
+            if (est?.Rate is not { } raw)
+            {
+                hr = LiveValue.Unclear(HoldReason.AnalysisError);
+            }
+            else
+            {
+                // stream.py와 같은 순서: 화면 값(HrDisplay: 뚜렷함 낮은 값 빼기 → 중앙값 → 점프 제한) → 뺀 값이 아니면 퍼짐 기록에 추가
+                _hrDisplay ??= new HrDisplay(_opt.HrSmoothCount, _opt.HrJumpBpm, _opt.HrHoldSec, _opt.HrRatioMin);
+                var d = _hrDisplay.Update(elapsedSec, raw, est.PeakRatio);
+                if (!d.Excluded) _hrHist.Add(raw);
+                if (d.Bpm is not { } shown)
+                {
+                    hr = LiveValue.Unclear(HoldReason.LowPeriodicity);
+                }
+                else
+                {
+                    hrSpread = Spread(_hrHist, _opt.HrSpreadCount);
+                    hrMedian = d.Median;
+                    hrHeld = d.Held;
+                    bool stable = hrSpread <= _opt.HrSpreadOk;
+                    hr = (stable ? LiveValue.Of(shown, raw) : LiveValue.PreviewOf(shown, raw)) with { Ratio = est.PeakRatio, Reason = JudgeReason(est, _cfg.Hr) };
+                }
+            }
+        }
+
+        // ---- 호흡: 13초 첫 값 → 15초 → 이후 5초마다, 창은 가능한 가장 긴 것
+        LiveValue rr;
+        double? rrSpread = null, rrWin = null;
+        if (elapsedSec < _opt.RrFirstSec - 0.5)
+        {
+            rr = waitRr;
+        }
+        else
+        {
+            bool first = _nextRr is null;
+            // 마지막 창(30초): 측정이 30초에 끝나므로 예정 시각(첫 값 + 17초 ≈ 30.2초)을 기다리면 계산되지 않는다(2026-11-19 실기기 3회 모두 창 20초로 끝남).
+            // 1초 전부터(29초대) 지금까지 찍은 전부로 한 번 계산한다. stream.py에서 30초 창 = 측정 전체이므로 같은 뜻이다
+            double finalWin = _opt.RrWinsSec[^1];
+            bool finalDue = !first && _rrLast is { } prev && prev.Win < finalWin && elapsedSec >= finalWin - 1.0;
+            // 화면이 정확히 1초 간격으로 부르지 않으므로 0.25초 여유를 둔다
+            if (first || finalDue || elapsedSec + 0.25 >= _nextRr)
+            {
+                double step = first ? 2.0 : _opt.RrUpdateSec;
+                double next = (first ? elapsedSec : _nextRr!.Value) + step;
+                _nextRr = next > elapsedSec ? next : elapsedSec + step;   // 계산을 건너뛴 적이 있어도 밀리지 않게
+                double win = finalDue ? finalWin : _opt.RrWinsSec.Where(w => w <= elapsedSec + 0.5).DefaultIfEmpty(_opt.RrFirstSec).Max();
+                var est = EstimateRr(all, times, fps, win, out bool roiLost);
+                _rrRoiLost = roiLost;
+                if (!roiLost && est?.Rate is { } value)
+                {
+                    _rrHist.Add(value);
+                    _rrLast = (value, win, est.PeakRatio, JudgeReason(est, _cfg.Rr));
+                }
+            }
+
+            if (_rrRoiLost)
+            {
+                rr = LiveValue.Unclear(HoldReason.RoiLost);
+            }
+            else if (_rrLast is not { } last)
+            {
+                rr = LiveValue.Unclear(HoldReason.AnalysisError);
+            }
+            else
+            {
+                rrWin = last.Win;
+                rrSpread = last.Win >= _opt.RrSpreadFromWinSec ? Spread(_rrHist, _opt.RrSpreadCount) : null;
+                bool stable = rrSpread <= _opt.RrSpreadOk;
+                rr = (stable ? LiveValue.Of(last.Value, last.Value) : LiveValue.PreviewOf(last.Value, last.Value)) with { Ratio = last.Ratio, Reason = last.Reason };
+            }
+        }
+
+        UpdateCounters(all, times, fps);
+        return new StreamReading(hr, rr, _beats, _breaths, hrSpread, rrSpread, rrWin, hrMedian, hrHeld);
+    }
+
+    /// <summary>
+    /// 박동·호흡 카운터(stream.py _update_signals). 측정 시작부터의 신호로 매번 처음부터 다시 세고, 줄어들지는 않게 한다.
+    /// 박동은 첫 심박 값이 나온 뒤부터, 그 심박으로 정한 최소 간격으로 센다(낮은 심박에서 두 번 세지 않게).
+    /// </summary>
+    private void UpdateCounters(OnDeviceCaptureData all, double[] times, double fps)
+    {
+        if (all.FrameCount < 30) return;
+        if (_hrHist.Count > 0 && times[^1] >= 2.0)
+        {
+            try
+            {
+                var bvp = Pos.Compute(Resampler.ToUniform(times, all.Rgb, fps), fps);
+                _beatFromSec ??= times[^1];
+                double current = Median(Last(_hrHist, _opt.HrSmoothCount));
+                double dist = Math.Clamp(_opt.BeatF * 60.0 / current, _opt.BeatDistMinSec, _opt.BeatDistMaxSec);
+                var peaks = PeakIndex(bvp, fps, _opt.BeatLowHz, _opt.BeatHighHz, dist, _opt.BeatProm);
+                int count = peaks.Count(k => k / fps >= _beatFromSec.Value - 1e-9);   // 일정 간격 k번째 = k/fps초
+                _beats = Math.Max(_beats, count);
+            }
+            catch (Exception)
+            {
+                // 카운터는 보조 정보라 실패해도 값 표시는 계속한다
+            }
+        }
+        try
+        {
+            if (ChestPosition(all, times, fps, 0) is { } pos)
+                _breaths = Math.Max(_breaths, PeakIndex(pos, fps, _opt.BreathLowHz, _opt.BreathHighHz, _opt.BreathDistSec, _opt.BreathProm).Length);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    /// <summary>심박: 최근 HrWinSec초의 얼굴 색 → 일정 간격으로 다시 채움 → POS → 주파수 분석</summary>
+    private RateEstimator.Estimate? EstimateHr(OnDeviceCaptureData data, double[] times, double fps)
+    {
+        int i0 = FirstIndexFrom(times, times[^1] - _opt.HrWinSec);
+        int count = times.Length - i0;
+        if (count < 3) return null;
+        try
+        {
+            var rgb = Resampler.ToUniform(new ArraySegment<double>(times, i0, count), new ArraySegment<Rgb>(data.Rgb, i0, count), fps);
+            return RateEstimator.Run(Pos.Compute(rgb, fps), fps, _cfg.Hr);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>호흡: 최근 win초의 가슴 움직임 → 누적(가슴 위치) → 주파수 분석. 가슴을 쓸 수 있던 프레임이 절반 미만이면 roiLost</summary>
+    private RateEstimator.Estimate? EstimateRr(OnDeviceCaptureData data, double[] times, double fps, double win, out bool roiLost)
+    {
+        roiLost = false;
+        int i0 = FirstIndexFrom(times, times[^1] - win);
+        int frames = times.Length - i0;
+        int present = 0;
+        for (int i = i0; i < times.Length; i++) if (data.ChestPresent[i]) present++;
+        if (frames < 3 || (double)present / frames < _cfg.FaceDetOkMin)
+        {
+            roiLost = true;
+            return null;
+        }
+        try
+        {
+            var pos = ChestPosition(data, times, fps, i0);
+            if (pos is null) { roiLost = true; return null; }
+            return RateEstimator.Run(pos, fps, _cfg.Rr);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 프레임 i0부터의 가슴 세로 움직임을 일정 간격으로 다시 채운 뒤 차례로 더한 값(속도 → 위치, stream.py의 cumsum).
+    /// 쌍 k(프레임 k → k+1)의 값은 프레임 k의 시각에 둔다(최종 분석과 같음). 쌍이 2개 미만이면 null
+    /// </summary>
+    internal static double[]? ChestPosition(OnDeviceCaptureData data, double[] times, double fps, int i0)
+    {
+        int pairs = Math.Min(times.Length - 1 - i0, data.ChestMotion.Length - i0);
+        if (pairs < 2) return null;
+        var t = new ArraySegment<double>(times, i0, pairs);
+        var motion = Resampler.ToUniform(t, new ArraySegment<double>(data.ChestMotion, i0, pairs), fps, Resampler.GridCount(t.ToArray(), fps));
+        var pos = new double[motion.Length];
+        double sum = 0;
+        for (int i = 0; i < motion.Length; i++) { sum += motion[i]; pos[i] = sum; }
+        return pos;
+    }
+
+    /// <summary>앞에서부터만 거르는 2차 대역 필터(scipy sosfilt, 되감기 없음): 매번 처음부터 다시 걸러도 앞쪽 결과가 바뀌지 않는다</summary>
+    internal static double[] CausalBand(double[] signal, double fps, double lowHz, double highHz)
+    {
+        var (b, a) = Butterworth.Bandpass(2, lowHz / (fps / 2), highHz / (fps / 2));
+        double mean = NumPyMath.Mean(signal);
+        var centered = new double[signal.Length];
+        for (int i = 0; i < signal.Length; i++) centered[i] = signal[i] - mean;
+        return Filters.LFilter(b, a, centered, new double[Math.Max(a.Length, b.Length) - 1]);
+    }
+
+    /// <summary>stream.py _peak_idx: 앞쪽만 거른 신호의 봉우리 위치(최소 간격 distSec초, 솟은 정도 prom × 표준편차 이상)</summary>
+    internal static int[] PeakIndex(double[] signal, double fps, double lowHz, double highHz, double distSec, double prom)
+    {
+        if (signal.Length < 30) return [];
+        var y = CausalBand(signal, fps, lowHz, highHz);
+        double sd = NumPyMath.Std(y);
+        if (!(sd >= 1e-9)) return [];
+        return Peaks.Find(y, Math.Max(1, (int)(distSec * fps)), prom * sd);
+    }
+
+    private static string? JudgeReason(RateEstimator.Estimate est, BandConfig band)
+    {
+        var (status, reason) = RppgAnalyzer.Judge(est.Rate, est.PeakRatio, band);
+        return status == SegmentStatus.Valid ? null : reason;
+    }
+
+    private static IEnumerable<double> Last(List<double> values, int n) => values.Skip(Math.Max(0, values.Count - n));
+
+    /// <summary>최근 n개의 최댓값 - 최솟값. n개가 안 쌓였으면 null</summary>
+    private static double? Spread(List<double> values, int n) => values.Count < n ? null : Last(values, n).Max() - Last(values, n).Min();
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var v = values.Order().ToArray();
+        return v.Length % 2 == 1 ? v[v.Length / 2] : (v[v.Length / 2 - 1] + v[v.Length / 2]) / 2;
+    }
+
+    private static int FirstIndexFrom(double[] times, double from)
+    {
+        int i = Array.BinarySearch(times, from);
+        return i >= 0 ? i : ~i;
+    }
+}
+
+/// <summary>
+/// 측정 중 화면에 그릴 맥박·호흡 파형 — 스트리밍 엔진(stream.py _update_signals의 wave) 방식.
+///   - 맥박: POS 맥박 신호 → 앞쪽만 거르는 대역 필터(0.7~3Hz) → 최근 6초
+///   - 호흡: 가슴 위치(움직임 누적) → 앞쪽만 거르는 대역 필터(0.1~0.7Hz) → 최근 15초
+///   - 최근 10초 표준편차로 나누고 ±3에서 자른다(한 번 튀는 값이 파형 전체를 납작하게 만들지 않게).
+/// 결과는 화면 폭에 맞춘 points개 값(-1~1, 위가 +). 아직 채워지지 않은 왼쪽은 NaN. 화면 스레드가 아닌 곳에서 부른다.
+/// </summary>
+public static class StreamWave
+{
+    public static double SnapshotSec => StreamOptions.Default.SnapshotSec;
+
+    public static float[]? Pulse(OnDeviceCaptureData? all, int points = 90, StreamOptions? options = null)
+    {
+        var o = options ?? StreamOptions.Default;
+        if (!TryTimes(all, 2.0, out var times, out double fps)) return null;   // stream.py: 2초가 쌓여야 맥박 신호를 만든다
+        try
+        {
+            var bvp = Pos.Compute(Resampler.ToUniform(times, all!.Rgb, fps), fps);
+            var y = StreamRateMonitor.CausalBand(bvp, fps, o.BeatLowHz, o.BeatHighHz);
+            return LiveWave.Fit(Normalize(y, fps, o.WaveStdSec), fps, o.HrWaveSec, points);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public static float[]? Breath(OnDeviceCaptureData? all, int points = 90, StreamOptions? options = null)
+    {
+        var o = options ?? StreamOptions.Default;
+        if (!TryTimes(all, 0.5, out var times, out double fps)) return null;
+        try
+        {
+            var pos = StreamRateMonitor.ChestPosition(all!, times, fps, 0);
+            if (pos is null || pos.Length <= 30) return null;
+            var y = StreamRateMonitor.CausalBand(pos, fps, o.BreathLowHz, o.BreathHighHz);
+            for (int i = 0; i < y.Length; i++) y[i] = -y[i];   // 영상 좌표는 아래가 +라 부호를 바꿔 숨을 들이쉬면(가슴이 올라가면) 위로 그린다
+            return LiveWave.Fit(Normalize(y, fps, o.WaveStdSec), fps, o.RrWaveSec, points);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>최근 stdSec초의 표준편차로 나누고 ±3에서 자른다(stream.py _wave_out)</summary>
+    private static double[] Normalize(double[] y, double fps, double stdSec)
+    {
+        int start = Math.Max(0, y.Length - (int)Math.Round(stdSec * fps));
+        double sd = y.Length - start > 3 ? NumPyMath.Std(y.AsSpan(start)) : NumPyMath.Std(y);
+        sd = Math.Max(sd, 1e-9);
+        var r = new double[y.Length];
+        for (int i = 0; i < y.Length; i++) r[i] = Math.Clamp(y[i] / sd, -3.0, 3.0);
+        return r;
+    }
+
+    private static bool TryTimes(OnDeviceCaptureData? all, double minSec, out double[] times, out double fps)
+    {
+        times = [];
+        fps = 0;
+        if (all is null || all.FrameCount < 30) return false;
+        times = all.TimesSec();
+        double span = times[^1];
+        if (!(span >= minSec)) return false;
+        fps = (all.FrameCount - 1) / span;
+        return fps > 0 && double.IsFinite(fps);
+    }
+}

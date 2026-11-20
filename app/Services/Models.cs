@@ -23,6 +23,12 @@ public sealed class MeasurementRecord
 
     /// <summary>구간 개수를 알고 있는지(서버 결과를 받은 기록만 앎. 기록 목록 API는 평균값만 준다)</summary>
     public bool HasSegmentCounts => HrTotalCount > 0 || RrTotalCount > 0;
+
+    /// <summary>
+    /// 휴대폰 분석으로 잰 결과인지(이번 측정 직후에만 앎). 결과 화면의 "다시 측정하기"가 같은 방식(휴대폰/서버)으로 돌아가게 한다.
+    /// 휴대폰 분석 결과도 서버에 저장되므로(device-result) 삭제·조회는 서버 분석 결과와 똑같이 한다.
+    /// </summary>
+    public bool OnDevice { get; set; }
     public string? HrHoldReason { get; set; }
     public string? RrHoldReason { get; set; }
 
@@ -64,6 +70,15 @@ public sealed class MeasurementCapture
     public string? VideoPath { get; set; }                    // 업로드할 임시 영상(분석 후 삭제)
     public Action<string>? OnStatus { get; set; }             // 업로드·분석 진행 문구를 화면에 알림
     public Guid? Attempted { get; set; }                      // 서버에 만든 측정 ID(재시도 판단용)
+
+    /// <summary>
+    /// 휴대폰 분석용으로 모은 것(얼굴 색·시각·가슴 움직임, OnDeviceRecorder.FinishAsync 결과).
+    /// 값이 있으면 휴대폰 분석(DeviceAnalysisService), 없으면 영상 업로드 → 서버 분석(ServerAnalysisService).
+    /// </summary>
+    public WaveEye.Analysis.OnDeviceCaptureData? OnDevice { get; set; }
+
+    /// <summary>휴대폰 분석 계산 결과. 저장(서버 전송)이 실패해 다시 시도할 때 다시 계산하지 않도록 보관한다.</summary>
+    public WaveEye.Analysis.DeviceAnalysis? DeviceResult { get; set; }
 }
 
 public sealed class AnalysisOutcome

@@ -36,9 +36,12 @@ public static class SupabaseAuth
     public static Task SignInAsync(string email, string password) =>
         RequestSessionAsync("/auth/v1/token?grant_type=password", new { email = email.Trim(), password });
 
+    /// <summary>가입은 됐지만 메일 확인이 필요할 때(Supabase "Confirm email"이 켜져 있으면) 보여 주는 안내</summary>
+    public const string ConfirmationSentMessage = "가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.";
+
     /// <summary>
     /// 회원가입. Supabase에서 "Confirm email"을 꺼 두었으므로 가입 즉시 로그인 상태가 된다.
-    /// (켜져 있으면 세션 없이 응답 → 메일 확인 안내)
+    /// (켜져 있으면 세션 없이 응답 → 메일 확인 안내. 2026-11-16 누군가 잠시 켰을 때 가입이 막혀 원인을 찾았다)
     /// </summary>
     public static async Task SignUpAsync(string email, string password)
     {
@@ -48,7 +51,7 @@ public static class SupabaseAuth
 
         var session = JsonSerializer.Deserialize<AuthSession>(body, Json);
         if (session?.AccessToken is null)
-            throw new ApiException(400, "EMAIL_CONFIRMATION_REQUIRED", "가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.");
+            throw new ApiException(400, "EMAIL_CONFIRMATION_REQUIRED", ConfirmationSentMessage);
         await SaveSessionAsync(session);
     }
 
@@ -132,7 +135,7 @@ public static class SupabaseAuth
 
         if (result.Properties.TryGetValue("error_description", out var reason) || result.Properties.ContainsKey("error"))
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] kakao login error: {reason}");
+            AppLog.Warn($"kakao login error: {reason}");
             throw new ApiException(400, "KAKAO_LOGIN_FAILED", "카카오 로그인을 완료하지 못했어요. 다시 시도해 주세요.");
         }
         if (!result.Properties.TryGetValue("access_token", out var access) ||
@@ -234,6 +237,8 @@ public static class SupabaseAuth
             "email_address_invalid" or "validation_failed" => "이메일 형식을 확인해 주세요.",
             "over_email_send_rate_limit" or "over_request_rate_limit" => "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
             "email_not_confirmed" => "이메일 확인이 필요해요. 가입 메일의 링크를 눌러 주세요.",
+            "email_address_not_authorized" => "이 이메일 주소로는 가입 메일을 보낼 수 없어요. 다른 이메일로 시도하거나 관리자에게 문의해 주세요.",
+            "signup_disabled" or "email_provider_disabled" => "지금은 이메일 회원가입을 받을 수 없어요. 카카오 로그인을 이용하거나 관리자에게 문의해 주세요.",
             _ => msg ?? "로그인 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.",
         };
         return new ApiException((int)response.StatusCode, code ?? "AUTH_ERROR", korean);

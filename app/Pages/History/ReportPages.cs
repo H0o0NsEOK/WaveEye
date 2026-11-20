@@ -119,14 +119,18 @@ public sealed class ReportSummaryPage : WePage
 
         var hrChart = new TrendChart(C.HrLine, C.Teal) { ShowSelection = false };
         var rrChart = new TrendChart(C.RrLine, C.RrBlue) { ShowSelection = false };
-        hrChart.SetPoints(data.Where(r => r.HrBpm.HasValue).Select(r => (r.HrBpm!.Value, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
-        rrChart.SetPoints(data.Where(r => r.RrPerMin.HasValue).Select(r => (r.RrPerMin!.Value, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
+        // 두 그래프의 같은 가로 위치 = 같은 측정(값이 없는 측정은 빈자리)
+        hrChart.SetPoints(data.Select(r => (r.HrBpm, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
+        rrChart.SetPoints(data.Select(r => (r.RrPerMin, r.MeasuredAt.ToString("MM/dd"), r.MeasuredAt.ToString("HH:mm"))).ToList(), -1);
 
         var head = new Grid { ColumnDefinitions = { new(GridLength.Star) } };
         head.Add(Ui.Text($"{this.from:yyyy.MM.dd} – {this.to:MM.dd}", 16, C.Ink, true), 0, 0);
 
+        // AI 해설 카드: 서버 연동일 때만(시험용 로컬 모드에는 서버가 없다). 누르기 전에는 Claude를 부르지 않는다(비용·동의)
+        var aiSection = AppConfig.UseServer ? Ui.V(0, new AiSummaryCard(() => this, this.from, this.to), Ui.Gap(14)) : new VerticalStackLayout();
+
         var content = Ui.V(0,
-            Ui.Gap(8), head, Ui.Gap(14), summary, Ui.Gap(14),
+            Ui.Gap(8), head, Ui.Gap(14), summary, Ui.Gap(14), aiSection,
             Ui.H(6, new MShapes.Ellipse { WidthRequest = 6, HeightRequest = 6, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, Ui.Text("각 점 = 측정 1회 · 날짜/시각 순서", 12, C.Body)),
             Ui.Gap(12), TrendPage.ChartCard("heart", C.Teal, "심박수 · BPM", hr, hrChart),
             Ui.Gap(14), TrendPage.ChartCard("wind", C.RrBlue, "호흡수 · 회/분", rr, rrChart),
@@ -156,7 +160,7 @@ public sealed class ReportSummaryPage : WePage
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] pdf export failed: {ex}");
+            AppLog.Warn($"pdf export failed: {ex}");
             await Notify("리포트를 만들지 못했어요", "잠시 후 다시 시도해 주세요.");
         }
     }

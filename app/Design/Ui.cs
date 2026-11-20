@@ -42,6 +42,20 @@ public static class Ui
         return h;
     }
 
+    /// <summary>
+    /// [아이콘] 글자 한 줄. 글자가 길면 다음 줄로 넘어간다.
+    /// (H()는 가로 폭 제한이 없어 긴 글자가 화면 오른쪽에서 잘린다 — 2026-11-18 측정 준비 안내 카드에서 확인)
+    /// </summary>
+    public static Grid IconLine(View icon, Label text, double spacing = 10)
+    {
+        var g = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = spacing };
+        icon.VerticalOptions = LayoutOptions.Start;
+        text.LineBreakMode = LineBreakMode.WordWrap;
+        g.Add(icon, 0, 0);
+        g.Add(text, 1, 0);
+        return g;
+    }
+
     public static Grid Columns(double spacing, params View[] children)
     {
         var g = new Grid { ColumnSpacing = spacing };
@@ -222,7 +236,28 @@ public static class Ui
         var row = H(10, LogoMark(box), Text("WaveEye", fontSize, C.Ink, true));
         row.VerticalOptions = LayoutOptions.Center;
         ((Label)row.Children[1]).VerticalOptions = LayoutOptions.Center;
+        AddHiddenTestEntry(row);
         return row;
+    }
+
+    /// <summary>
+    /// 로고를 3초 안에 7번 누르면 숨은 "서버 분석 측정" 흐름(영상 녹화 → 업로드 → 분석 서버)을 연다.
+    /// 홈의 측정 버튼은 기기 안 실시간 측정을 쓰므로, 서버 분석 결과와 비교해 볼 때 이 입구를 쓴다.
+    /// 서버에 측정을 만들어야 하므로 로그인한 상태에서만 열린다.
+    /// </summary>
+    static void AddHiddenTestEntry(View logo)
+    {
+        var taps = new Queue<DateTime>();
+        OnTap(logo, () =>
+        {
+            var now = DateTime.UtcNow;
+            taps.Enqueue(now);
+            while (taps.Count > 0 && now - taps.Peek() > TimeSpan.FromSeconds(3)) taps.Dequeue();
+            if (taps.Count < 7) return;
+            taps.Clear();
+            if (!AppServices.Auth.IsSignedIn) return;
+            _ = MeasureFlow.StartAsync(useServer: true);
+        });
     }
 
     /// <summary>

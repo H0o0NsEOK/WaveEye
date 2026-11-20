@@ -31,11 +31,13 @@ public static class KakaoLogin
             }
 
             bool consented = true;
-            try { consented = (await ApiClient.GetConsentsAsync()).RequiredSatisfied; }
+            // 가입 동의를 마쳤는지는 건강 데이터 동의로 판단한다. 가입 때 영상 업로드 동의는 받지 않으므로
+            // 서버의 RequiredSatisfied(영상 업로드 + 건강 데이터)로 보면 매번 약관 화면이 다시 나온다.
+            try { consented = (await ApiClient.GetConsentsAsync()).Active.Any(c => c.Purpose == ServerErrors.HealthData); }
             catch (Exception ex)
             {
                 // 확인이 안 되면 일단 홈으로. 측정 시작 전에 EnsureConsentAsync가 다시 확인한다.
-                System.Diagnostics.Debug.WriteLine($"[WaveEye] consent check failed: {ex.Message}");
+                AppLog.Warn($"consent check failed: {ex.Message}");
             }
 
             if (consented) Nav.SetRoot(new MainTabsPage());

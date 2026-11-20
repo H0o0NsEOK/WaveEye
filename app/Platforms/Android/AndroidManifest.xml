@@ -5,10 +5,23 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <!-- 지도 탭: 내 주변 병원·약국·응급실 찾기(앱을 쓰는 동안만 위치 사용) -->
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-feature android:name="android.hardware.location" android:required="false" />
   <!-- 카카오 로그인: Android 11 이상에서 앱 안 로그인 화면(Custom Tabs)을 열기 위해 필요 -->
   <queries>
     <intent>
       <action android:name="android.support.customtabs.action.CustomTabsService" />
+    </intent>
+    <!-- 지도 탭: 병원·약국에 전화 걸기(전화 앱 열기), 카카오맵 길찾기 열기 -->
+    <intent>
+      <action android:name="android.intent.action.DIAL" />
+      <data android:scheme="tel" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="https" />
     </intent>
   </queries>
   <!-- 앱 아이콘: WaveEye.csproj의 MauiIcon(appicon.png)으로 생성되는 리소스를 지정 -->

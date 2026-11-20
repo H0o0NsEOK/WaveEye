@@ -6,8 +6,17 @@ namespace WaveEye.Services;
 /// </summary>
 public static class AppConfig
 {
+#if WAVEEYE_LOCAL_API
+    /// <summary>
+    /// [시험용 빌드 전용] 내 PC에서 실행한 백엔드. 빌드할 때 -p:LocalApi=true를 주면 이 주소가 들어간다.
+    /// 휴대폰을 USB로 연결하고 adb reverse tcp:5268 tcp:5268 을 실행하면 휴대폰의 localhost:5268이 PC 서버로 이어진다
+    /// (와이파이·방화벽 설정 불필요). 이 빌드의 APK는 다른 사람에게 보내지 않는다(PC 없이는 동작하지 않음).
+    /// </summary>
+    public const string ApiBaseUrl = "http://localhost:5268";
+#else
     /// <summary>백엔드 API (Render). 무료 서버라 잠들어 있으면 첫 요청이 최대 1분 걸린다.</summary>
     public const string ApiBaseUrl = "https://waveeye-api.onrender.com";
+#endif
 
     /// <summary>Supabase 프로젝트 주소 (로그인·영상 업로드에 사용)</summary>
     public const string SupabaseUrl = "https://zmxggaqtbqensvzjoflm.supabase.co";

@@ -29,7 +29,7 @@ public sealed class ResultPage : WePage
             Ui.Body("이 결과는 카메라 기반 웰니스 추정값이에요. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
         save.Clicked += async (_, _) => await SaveAsync();
-        var bottom = Ui.V(10, save, new ActionButton("다시 측정하기", false).OnClick(() => _ = Nav.Replace(new PrepPage())));
+        var bottom = Ui.V(10, save, new ActionButton("다시 측정하기", false).OnClick(() => _ = RemeasureAsync()));
         Content = Ui.Screen(Ui.TopBar("측정 결과", () => _ = LeaveAsync()), content, bottom);
     }
 
@@ -44,11 +44,28 @@ public sealed class ResultPage : WePage
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[WaveEye] save failed: {ex}");
+            AppLog.Warn($"save failed: {ex}");
             save.Enabled = true;
             // 핵심 측정 플로우: 저장 실패 시 결과를 유지하고 재시도
             await Notify("저장하지 못했어요", "측정 결과는 그대로 있어요. 잠시 후 다시 저장해 주세요.");
         }
+    }
+
+    /// <summary>
+    /// 다시 측정하기: 저장하지 않은 결과면 나가기와 같은 규칙으로 확인한 뒤 서버 기록을 지우고 준비 화면으로 간다.
+    /// (결과는 측정이 끝나는 순간 이미 서버에 저장돼 있어서, 그냥 넘어가면 "저장하기"를 누르지 않은 결과가 기록에 남았다 — 2026-11-19 점검에서 발견)
+    /// </summary>
+    async Task RemeasureAsync()
+    {
+        if (!saved)
+        {
+            bool again = await Dialog.ConfirmAsync(this, "이번 결과는 저장하지 않고 다시 측정할까요?",
+                "다시 측정하면 이번 측정 결과는 기록에 남지 않아요.", "다시 측정", "돌아가기");
+            if (!again) return;
+            try { await AppServices.Records.DeleteAsync(AppServices.UserEmail, record); }
+            catch (Exception ex) { AppLog.Warn($"discard failed: {ex.Message}"); }
+        }
+        await Nav.Replace(new PrepPage(useServer: !record.OnDevice));
     }
 
     /// <summary>미저장 상태로 나가려 하면 반드시 확인한다.</summary>
@@ -57,9 +74,9 @@ public sealed class ResultPage : WePage
         if (saved) { await MainTabsPage.GoHomeAsync(); return; }
         bool leave = await Dialog.ConfirmAsync(this, "결과를 저장하지 않고 나가시겠어요?", "저장하지 않으면 이번 측정 결과는 기록에 남지 않아요.", "저장하지 않고 나가기", "돌아가기", DialogTone.Danger);
         if (!leave) return;
-        // 서버 분석 결과는 이미 서버에 저장돼 있으므로, "저장 안 함"은 서버 기록 삭제로 처리한다.
+        // 결과는 이미 서버에 저장돼 있으므로(서버 분석·휴대폰 분석 모두), "저장 안 함"은 서버 기록 삭제로 처리한다.
         try { await AppServices.Records.DeleteAsync(AppServices.UserEmail, record); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[WaveEye] discard failed: {ex.Message}"); }
+        catch (Exception ex) { AppLog.Warn($"discard failed: {ex.Message}"); }
         await MainTabsPage.GoHomeAsync();
     }
 
@@ -113,7 +130,8 @@ public sealed class SavedPage : WePage
 /// <summary>[피그마 19] 측정 품질 확인(판단 보류): 수치 대신 원인과 해결 방법을 안내.</summary>
 public sealed class QualityHoldPage : WePage
 {
-    public QualityHoldPage(string reason)
+    /// <param name="useServer">서버 분석 흐름(숨은 화면)에서 왔으면 true → '다시 측정하기'도 서버 분석 준비 화면으로</param>
+    public QualityHoldPage(string reason, bool useServer = false)
     {
         var items = new (string code, string icon, string title, string body)[]
         {
@@ -149,7 +167,7 @@ public sealed class QualityHoldPage : WePage
             Ui.Caption("나머지 항목은 점검을 위한 안내예요. 모든 문제가 동시에 감지된 것은 아니에요."));
 
         var bottom = Ui.V(10,
-            new ActionButton("다시 측정하기").OnClick(() => _ = Nav.Replace(new PrepPage())),
+            new ActionButton("다시 측정하기").OnClick(() => _ = Nav.Replace(new PrepPage(useServer))),
             Ui.FootNote("환경과 자세를 조정한 뒤 다시 시작해 주세요."));
         Content = Ui.Screen(Ui.TopBar("측정 품질 확인", () => _ = MainTabsPage.GoHomeAsync()), content, bottom);
     }
