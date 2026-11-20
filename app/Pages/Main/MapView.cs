@@ -316,7 +316,8 @@ public sealed class MapView : ContentView
         var b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(items)));
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         string lat = here.Latitude.ToString(inv), lng = here.Longitude.ToString(inv);
-        await web.EvaluateJavaScriptAsync($"setMe({lat},{lng}); setPlacesB64('{b64}','{PlaceTypes.MarkerColor(CurrentType)}',{lat},{lng})");
+        var zoomEmergencyInOneLevel = CurrentType == PlaceTypes.Emergency ? "true" : "false";
+        await web.EvaluateJavaScriptAsync($"setMe({lat},{lng}); setPlacesB64('{b64}','{PlaceTypes.MarkerColor(CurrentType)}',{lat},{lng},{zoomEmergencyInOneLevel})");
         if (selectedId is not null) await FocusOnMapAsync(selectedId);
     }
 

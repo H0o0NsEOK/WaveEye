@@ -56,12 +56,12 @@
   }
 
   // 앱이 보낸 목록(JSON을 base64로 감싼 것: 따옴표·한글이 깨지지 않게)
-  function setPlacesB64(b64, color, meLat, meLng) {
+  function setPlacesB64(b64, color, meLat, meLng, zoomInOneLevel) {
     var json = new TextDecoder('utf-8').decode(Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); }));
-    setPlaces(JSON.parse(json), color, meLat, meLng);
+    setPlaces(JSON.parse(json), color, meLat, meLng, zoomInOneLevel);
   }
 
-  function setPlaces(list, color, meLat, meLng) {
+  function setPlaces(list, color, meLat, meLng, zoomInOneLevel) {
     if (!map) return;
     pins.forEach(function (p) { p.overlay.setMap(null); });
     pins = []; places = list || []; selectedId = null;
@@ -82,7 +82,10 @@
       pins.push({ id: p.id, el: el, overlay: overlay, pos: pos, name: p.name });
       bounds.extend(pos);
     });
-    if (places.length > 0) map.setBounds(bounds, 40, 40, 40, 40);
+    if (places.length > 0) {
+      map.setBounds(bounds, 40, 40, 40, 40);
+      if (zoomInOneLevel) map.setLevel(Math.max(1, map.getLevel() - 1));
+    }
     else map.setCenter(new kakao.maps.LatLng(meLat, meLng));
   }
 
