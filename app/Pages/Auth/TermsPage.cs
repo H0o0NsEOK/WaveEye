@@ -22,6 +22,20 @@ public static class LegalTexts
     // 2026-11-20: 지도 탭(주변 병원·약국 찾기)의 위치 정보 처리를 추가. 새로 처리하는 정보라 버전을 올림(사용자 결정).
     //             앱은 동의가 있는지만 보므로 기존 사용자에게 다시 묻지 않고, 새로 동의하는 사람부터 이 버전이 기록된다
     public const string TextVersion = "2026-11-20";
+    /// <summary>
+    /// AI 리포트 해설 동의(AI_SUMMARY, 선택) 문구와 버전. 리포트에서 처음 AI 해설을 볼 때 팝업으로 보여 준다.
+    /// 건강 관련 측정 통계를 해외(Anthropic, 미국) AI 서비스로 보내므로 받는 곳·보내는 정보·목적을 밝히고 따로 동의받는다(팀 결정 2026-11-20).
+    /// 문구를 바꾸면 버전을 올린다. 최종 문구는 PM·팀장 검토 후 확정(재홍 전달서 10번).
+    /// </summary>
+    public const string AiSummaryVersion = "2026-11-20";
+    public const string AiSummaryTitle = "AI 해설을 보려면 동의가 필요해요";
+    public const string AiSummaryConsent =
+        "선택한 기간의 측정 통계를 Anthropic(미국)의 Claude AI로 보내 쉬운 말로 요약해요.\n\n" +
+        "· 보내는 정보: 측정 횟수, 평균·최고·최저 심박수, 평균 호흡수(숫자만)\n" +
+        "· 보내지 않는 정보: 이메일, 측정 영상, 메모\n" +
+        "· 목적: 측정 기록 요약(해설은 WaveEye 서버에 저장해 다시 보여 줘요)\n\n" +
+        "동의하지 않아도 리포트와 다른 기능은 그대로 쓸 수 있어요. AI 해설은 의료 진단이 아니에요.";
+
     public const string ServiceTermsTitle = "서비스 이용약관";
     public const string ServiceTerms =
         "1. 목적\nWaveEye는 스마트폰 전면 카메라 영상으로 심박수와 호흡수를 추정해 일상 건강 관리를 돕는 웰니스 서비스입니다.\n\n" +

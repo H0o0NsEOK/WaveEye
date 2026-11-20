@@ -25,6 +25,8 @@ public static class ServerErrors
     public const string HealthData = "HEALTH_DATA";
     /// <summary>영상 업로드 동의. 영상을 서버에 올리는 서버 분석(숨은 화면, 로고 7번)에만 필요하다.</summary>
     public const string VideoUpload = "VIDEO_UPLOAD";
+    /// <summary>AI 리포트 해설 동의(선택). 측정 통계(숫자)를 Anthropic의 Claude AI로 보낸다. 리포트에서 AI 해설을 처음 볼 때 받는다.</summary>
+    public const string AiSummary = "AI_SUMMARY";
 
     /// <summary>
     /// 측정 전 필요한 동의를 확인하고, 없으면 그 자리에서 동의를 받는다. 측정을 진행해도 되면 true.

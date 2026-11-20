@@ -23,6 +23,12 @@ public record MeasurementList(List<MeasurementListItem> Items, DateTime? NextBef
 public record DailySummaryItem(string Date, int MeasurementCount, decimal? HrMean, decimal? RrMean);
 public record DailySummary(string From, string To, string TimeZone, List<DailySummaryItem> Items);
 
+/// <summary>
+/// AI 리포트 해설(POST /reports/ai-summary). Source: AI(Claude 해설) / FALLBACK(서버 기본 문구) / FIXED(측정이 적거나 값이 이상해 Claude를 부르지 않은 고정 문장).
+/// Cached: 같은 기록으로 전에 만든 해설을 다시 받은 것
+/// </summary>
+public record AiSummary(string Summary, string Source, bool Cached, DateTimeOffset GeneratedAt, int MeasurementCount);
+
 /// <summary>영상 정보 (upload-complete에 보냄)</summary>
 public record VideoInfo(decimal DurationSec, decimal Fps, int Width, int Height);
 

@@ -24,6 +24,18 @@ public static class ApiClient
     public static Task GiveConsentAsync(string purpose) =>
         Send<object>(HttpMethod.Post, "/consents", new { purpose, textVersion = AppConfig.ConsentTextVersion });
 
+    /// <summary>동의 문구가 따로 있는 동의(예: AI 해설)는 그 문구의 버전으로 기록한다</summary>
+    public static Task GiveConsentAsync(string purpose, string textVersion) =>
+        Send<object>(HttpMethod.Post, "/consents", new { purpose, textVersion });
+
+    /// <summary>
+    /// AI 리포트 해설. from·to는 리포트에서 고른 날짜(둘 다 포함, 한국 시간). 처음이면 서버가 Claude를 불러 2~5초 걸릴 수 있다.
+    /// 오류 코드: AI_CONSENT_REQUIRED(동의 필요) / AI_SUMMARY_LIMIT(하루 한도) / AI_SUMMARY_UNAVAILABLE(서버 준비 안 됨)
+    /// </summary>
+    public static Task<AiSummary> GetAiSummaryAsync(DateTime from, DateTime to) =>
+        Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
+            new { from = from.ToString("yyyy-MM-dd"), to = to.ToString("yyyy-MM-dd"), timeZone = "Asia/Seoul" });
+
     public static Task WithdrawConsentAsync(string purpose) =>
         Send<object>(HttpMethod.Post, $"/consents/{purpose}/withdraw");
 
