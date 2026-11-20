@@ -9,8 +9,8 @@
     <Nullable>enable</Nullable>
     <ApplicationTitle>WaveEye</ApplicationTitle>
     <ApplicationId>com.waveeye.app</ApplicationId>
-    <ApplicationDisplayVersion>0.3.1</ApplicationDisplayVersion>
-    <ApplicationVersion>4</ApplicationVersion>
+    <ApplicationDisplayVersion>0.4.0</ApplicationDisplayVersion>
+    <ApplicationVersion>5</ApplicationVersion>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">23.0</SupportedOSPlatformVersion>
   </PropertyGroup>
   <!-- 배포용(Release) APK는 요즘 휴대폰 CPU(arm64)용만 넣는다 → 크기 약 절반.
