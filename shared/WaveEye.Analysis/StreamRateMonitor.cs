@@ -16,11 +16,17 @@ namespace WaveEye.Analysis;
 /// <param name="RrSpreadCount">호흡 퍼짐을 볼 최근 계산 횟수</param>
 /// <param name="RrSpreadOk">호흡 퍼짐이 이 값(회/분) 이하면 안정</param>
 /// <param name="BeatF">박동 카운터: 봉우리 사이 최소 간격 = BeatF × 박동 주기(현재 심박 기준)</param>
+/// <param name="RrLivePeakWeight">
+/// 실시간 호흡의 최고점 가중(PR #42, 2026-11-20). 실시간은 움직임을 누적한 "가슴 위치" 신호라 이미 낮은 주파수가 커서,
+/// 최종 분석처럼 1/f 가중(peak_weight 1.0)을 또 걸면 대역 아래쪽(분당 7~10)으로 쏠린다 → 0(가중 없음).
+/// 재홍 VRWi 4명 시험: 20초 오차 0.96 → 0.36. null이면 엔진 설정(Rr.PeakWeight)을 그대로 쓴다. 30초 최종 결과와는 무관.
+/// </param>
 /// <param name="BreathDistSec">호흡 카운터: 봉우리 사이 최소 간격(초)</param>
 public sealed record StreamOptions(
     double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 5.0,
     double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null,
     double RrUpdateSec = 5.0, double RrSpreadFromWinSec = 20.0, int RrSpreadCount = 3, double RrSpreadOk = 2.0,
+    double? RrLivePeakWeight = 0.0,
     double BeatF = 0.7, double BeatDistMinSec = 0.3, double BeatDistMaxSec = 1.2, double BeatProm = 0.05, double BeatLowHz = 0.7, double BeatHighHz = 3.0,
     double BreathDistSec = 1.5, double BreathProm = 0.3, double BreathLowHz = 0.1, double BreathHighHz = 0.7,
     double HrWaveSec = 6.0, double RrWaveSec = 15.0, double WaveStdSec = 10.0)
@@ -57,6 +63,7 @@ public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Br
 ///           최근 5번의 퍼짐이 5회/분 이하면 "안정"(진한 숫자), 아니면 흐린 숫자("추정 중").
 ///   - 호흡: 13초 첫 값(창 13초) → 15초(창 15초) → 20·25초(창 20초) → 30초(창 30초). 사이에는 마지막 값을 유지.
 ///           가슴 세로 움직임을 누적한 "가슴 위치" 신호로 계산한다(analyze.py는 움직임 자체를 쓴다).
+///           대역·범위는 엔진 설정(0.12~0.5Hz, 8~28)과 같고, 최고점 가중만 0으로 쓴다(PR #42, <see cref="StreamOptions.RrLivePeakWeight"/>).
 ///           창 20초 미만은 "대략"(흐린 숫자), 20초 이상에서 최근 3번의 퍼짐이 2회/분 이하면 진한 숫자.
 ///   - 리듬 뚜렷함·허용 범위로 숫자를 숨기지 않는다(stream.py: "VALID 판정은 쓰지 않는다"). 판정 결과는 로그(Reason)로만 남긴다.
 ///   - 박동 수·호흡 수 카운터: 측정 시작부터의 신호에서 봉우리를 센다(앞쪽만 보는 필터라 지난 결과가 거의 바뀌지 않음).
@@ -73,6 +80,10 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
 {
     private readonly StreamOptions _opt = options ?? StreamOptions.Default;
     private readonly AnalysisConfig _cfg = config ?? OnDeviceEngine.Config;
+    private BandConfig? _rrLive;
+
+    /// <summary>실시간 호흡에 쓰는 기준: 엔진 설정 + 실시간 가중(<see cref="StreamOptions.RrLivePeakWeight"/>)</summary>
+    internal BandConfig RrLive => _rrLive ??= _opt.RrLivePeakWeight is { } w ? _cfg.Rr with { PeakWeight = w } : _cfg.Rr;
     private readonly List<double> _hrHist = new();
     private HrDisplay? _hrDisplay;
     private readonly List<double> _rrHist = new();
@@ -160,7 +171,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
                 if (!roiLost && est?.Rate is { } value)
                 {
                     _rrHist.Add(value);
-                    _rrLast = (value, win, est.PeakRatio, JudgeReason(est, _cfg.Rr));
+                    _rrLast = (value, win, est.PeakRatio, JudgeReason(est, RrLive));
                 }
             }
 
@@ -253,7 +264,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         {
             var pos = ChestPosition(data, times, fps, i0);
             if (pos is null) { roiLost = true; return null; }
-            return RateEstimator.Run(pos, fps, _cfg.Rr);
+            return RateEstimator.Run(pos, fps, RrLive);
         }
         catch (Exception)
         {

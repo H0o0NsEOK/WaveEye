@@ -78,6 +78,30 @@ public class StreamRateMonitorTests(ITestOutputHelper output)
         Assert.InRange(r.Breaths, rr / 60 * 30 - 2, rr / 60 * 30 + 1);
     }
 
+    /// <summary>재홍 test_rr_live_weight.py(PR #42): 실시간 호흡은 가중 0, null이면 엔진 설정 그대로. 대역·범위는 엔진과 같다</summary>
+    [Fact]
+    public void 실시간_호흡은_최고점_가중을_끄고_대역과_범위는_엔진과_같다()
+    {
+        var engine = OnDeviceEngine.Config.Rr;
+        var live = new StreamRateMonitor().RrLive;
+        Assert.Equal(0.0, live.PeakWeight);
+        Assert.Equal(1.0, engine.PeakWeight);   // 30초 최종 결과(누적하지 않은 신호)는 그대로 1/f 가중
+        Assert.Equal((engine.BandLowHz, engine.BandHighHz, engine.RateMin, engine.RateMax), (live.BandLowHz, live.BandHighHz, live.RateMin, live.RateMax));
+        Assert.Equal(engine.PeakWeight, new StreamRateMonitor(StreamOptions.Default with { RrLivePeakWeight = null }).RrLive.PeakWeight);
+    }
+
+    [Fact]
+    public void 분당_15회_호흡은_15초_창에서_15_근처()
+    {
+        var face = AnalyzerTests.FakeFace(Fps, 31, 72);
+        var chest = AnalyzerTests.FakeChest(Fps, 31, 15);
+        var monitor = new StreamRateMonitor();
+        StreamReading? r = null;
+        for (int sec = 1; sec <= 16; sec++) r = monitor.Update(Upto(face, chest, sec), sec);
+        Assert.Equal(15, r!.RrWindowSec);
+        Assert.InRange(r.Rr.Bpm!.Value, 14, 16);
+    }
+
     [Fact]
     public void 호흡은_정해진_때만_다시_계산하고_사이에는_값을_유지한다()
     {
