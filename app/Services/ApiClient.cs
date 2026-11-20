@@ -41,6 +41,9 @@ public static class ApiClient
         Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
             new { dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToArray(), timeZone = "Asia/Seoul" });
 
+    /// <summary>오늘의 건강 상식(홈 카드). 한국 날짜마다 바뀌고, 그날은 모든 사용자에게 같다</summary>
+    public static Task<TodayTip> GetTodayTipAsync() => Send<TodayTip>(HttpMethod.Get, "/tips/today");
+
     public static Task WithdrawConsentAsync(string purpose) =>
         Send<object>(HttpMethod.Post, $"/consents/{purpose}/withdraw");
 

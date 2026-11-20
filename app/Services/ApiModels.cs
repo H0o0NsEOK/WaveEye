@@ -29,6 +29,12 @@ public record DailySummary(string From, string To, string TimeZone, List<DailySu
 /// </summary>
 public record AiSummary(string Summary, string Source, bool Cached, DateTimeOffset GeneratedAt, int MeasurementCount);
 
+/// <summary>오늘의 건강 상식 (GET /tips/today). Date는 한국 날짜 yyyy-MM-dd</summary>
+public record TodayTip(string Date, string Id, string Topic, string Tip, TipQuiz Quiz, string Source);
+
+/// <summary>OX 퀴즈. Answer는 "O" 또는 "X"</summary>
+public record TipQuiz(string Question, string Answer, string Explanation);
+
 /// <summary>영상 정보 (upload-complete에 보냄)</summary>
 public record VideoInfo(decimal DurationSec, decimal Fps, int Width, int Height);
 

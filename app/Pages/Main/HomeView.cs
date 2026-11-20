@@ -8,6 +8,7 @@ public sealed class HomeView : ContentView
     readonly Label recentNote = Ui.Text("", 12, C.Body);
     readonly ContentView metrics = new();
     readonly ContentView tip = new();
+    readonly HealthTipCard healthTip = new();   // 오늘의 건강 상식(측정 시작하기 카드와 최근 측정 사이)
 
     public HomeView()
     {
@@ -27,16 +28,17 @@ public sealed class HomeView : ContentView
         var start = new ActionButton("측정 시작하기", true, "camera").OnClick(() => _ = MeasureFlow.StartAsync());
         var hero = Ui.Card(Ui.V(0,
                 Ui.H(8, Icons.Get("scan", 18, C.Teal), Ui.Text("카메라로 만나는 나의 리듬", 12, C.Teal, true)),
-                Ui.Gap(16), heroTitle, Ui.Gap(12), heroBody, Ui.Gap(24), start),
-            C.Mint, Colors.Transparent, 24, new Thickness(22, 26, 22, 22));
+                Ui.Gap(14), heroTitle, Ui.Gap(12), heroBody, Ui.Gap(20), start),
+            C.Mint, Colors.Transparent, 24, new Thickness(22, 22, 22, 20));
 
         var recentHeader = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
         recentHeader.Add(Ui.Section("최근 측정"), 0, 0);
         recentNote.VerticalOptions = LayoutOptions.Center;
         recentHeader.Add(recentNote, 1, 0);
 
+        // 건강 상식 카드가 들어가면서 위(머리말·측정 카드 안)와 아래(최근 측정) 간격을 조금씩 줄였다(2026-11-20)
         var stack = Ui.V(0,
-            Ui.Gap(12), header, Ui.Gap(20), hero, Ui.Gap(26), recentHeader, Ui.Gap(14), metrics, Ui.Gap(16), tip, Ui.Gap(18),
+            Ui.Gap(12), header, Ui.Gap(16), hero, Ui.Gap(16), healthTip, Ui.Gap(22), recentHeader, Ui.Gap(12), metrics, Ui.Gap(14), tip, Ui.Gap(18),
             Ui.Text("WaveEye의 수치는 웰니스용 추정치예요.\n의료 진단이나 치료 판단에 사용할 수 없어요.", 11, C.Body, false, 1.5), Ui.Gap(12));
         stack.Padding = new Thickness(Space.Side, 0);
         Content = new ScrollView { Content = stack };
@@ -60,6 +62,7 @@ public sealed class HomeView : ContentView
             tip.Content = TipCard("sun", "밝은 곳에서 편안하게 앉아 측정해 보세요.\n같은 환경에서 측정하면 비교하기 좋아요.");
         }
         metrics.Content = Widgets.MetricPair(latest, false, "bpm", "측정 완료");
+        healthTip.Refresh();
     }
 
     static View TipCard(string icon, string text)
