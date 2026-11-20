@@ -44,6 +44,10 @@ builder.Services.Configure<DeviceAnalysisOptions>(
     builder.Configuration.GetSection(DeviceAnalysisOptions.SectionName));
 builder.Services.Configure<PublicDataOptions>(
     builder.Configuration.GetSection(PublicDataOptions.SectionName));
+builder.Services.Configure<AnthropicOptions>(
+    builder.Configuration.GetSection(AnthropicOptions.SectionName));
+builder.Services.Configure<AiReportOptions>(
+    builder.Configuration.GetSection(AiReportOptions.SectionName));
 
 // 요청 횟수 제한(로그인 사용자별·IP별 1분 한도, 넘으면 429). 설정은 appsettings.json "RateLimit"
 var rateLimitOptions = builder.Configuration.GetSection(RateLimitOptions.SectionName).Get<RateLimitOptions>() ?? new RateLimitOptions();
@@ -115,6 +119,10 @@ builder.Services.AddHttpClient<MedicalPlacesClient>((sp, client) =>
 builder.Services.AddMemoryCache();                     // 주변 찾기 결과를 5분 동안 메모리에 둔다(DB에는 저장하지 않음)
 builder.Services.AddSingleton(TimeProvider.System);    // 지금 시각(테스트에서는 정해진 시각으로 바꿔 끼운다)
 builder.Services.AddScoped<PlacesService>();
+// AI 리포트 해설(Claude API). Claude 클라이언트는 연결을 재사용하도록 하나만 만든다(싱글턴). 키는 Anthropic:ApiKey(서버에만)
+builder.Services.AddSingleton<IAiSummaryModel, ClaudeSummaryClient>();
+builder.Services.AddScoped<AiReportRepository>();
+builder.Services.AddScoped<AiReportService>();
 
 // 영상 삭제·정리 백그라운드 작업 (서버가 켜져 있는 동안 주기적으로 실행)
 builder.Services.AddHostedService<VideoCleanupWorker>();

@@ -47,6 +47,7 @@
    | `Supabase__ServiceRoleKey` | `sb_secret_...` 키 |
    | `PublicData__ServiceKey` | (선택) 주변 병원·약국 찾기용 공공데이터포털 "일반 인증키(Decoding)". 없으면 `/places/nearby`만 503 |
    | `Kakao__JavaScriptKey` | (선택) 앱 지도 탭의 카카오 지도 JavaScript 키. 카카오 콘솔 → 플랫폼 → Web에 `https://waveeye-api.onrender.com` 등록 필요. 없으면 `/places/config`만 503 |
+   | `Anthropic__ApiKey` | (선택) AI 리포트 해설용 Claude API 키(재홍 콘솔 계정의 waveeye-backend 키). 없으면 `/reports/ai-summary`만 503 |
    | `Admin__UserIds` | (선택) 운영 현황 화면 `/admin/`을 볼 관리자의 사용자 ID. 여러 명이면 쉼표로 구분. 없으면 아무도 볼 수 없음 → 아래 "운영 현황 화면 관리자 등록" |
 
    `ASPNETCORE_ENVIRONMENT=Production`과 포트는 Dockerfile에 이미 들어 있습니다.

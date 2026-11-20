@@ -10,7 +10,7 @@ CREATE TABLE public.consent_records (
   text_version       varchar(20) NOT NULL,
   consented_at       timestamptz NOT NULL DEFAULT now(),
   withdrawn_at       timestamptz,
-  CONSTRAINT ck_consent_records_1 CHECK (purpose IN ('VIDEO_UPLOAD', 'HEALTH_DATA', 'DEV_RETENTION')),
+  CONSTRAINT ck_consent_records_1 CHECK (purpose IN ('VIDEO_UPLOAD', 'HEALTH_DATA', 'DEV_RETENTION', 'AI_SUMMARY')),  -- AI_SUMMARY: 2026-11-20 AI 리포트 해설
   CONSTRAINT ck_consent_records_2 CHECK (withdrawn_at IS NULL OR withdrawn_at >= consented_at),
   CONSTRAINT fk_consent_records_user_id FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
 );
@@ -519,3 +519,38 @@ GRANT EXECUTE ON FUNCTION public.worker_fail_job(uuid, integer, varchar, boolean
 -- (환경별로 스크립트가 생성) 작업자 Auth 사용자만 측정 영상 읽기
 -- CREATE POLICY video_select_worker ON storage.objects FOR SELECT TO authenticated
 --   USING (bucket_id = 'measurement-videos' AND (SELECT auth.uid()) = '<작업자 Auth 사용자 ID>'::uuid);
+
+-- ============================================================
+-- 추가(2026-11-20): AI 리포트 해설 — backend/sql/2026-11-20_ai_report.sql로 적용
+-- ============================================================
+-- 9. AI 리포트 해설 (ai_report_summaries)
+-- 같은 기록의 해설은 다시 호출하지 않고 재사용하고, 하루 호출 한도를 센다. 동의 종류 AI_SUMMARY는 1번 표 제약에 추가함.
+-- 사용자(authenticated)는 본인 해설 조회만 가능하고, 쓰기는 백엔드만 한다. 탈퇴하면 auth.users FK의 CASCADE로 함께 삭제된다.
+CREATE TABLE public.ai_report_summaries (
+  summary_id         uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id            uuid NOT NULL,
+  period_from        date NOT NULL,
+  period_to          date NOT NULL,
+  input_hash         varchar(64) NOT NULL,
+  input              jsonb NOT NULL,
+  summary            text NOT NULL,
+  source             varchar(10) NOT NULL,
+  model              varchar(50) NOT NULL,
+  prompt_version     varchar(20) NOT NULL,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ck_ai_report_summaries_1 CHECK (source IN ('AI', 'FALLBACK')),
+  CONSTRAINT ck_ai_report_summaries_2 CHECK (period_to >= period_from),
+  CONSTRAINT fk_ai_report_summaries_user_id FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+);
+COMMENT ON TABLE public.ai_report_summaries IS 'AI 리포트 해설 - 기간 통계(입력)와 Claude 해설(출력) 저장·재사용, 하루 한도 집계';
+COMMENT ON COLUMN public.ai_report_summaries.input_hash IS '기간·입력 숫자의 SHA-256. 같은 기록이면 다시 호출하지 않는다';
+COMMENT ON COLUMN public.ai_report_summaries.input IS 'Claude에 보낸 숫자(유효 측정 횟수·평균·최고·최저 심박·평균 호흡·지난주 대비 차이). 메모·이메일 등은 보내지 않는다';
+COMMENT ON COLUMN public.ai_report_summaries.source IS 'AI = 검사를 통과한 Claude 해설 / FALLBACK = 두 번 모두 검사에 걸려 서버가 만든 기본 문구';
+COMMENT ON COLUMN public.ai_report_summaries.prompt_version IS '지시문 버전(예: v4). 지시문을 바꾸면 올려서 옛 해설을 재사용하지 않게 한다';
+CREATE UNIQUE INDEX ux_ai_report_summaries_1 ON public.ai_report_summaries (user_id, input_hash, prompt_version);
+CREATE INDEX ix_ai_report_summaries_1 ON public.ai_report_summaries (created_at);
+
+ALTER TABLE public.ai_report_summaries ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ai_summary_select_own ON public.ai_report_summaries
+  FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
+REVOKE INSERT, UPDATE, DELETE ON public.ai_report_summaries FROM anon, authenticated;

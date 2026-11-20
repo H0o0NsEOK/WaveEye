@@ -1,0 +1,139 @@
+using Microsoft.Extensions.Options;
+using WaveEye.Api.Clients;
+using WaveEye.Api.Errors;
+using WaveEye.Api.Models;
+using WaveEye.Api.Models.Dtos;
+using WaveEye.Api.Options;
+using WaveEye.Api.Repositories;
+
+namespace WaveEye.Api.Services;
+
+/// <summary>해설 만들기 결과. Store = DB에 저장할지(호출 실패로 만든 기본 문구는 저장하지 않아 다음에 다시 시도한다)</summary>
+internal record AiGenerateResult(string Text, string Source, bool Store);
+
+/// <summary>
+/// AI 리포트 해설(POST /reports/ai-summary). 순서:
+///   ① 기간·시간대 검사 → ② AI_SUMMARY 동의 확인 → ③ 기간 통계(숫자)로 입력 만들기
+///   → ④ 측정 3번 미만·범위 밖 값이면 Claude 없이 고정 문장 → ⑤ 같은 기록의 저장된 해설이 있으면 그대로(한도에 세지 않음)
+///   → ⑥ 하루 한도(1인 5회·전체 200회) → ⑦ Claude 호출 + 출력 검사, 걸리면 1번 더, 그래도 걸리면 기본 문구(팀 결정 2026-11-20)
+///   → ⑧ 저장 후 응답
+/// Claude에는 숫자 JSON만 보낸다(메모·이메일·사용자 ID 없음). 답변 내용은 로그에 남기지 않는다(검사 이유 코드만).
+/// </summary>
+public class AiReportService(
+    AiReportRepository repository,
+    ConsentService consentService,
+    IAiSummaryModel model,
+    IOptions<AiReportOptions> options,
+    ILogger<AiReportService> logger)
+{
+    public const int MaxDays = 92;
+    private readonly AiReportOptions _options = options.Value;
+
+    public async Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly from, DateOnly to, string? timeZone, CancellationToken ct)
+    {
+        var tz = ValidatePeriod(from, to, timeZone);
+
+        var active = await consentService.GetActiveAsync(userId, ct);
+        if (!active.Any(c => c.Purpose == ConsentPurposes.AiSummary))
+        {
+            throw ApiException.Forbidden("AI_CONSENT_REQUIRED", "AI 해설을 보려면 측정 통계를 Anthropic에 보내는 데 동의해야 합니다(AI_SUMMARY).");
+        }
+
+        var current = await repository.GetMeansAsync(userId, from, to, tz, ct);
+        IReadOnlyList<MeasurementMeans>? previous = null;
+        if (to.DayNumber - from.DayNumber + 1 == 7)
+        {
+            // 지시문이 "지난주 대비"라고 말하므로 7일 기간일 때만 바로 앞 7일과 비교한다
+            previous = await repository.GetMeansAsync(userId, from.AddDays(-7), from.AddDays(-1), tz, ct);
+        }
+        var input = AiReportRules.BuildInput(current, previous);
+
+        if (input.Count < _options.MinMeasurements) return Fixed(AiReportRules.NotEnoughText, input);
+        if (AiReportRules.HasOutOfRange(input)) return Fixed(AiReportRules.OutOfRangeText, input);
+
+        var hash = AiReportRules.Hash(from, to, input);
+        if (await repository.FindAsync(userId, hash, _options.PromptVersion, ct) is { } saved)
+        {
+            return new AiSummaryResponse(saved.Summary, saved.Source, true, ToUtc(saved.CreatedAt), input.Count);
+        }
+
+        if (!model.IsConfigured)
+        {
+            logger.LogWarning("Anthropic:ApiKey가 비어 있어 AI 해설을 만들 수 없습니다.");
+            throw ApiException.ServiceUnavailable("AI_SUMMARY_UNAVAILABLE", "지금은 AI 해설을 만들 수 없습니다. 잠시 후 다시 시도해 주세요.");
+        }
+
+        var (userToday, totalToday) = await repository.CountTodayAsync(userId, ct);
+        if (userToday >= _options.DailyLimitPerUser)
+        {
+            throw ApiException.TooManyRequests("AI_SUMMARY_LIMIT", $"AI 해설은 하루 {_options.DailyLimitPerUser}번까지 새로 만들 수 있어요. 내일 다시 시도해 주세요.");
+        }
+        if (totalToday >= _options.DailyLimitTotal)
+        {
+            logger.LogWarning("AI 해설 전체 하루 한도({Limit}회)에 도달했습니다.", _options.DailyLimitTotal);
+            throw ApiException.TooManyRequests("AI_SUMMARY_LIMIT", "오늘은 AI 해설을 더 만들 수 없어요. 내일 다시 시도해 주세요.");
+        }
+
+        var result = await GenerateAsync(model, input, logger, ct);
+        if (!result.Store)
+        {
+            return new AiSummaryResponse(result.Text, result.Source, false, DateTimeOffset.UtcNow, input.Count);
+        }
+        var row = await repository.InsertAsync(userId, from, to, hash, AiReportRules.ToJson(input),
+            result.Text, result.Source, model.ModelName, _options.PromptVersion, ct);
+        return new AiSummaryResponse(row.Summary, row.Source, false, ToUtc(row.CreatedAt), input.Count);
+    }
+
+    /// <summary>시간대·기간 검사(최대 92일). 날짜별 평균 API와 같은 오류 코드를 쓴다</summary>
+    internal static string ValidatePeriod(DateOnly from, DateOnly to, string? timeZone)
+    {
+        var tz = string.IsNullOrWhiteSpace(timeZone) ? MeasurementService.DefaultTimeZone : timeZone.Trim();
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(tz, out _))
+        {
+            throw ApiException.BadRequest("INVALID_TIME_ZONE", "timeZone은 Asia/Seoul 같은 IANA 시간대 이름이어야 합니다.");
+        }
+        if (from > to)
+        {
+            throw ApiException.BadRequest("INVALID_PERIOD", "from은 to보다 늦을 수 없습니다.");
+        }
+        if (to.DayNumber - from.DayNumber + 1 > MaxDays)
+        {
+            throw ApiException.BadRequest("INVALID_PERIOD", $"AI 해설 기간은 최대 {MaxDays}일입니다.");
+        }
+        return tz;
+    }
+
+    /// <summary>
+    /// Claude 호출 + 출력 검사(최대 2번). 검사 이유 코드만 로그에 남기고 답변 내용은 남기지 않는다.
+    ///   - 통과 → AI(저장)
+    ///   - 두 번 모두 검사에 걸림(거절 포함) → 기본 문구 FALLBACK(저장: 같은 기록으로 또 비용을 쓰지 않게)
+    ///   - 호출 자체가 실패(한도·네트워크·시간 초과) → 기본 문구 FALLBACK(저장 안 함: 다음에 다시 시도)
+    /// </summary>
+    internal static async Task<AiGenerateResult> GenerateAsync(IAiSummaryModel model, AiReportInput input, ILogger logger, CancellationToken ct)
+    {
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            AiModelReply reply;
+            try
+            {
+                reply = await model.GenerateAsync(AiReportRules.SystemPrompt, AiReportRules.UserMessage(input), ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Claude 호출 실패({Attempt}번째): {Error}", attempt, ex.GetType().Name);
+                return new AiGenerateResult(AiReportRules.FallbackText(input), "FALLBACK", Store: false);
+            }
+
+            var reason = reply.StopReason == "refusal" ? "REFUSAL" : AiReportRules.Validate(reply.Text, input);
+            if (reason is null) return new AiGenerateResult(reply.Text.Trim(), "AI", Store: true);
+            logger.LogWarning("AI 해설 검사에 걸림({Attempt}번째): {Reason}, stop_reason={StopReason}", attempt, reason, reply.StopReason);
+        }
+        return new AiGenerateResult(AiReportRules.FallbackText(input), "FALLBACK", Store: true);
+    }
+
+    private static AiSummaryResponse Fixed(string text, AiReportInput input) =>
+        new(text, "FIXED", false, DateTimeOffset.UtcNow, input.Count);
+
+    private static DateTimeOffset ToUtc(DateTime value) =>
+        new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+}

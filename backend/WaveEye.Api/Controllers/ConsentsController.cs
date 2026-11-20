@@ -53,7 +53,7 @@ public class ConsentsController(ConsentService consentService) : ControllerBase
         if (!ConsentPurposes.IsValid(purpose))
         {
             throw ApiException.BadRequest("INVALID_PURPOSE",
-                "purpose는 VIDEO_UPLOAD, HEALTH_DATA, DEV_RETENTION 중 하나여야 합니다.");
+                "purpose는 VIDEO_UPLOAD, HEALTH_DATA, DEV_RETENTION, AI_SUMMARY 중 하나여야 합니다.");
         }
 
         var withdrawn = await consentService.WithdrawAsync(User.GetUserId(), purpose, ct);

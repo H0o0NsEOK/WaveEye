@@ -109,7 +109,7 @@
 ```json
 { "purpose": "VIDEO_UPLOAD", "textVersion": "2026-11-04" }
 ```
-- `purpose`: `VIDEO_UPLOAD`(필수), `HEALTH_DATA`(필수), `DEV_RETENTION`(선택: 개발용 영상 보관)
+- `purpose`: `VIDEO_UPLOAD`(필수), `HEALTH_DATA`(필수), `DEV_RETENTION`(선택: 개발용 영상 보관), `AI_SUMMARY`(선택: AI 리포트 해설을 위해 측정 통계를 Anthropic에 보냄, 2026-11-20)
 - `textVersion`: 사용자가 본 약관 문구의 버전(최대 20자). 약관이 바뀌면 새 버전으로 다시 동의받습니다.
 
 **`POST /consents/{purpose}/withdraw`** → 204 / 404 `CONSENT_NOT_FOUND`
@@ -233,6 +233,24 @@
 - 응급실 전용 전화번호는 위치 검색 결과에 없어 `phone`(대표 번호)만 옵니다.
 - 같은 동네(약 100m)·같은 종류는 5분 동안 서버에 저장한 결과를 줍니다. 병·의원은 공공 API가 느려 첫 응답에 4초쯤 걸릴 수 있으니 불러오는 중 표시를 넣어 주세요.
 - 오류: 400 `INVALID_PLACE_TYPE` / 400 `INVALID_LOCATION`(한국 좌표 위도 33~39, 경도 124~132가 아님) / 503 `PLACES_NOT_CONFIGURED`(서버 키 설정 없음) / 503 `PLACES_UNAVAILABLE`(공공 API 문제, 잠시 후 다시 시도)
+
+### AI 리포트 해설
+**`POST /reports/ai-summary`** → 200 (로그인 필요, `AI_SUMMARY` 동의 필요)
+```json
+{ "from": "2026-11-14", "to": "2026-11-20", "timeZone": "Asia/Seoul" }
+```
+- 리포트 화면에서 고른 기간 그대로(날짜, 둘 다 포함, 최대 92일). `timeZone`은 생략하면 `Asia/Seoul`.
+- 기간의 측정 통계(유효 측정 횟수·평균/최고/최저 심박수·평균 호흡수, 7일 기간이면 바로 앞 7일 대비 차이)만 Claude(`claude-sonnet-5-5`)에 보내 3~4문장 해설을 받습니다. 메모·이메일·사용자 ID는 보내지 않습니다.
+
+응답
+```json
+{ "summary": "이번 주에 6번 측정했어요. 평균 심박수는 72회이고, …",
+  "source": "AI", "cached": false, "generatedAt": "2026-11-20T01:12:00+00:00", "measurementCount": 6 }
+```
+- `source`: `AI`(Claude 해설, 서버 검사 통과) / `FALLBACK`(검사에 두 번 걸렸거나 호출 실패 → 서버가 숫자만 넣은 기본 문구) / `FIXED`(측정 3번 미만 → "기록이 더 쌓이면 알려 드릴게요.", 범위 밖 값 → "측정값이 이상해 보여요. 다시 재 보세요." — Claude를 부르지 않음)
+- `cached`: 같은 기록으로 전에 만든 해설을 다시 준 것(하루 한도에 세지 않음). 첫 호출은 2~5초 걸릴 수 있으니 불러오는 중 표시를 넣어 주세요.
+- 화면에 "AI가 측정 기록을 요약한 것으로, 의료 진단이 아니에요." 안내를 함께 보여 주세요.
+- 오류: 400 `INVALID_PERIOD`·`INVALID_TIME_ZONE` / 403 `AI_CONSENT_REQUIRED`(동의 팝업 → `POST /consents` `AI_SUMMARY` 후 다시 호출) / 429 `AI_SUMMARY_LIMIT`(새 해설은 1인 하루 5번, 서비스 전체 하루 200번) / 503 `AI_SUMMARY_UNAVAILABLE`(서버 키 설정 없음)
 
 ### 회원 탈퇴
 **`DELETE /me`** → 204
