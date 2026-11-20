@@ -27,6 +27,8 @@ public sealed class MapView : ContentView
 
     WebView? web;
     bool mapReady, mapFailed, started, busy, openOnly = true;
+    bool waitingForPermission;   // "위치를 허용해 주세요" 카드가 떠 있음 → 설정에서 허용하고 돌아오면 저절로 다시 불러온다
+    Window? resumeHooked;
     Location? here;
     string? selectedId;
 
@@ -70,6 +72,43 @@ public sealed class MapView : ContentView
         root.Add(top, 0, 0);
         root.Add(new ScrollView { Content = body }, 0, 1);
         Content = root;
+
+        // 설정 앱에서 위치를 허용하고 돌아오면(앱이 다시 앞으로 나옴) 다시 불러오기 위해, 화면에 붙을 때 창의 Resumed 신호를 받는다
+        Loaded += (_, _) => HookResume();
+        Unloaded += (_, _) => UnhookResume();
+    }
+
+    void HookResume()
+    {
+        if (Window is not { } window || ReferenceEquals(window, resumeHooked)) return;
+        UnhookResume();
+        resumeHooked = window;
+        window.Resumed += OnWindowResumed;
+    }
+
+    void UnhookResume()
+    {
+        if (resumeHooked is null) return;
+        resumeHooked.Resumed -= OnWindowResumed;
+        resumeHooked = null;
+    }
+
+    /// <summary>
+    /// 앱이 다시 앞으로 나왔을 때(설정 앱에서 돌아옴 등). 위치 안내 카드가 떠 있었고 이제 권한이 있으면 바로 찾는다.
+    /// (2026-11-19 실기기: 설정에서 허용하고 돌아와도 화면이 그대로라 [위치 허용]을 한 번 더 눌러야 했음)
+    /// </summary>
+    void OnWindowResumed(object? sender, EventArgs e)
+    {
+        if (!waitingForPermission) return;
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            try
+            {
+                if (await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>() == PermissionStatus.Granted)
+                    await ReloadAsync(relocate: true);
+            }
+            catch (Exception ex) { AppLogSafe($"resume check failed: {ex.Message}"); }
+        });
     }
 
     /// <summary>탭을 열 때마다 불린다. 처음 한 번만 위치·지도를 준비한다.</summary>
@@ -100,6 +139,37 @@ public sealed class MapView : ContentView
         return status == PermissionStatus.Granted;
     }
 
+    /// <summary>
+    /// 안내 카드의 [위치 허용]. 안드로이드는 사용자가 거부를 거듭하면 그 앱을 "다시 묻지 않음"으로 바꾸고, 그 뒤로는 앱이 요청해도
+    /// 허용 창을 띄우지 않는다(2026-11-19 실기기: 버튼을 눌러도 아무 반응이 없었음).
+    /// 이 카드는 한 번 요청해서 거부된 뒤에만 뜨므로, 이때 ShouldShowRationale이 false면 더 물어볼 수 없는 상태다 → 설정 화면으로 안내한다.
+    /// </summary>
+    async Task AskLocationAsync()
+    {
+        try
+        {
+            if (await Permissions.CheckStatusAsync<Permissions.LocationWhenInUse>() != PermissionStatus.Granted
+                && !Permissions.ShouldShowRationale<Permissions.LocationWhenInUse>())
+            {
+                await OpenLocationSettingsAsync();
+                return;
+            }
+        }
+        catch (Exception ex) { AppLogSafe($"permission check failed: {ex.Message}"); }
+        await ReloadAsync(relocate: true);
+    }
+
+    /// <summary>설정에서 위치를 허용하도록 안내하고 앱 설정 화면을 연다. 허용하고 돌아오면 OnWindowResumed가 다시 불러온다</summary>
+    static async Task OpenLocationSettingsAsync()
+    {
+        if (MainTabsPage.Instance is { } page &&
+            !await Dialog.ConfirmAsync(page, "설정에서 위치를 허용해 주세요",
+                "위치 권한이 '허용 안 함'으로 되어 있어 앱에서 다시 물어볼 수 없어요. 설정의 권한 → 위치에서 '앱 사용 중에만 허용'을 골라 주세요. 허용하고 돌아오면 바로 찾아 드릴게요.",
+                "설정 열기", "취소"))
+            return;
+        AppInfo.Current.ShowSettingsUI();
+    }
+
     static async Task<Location?> FindLocationAsync()
     {
         try
@@ -128,6 +198,7 @@ public sealed class MapView : ContentView
             if (relocate || here is null)
             {
                 if (!await EnsureLocationPermissionAsync()) { ShowPermissionNeeded(); return; }
+                waitingForPermission = false;
                 ShowLoading("내 위치를 찾고 있어요");
                 here = await FindLocationAsync();
                 if (here is null) { ShowLocationOff(); return; }
@@ -384,10 +455,11 @@ public sealed class MapView : ContentView
 
     void ShowPermissionNeeded()
     {
+        waitingForPermission = true;
         list.Children.Clear();
-        var actions = Ui.Columns(10,
-            new ActionButton("위치 허용", true, "map-pin", 46).OnClick(() => _ = ReloadAsync(relocate: true)),
-            new ActionButton("설정 열기", false, null, 46).OnClick(() => AppInfo.Current.ShowSettingsUI()));
+        // 버튼은 하나만: [위치 허용]이 물어볼 수 있으면 허용 창을, 더 물어볼 수 없으면 설정 안내를 띄운다(AskLocationAsync).
+        // 예전의 [설정 열기]는 같은 일을 더 번거롭게 해서 뺐다(2026-11-20 사용자 의견).
+        var actions = new ActionButton("위치 허용", true, "map-pin", 46).OnClick(() => _ = AskLocationAsync());
         status.Content = Ui.AmberCard("map-pin", "위치를 허용해 주세요",
             "내 주변 병원·약국·응급실을 찾으려면 위치가 필요해요. 위치는 찾을 때만 쓰고 저장하지 않아요.", actions);
     }
