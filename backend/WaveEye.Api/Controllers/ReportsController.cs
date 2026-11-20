@@ -13,7 +13,7 @@ namespace WaveEye.Api.Controllers;
 [Route("reports")]
 public class ReportsController(AiReportService aiReportService) : ControllerBase
 {
-    // POST /reports/ai-summary → 200 { summary, source, cached, generatedAt, measurementCount }
+    // POST /reports/ai-summary { from, to } 또는 { dates: [...] } → 200 { summary, source, cached, generatedAt, measurementCount }
     // 400 INVALID_PERIOD·INVALID_TIME_ZONE / 403 AI_CONSENT_REQUIRED / 429 AI_SUMMARY_LIMIT / 503 AI_SUMMARY_UNAVAILABLE
     [HttpPost("ai-summary")]
     [ProducesResponseType<AiSummaryResponse>(StatusCodes.Status200OK)]
@@ -22,5 +22,5 @@ public class ReportsController(AiReportService aiReportService) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<AiSummaryResponse>> AiSummary(AiSummaryRequest request, CancellationToken ct)
-        => Ok(await aiReportService.GetSummaryAsync(User.GetUserId(), request.From!.Value, request.To!.Value, request.TimeZone, ct));
+        => Ok(await aiReportService.GetSummaryAsync(User.GetUserId(), request.From, request.To, request.Dates, request.TimeZone, ct));
 }

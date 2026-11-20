@@ -46,6 +46,31 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
         return rows.Select(r => new MeasurementMeans(r.HrMean, r.RrMean)).ToList();
     }
 
+    /// <summary>고른 날짜(사용자 시간대 기준)의 측정만. 띄엄띄엄 고른 날짜용</summary>
+    public async Task<IReadOnlyList<MeasurementMeans>> GetMeansForDatesAsync(
+        Guid userId, IReadOnlyList<DateOnly> dates, string timeZone, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT hr.mean_value AS hr_mean, rr.mean_value AS rr_mean
+              FROM public.measurements m
+              JOIN public.analysis_jobs j
+                ON j.measurement_id = m.measurement_id
+               AND j.purpose = 'SERVICE'
+               AND j.status = 'SUCCEEDED'
+              LEFT JOIN public.measurement_summaries hr ON hr.job_id = j.job_id AND hr.signal_type = 'HR'
+              LEFT JOIN public.measurement_summaries rr ON rr.job_id = j.job_id AND rr.signal_type = 'RR'
+             WHERE m.user_id = @UserId
+               AND m.deleted_at IS NULL
+               AND m.status = 'COMPLETED'
+               AND (m.created_at AT TIME ZONE @TimeZone)::date = ANY(CAST(@Dates AS date[]))
+            """;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        var rows = await connection.QueryAsync<MeansRow>(new CommandDefinition(sql,
+            new { UserId = userId, Dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToArray(), TimeZone = timeZone },
+            cancellationToken: ct));
+        return rows.Select(r => new MeasurementMeans(r.HrMean, r.RrMean)).ToList();
+    }
+
     private sealed class MeansRow
     {
         public decimal? HrMean { get; set; }

@@ -104,12 +104,19 @@ public static class AiReportRules
     /// <summary>Claude에 보내는 사용자 메시지(전달서 4번: "[기록]\n" + JSON)</summary>
     public static string UserMessage(AiReportInput i) => "[기록]\n" + ToJson(i);
 
-    /// <summary>같은 기록인지 알아보는 값(기간 + 입력 JSON의 SHA-256)</summary>
-    public static string Hash(DateOnly from, DateOnly to, AiReportInput i)
+    /// <summary>
+    /// 같은 기록인지 알아보는 값(기간 + 입력 JSON의 SHA-256). 띄엄띄엄 고른 날짜면 datesKey(고른 날짜 목록)도 넣는다.
+    /// 빈틈없이 이어진 날짜는 기간과 같은 값이 되도록 datesKey를 넣지 않는다(같은 기간의 저장된 해설을 함께 쓴다).
+    /// </summary>
+    public static string Hash(DateOnly from, DateOnly to, AiReportInput i, string? datesKey = null)
     {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{from:yyyy-MM-dd}|{to:yyyy-MM-dd}|{ToJson(i)}"));
-        return Convert.ToHexString(bytes).ToLowerInvariant();
+        var key = $"{from:yyyy-MM-dd}|{to:yyyy-MM-dd}|{ToJson(i)}" + (datesKey is null ? "" : "|" + datesKey);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant();
     }
+
+    /// <summary>고른 날짜들(정렬·중복 제거됨)이 빈틈없이 이어져 있는지(첫날~마지막 날의 모든 날)</summary>
+    public static bool IsContiguous(IReadOnlyList<DateOnly> sorted) =>
+        sorted.Count > 0 && sorted[^1].DayNumber - sorted[0].DayNumber + 1 == sorted.Count;
 
     /// <summary>
     /// 전달서 7번 금지 표현. "높음·낮음 판단"은 판단하는 말꼴로 막는다("최고 84회"처럼 숫자만 말하는 것은 괜찮다).

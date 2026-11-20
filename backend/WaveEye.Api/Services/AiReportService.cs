@@ -24,20 +24,59 @@ public class AiReportService(
     ConsentService consentService,
     IAiSummaryModel model,
     IOptions<AiReportOptions> options,
+    IOptions<AdminOptions> adminOptions,
     ILogger<AiReportService> logger)
 {
     public const int MaxDays = 92;
     private readonly AiReportOptions _options = options.Value;
 
-    public async Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly from, DateOnly to, string? timeZone, CancellationToken ct)
+    /// <summary>기간 또는 고른 날짜로 해설. dates가 있으면 from·to는 무시하고 고른 날짜의 측정만 쓴다</summary>
+    public Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly? from, DateOnly? to, IReadOnlyList<DateOnly>? dates, string? timeZone, CancellationToken ct)
     {
-        var tz = ValidatePeriod(from, to, timeZone);
+        if (dates is { Count: > 0 }) return GetSummaryForDatesAsync(userId, dates, timeZone, ct);
+        if (from is null || to is null)
+            throw ApiException.BadRequest("INVALID_PERIOD", "from·to(기간) 또는 dates(고른 날짜)를 보내야 합니다.");
+        return GetSummaryAsync(userId, from.Value, to.Value, timeZone, ct);
+    }
 
+    /// <summary>고른 날짜(하루씩)로 해설. 빈틈없이 이어진 날짜면 기간과 똑같이 처리한다(저장된 해설·지난주 대비 공유)</summary>
+    async Task<AiSummaryResponse> GetSummaryForDatesAsync(Guid userId, IReadOnlyList<DateOnly> dates, string? timeZone, CancellationToken ct)
+    {
+        var sorted = ValidateDates(dates);
+        if (AiReportRules.IsContiguous(sorted)) return await GetSummaryAsync(userId, sorted[0], sorted[^1], timeZone, ct);
+        var tz = ValidatePeriod(sorted[0], sorted[^1], timeZone, MaxDatesSpanDays);
+        await EnsureConsentAsync(userId, ct);
+        var current = await repository.GetMeansForDatesAsync(userId, sorted, tz, ct);
+        var input = AiReportRules.BuildInput(current, null);   // 띄엄띄엄 고른 날짜에는 "지난주"가 없다
+        var datesKey = string.Join(",", sorted.Select(d => d.ToString("yyyy-MM-dd")));
+        return await SummarizeAsync(userId, sorted[0], sorted[^1], input, AiReportRules.Hash(sorted[0], sorted[^1], input, datesKey), ct);
+    }
+
+    /// <summary>띄엄띄엄 고른 날짜는 최대 92개, 첫날~마지막 날은 1년 안</summary>
+    public const int MaxDatesSpanDays = 366;
+
+    internal static IReadOnlyList<DateOnly> ValidateDates(IReadOnlyList<DateOnly> dates)
+    {
+        var sorted = dates.Distinct().Order().ToList();
+        if (sorted.Count > MaxDays)
+            throw ApiException.BadRequest("INVALID_PERIOD", $"AI 해설은 날짜를 최대 {MaxDays}개까지 고를 수 있습니다.");
+        return sorted;
+    }
+
+    async Task EnsureConsentAsync(Guid userId, CancellationToken ct)
+    {
         var active = await consentService.GetActiveAsync(userId, ct);
         if (!active.Any(c => c.Purpose == ConsentPurposes.AiSummary))
         {
             throw ApiException.Forbidden("AI_CONSENT_REQUIRED", "AI 해설을 보려면 측정 통계를 Anthropic에 보내는 데 동의해야 합니다(AI_SUMMARY).");
         }
+    }
+
+    public async Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly from, DateOnly to, string? timeZone, CancellationToken ct)
+    {
+        var tz = ValidatePeriod(from, to, timeZone);
+
+        await EnsureConsentAsync(userId, ct);
 
         var current = await repository.GetMeansAsync(userId, from, to, tz, ct);
         IReadOnlyList<MeasurementMeans>? previous = null;
@@ -47,11 +86,15 @@ public class AiReportService(
             previous = await repository.GetMeansAsync(userId, from.AddDays(-7), from.AddDays(-1), tz, ct);
         }
         var input = AiReportRules.BuildInput(current, previous);
+        return await SummarizeAsync(userId, from, to, input, AiReportRules.Hash(from, to, input), ct);
+    }
 
+    /// <summary>입력이 정해진 뒤의 공통 흐름: 고정 문장 → 저장된 해설 → 한도 → Claude → 저장</summary>
+    async Task<AiSummaryResponse> SummarizeAsync(Guid userId, DateOnly from, DateOnly to, AiReportInput input, string hash, CancellationToken ct)
+    {
         if (input.Count < _options.MinMeasurements) return Fixed(AiReportRules.NotEnoughText, input);
         if (AiReportRules.HasOutOfRange(input)) return Fixed(AiReportRules.OutOfRangeText, input);
 
-        var hash = AiReportRules.Hash(from, to, input);
         if (await repository.FindAsync(userId, hash, _options.PromptVersion, ct) is { } saved)
         {
             return new AiSummaryResponse(saved.Summary, saved.Source, true, ToUtc(saved.CreatedAt), input.Count);
@@ -64,7 +107,8 @@ public class AiReportService(
         }
 
         var (userToday, totalToday) = await repository.CountTodayAsync(userId, ct);
-        if (userToday >= _options.DailyLimitPerUser)
+        // 관리자 목록(Admin:UserIds)의 계정은 시험을 위해 1인 하루 한도를 받지 않는다(2026-11-20 사용자 요청). 전체 하루 한도는 그대로
+        if (ExceedsUserLimit(userToday, _options.DailyLimitPerUser, adminOptions.Value.GetUserIdSet().Contains(userId)))
         {
             throw ApiException.TooManyRequests("AI_SUMMARY_LIMIT", $"AI 해설은 하루 {_options.DailyLimitPerUser}번까지 새로 만들 수 있어요. 내일 다시 시도해 주세요.");
         }
@@ -84,8 +128,11 @@ public class AiReportService(
         return new AiSummaryResponse(row.Summary, row.Source, false, ToUtc(row.CreatedAt), input.Count);
     }
 
-    /// <summary>시간대·기간 검사(최대 92일). 날짜별 평균 API와 같은 오류 코드를 쓴다</summary>
-    internal static string ValidatePeriod(DateOnly from, DateOnly to, string? timeZone)
+    /// <summary>1인 하루 한도를 넘었는지. 관리자(시험용)는 넘지 않은 것으로 본다</summary>
+    internal static bool ExceedsUserLimit(int userToday, int limit, bool isAdmin) => !isAdmin && userToday >= limit;
+
+    /// <summary>시간대·기간 검사(기본 최대 92일). 날짜별 평균 API와 같은 오류 코드를 쓴다</summary>
+    internal static string ValidatePeriod(DateOnly from, DateOnly to, string? timeZone, int maxDays = MaxDays)
     {
         var tz = string.IsNullOrWhiteSpace(timeZone) ? MeasurementService.DefaultTimeZone : timeZone.Trim();
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(tz, out _))
@@ -96,9 +143,9 @@ public class AiReportService(
         {
             throw ApiException.BadRequest("INVALID_PERIOD", "from은 to보다 늦을 수 없습니다.");
         }
-        if (to.DayNumber - from.DayNumber + 1 > MaxDays)
+        if (to.DayNumber - from.DayNumber + 1 > maxDays)
         {
-            throw ApiException.BadRequest("INVALID_PERIOD", $"AI 해설 기간은 최대 {MaxDays}일입니다.");
+            throw ApiException.BadRequest("INVALID_PERIOD", $"AI 해설 기간은 최대 {maxDays}일입니다.");
         }
         return tz;
     }
