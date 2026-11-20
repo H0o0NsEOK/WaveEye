@@ -196,6 +196,43 @@ public class AiReportTests
         Assert.Equal("INVALID_TIME_ZONE", Assert.Throws<ApiException>(() => AiReportService.ValidatePeriod(new DateOnly(2026, 11, 14), new DateOnly(2026, 11, 20), "Mars/Base")).Code);
     }
 
+    [Theory]
+    [InlineData(4, false, false)]
+    [InlineData(5, false, true)]    // 6번째 새 해설부터 막힘
+    [InlineData(50, true, false)]   // 관리자(시험용)는 1인 한도 없음
+    public void 하루_1인_한도는_관리자에게_적용하지_않는다(int today, bool isAdmin, bool expected)
+    {
+        Assert.Equal(expected, AiReportService.ExceedsUserLimit(today, 5, isAdmin));
+    }
+
+    // ── 고른 날짜(기록 탭 달력에서 하루씩, 2026-11-20) ──────────────
+
+    private static DateOnly D(int day) => new(2026, 11, day);
+
+    [Fact]
+    public void 고른_날짜는_정렬하고_중복을_없애며_92개까지()
+    {
+        Assert.Equal([D(10), D(13), D(17)], AiReportService.ValidateDates([D(17), D(10), D(13), D(10)]));
+        var many = Enumerable.Range(0, 93).Select(i => new DateOnly(2026, 1, 1).AddDays(i)).ToList();
+        Assert.Equal("INVALID_PERIOD", Assert.Throws<ApiException>(() => AiReportService.ValidateDates(many)).Code);
+    }
+
+    [Fact]
+    public void 이어진_날짜인지_판별한다()
+    {
+        Assert.True(AiReportRules.IsContiguous([D(10), D(11), D(12)]));
+        Assert.False(AiReportRules.IsContiguous([D(10), D(11), D(13)]));
+        Assert.False(AiReportRules.IsContiguous([]));
+    }
+
+    [Fact]
+    public void 띄엄띄엄_고른_날짜는_같은_숫자여도_기간과_다른_해시()
+    {
+        var range = AiReportRules.Hash(D(10), D(17), Sample);
+        Assert.Equal(range, AiReportRules.Hash(D(10), D(17), Sample, null));   // 이어진 날짜 = 기간과 같은 값(저장된 해설 공유)
+        Assert.NotEqual(range, AiReportRules.Hash(D(10), D(17), Sample, "2026-11-10,2026-11-13,2026-11-17"));
+    }
+
     [Fact]
     public void 설정은_전달서와_팀_결정값이고_키는_appsettings에_넣지_않는다()
     {
