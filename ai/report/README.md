@@ -2,7 +2,7 @@
 
 기록 요약(심박·호흡 평균 등)을 Claude API로 보내 3~5문장의 쉬운 한국어 해설을 받는다.
 
-- `ai_report_eval.py`: 지시문(`SYSTEM_PROMPT`), 시험 데이터 12개(`CASES`), 답변 검사기(`check`), 시험 실행(`evaluate`)
+- `ai_report_eval.py`: 지시문(`SYSTEM_PROMPT`), 시험 데이터 14개(`CASES`), 답변 검사기(`check`), 시험 실행(`evaluate`)
 - 지시문을 고치면 반드시 `evaluate(call_fn, repeat=3)` 로 다시 시험한다 (목표: 전부 통과)
 - 백엔드는 지시문을 이 파일의 `SYSTEM_PROMPT` 에서 가져다 쓴다 (복사본을 따로 만들지 않는다)
 
