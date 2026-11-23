@@ -18,6 +18,7 @@ public sealed class ReminderPage : WePage
     readonly VerticalStackLayout detail;
     readonly ActionButton save = new("저장하기");
     readonly Grid root;
+    readonly ReminderSettings saved;   // 이 화면을 열 때의 저장값(바뀌었는지 비교용)
     View? sheetOverlay;
     int hour, minute, days;
     ReminderAlert alert;
@@ -26,6 +27,7 @@ public sealed class ReminderPage : WePage
     public ReminderPage()
     {
         var current = MeasureReminder.Load();
+        saved = current;
         enabled.IsToggled = current.Enabled;
         hour = current.Hour;
         minute = current.Minute;
@@ -79,7 +81,7 @@ public sealed class ReminderPage : WePage
             Ui.Caption("알림은 이 휴대폰에만 예약돼요. 휴대폰이 무음·진동 모드이면 그 설정이 먼저 적용돼요. 알림을 누르면 바로 측정 준비 화면으로 가요."));
 
         save.Clicked += async (_, _) => await SaveAsync();
-        root = Ui.Screen(Ui.TopBar("측정 알림", () => { if (!CloseTimeSheet()) _ = Nav.Pop(); }), content, save);
+        root = Ui.Screen(Ui.TopBar("측정 알림", () => { if (!CloseTimeSheet()) _ = LeaveAsync(); }), content, save);
         Content = root;
         Refresh();
     }
@@ -157,7 +159,35 @@ public sealed class ReminderPage : WePage
         return true;
     }
 
-    protected override bool OnBackButtonPressed() => CloseTimeSheet() || base.OnBackButtonPressed();
+    /// <summary>안드로이드 뒤로 가기: 시간 시트 닫기 → 열린 팝업 닫기 → (바뀐 게 있으면 묻고) 나가기</summary>
+    protected override bool OnBackButtonPressed()
+    {
+        if (CloseTimeSheet() || Dialog.TryDismiss(this)) return true;
+        _ = LeaveAsync();
+        return true;
+    }
+
+    bool leaving;
+
+    /// <summary>
+    /// 화면 나가기. 저장하지 않은 변경이 있으면 [변경 사항 저장] / [저장하지 않고 나가기]를 묻는다.
+    /// 팝업을 뒤로 가기로 닫으면 이 화면에 그대로 머문다.
+    /// </summary>
+    async Task LeaveAsync()
+    {
+        if (leaving || saving) return;
+        leaving = true;
+        try
+        {
+            if (Current == saved) { await Nav.Pop(); return; }
+            const string Save = "변경 사항 저장", Discard = "저장하지 않고 나가기";
+            var choice = await Dialog.ChooseOrDismissAsync(this, "변경 사항이 저장되지 않았어요",
+                "바꾼 알림 설정을 저장할까요?\n저장하지 않고 나가면 이전 설정이 그대로 유지돼요.", Save, Discard);
+            if (choice == Save) await SaveAsync();
+            else if (choice == Discard) await Nav.Pop();
+        }
+        finally { leaving = false; }
+    }
 
     // ───────── 저장·미리 보기 ─────────
 
