@@ -18,7 +18,7 @@ public sealed class ResultPage : WePage
 
         // 측정 안정도: 낮은 값이 있으면 다시 측정 안내, 안정도를 표시했다면 뜻풀이 한 줄
         var stabilityNotes = new VerticalStackLayout { Spacing = 0 };
-        if (Widgets.LowStabilityNote(record) is { } lowNote) { stabilityNotes.Add(Ui.Gap(12)); stabilityNotes.Add(lowNote); }
+        if (Widgets.GuideNote(record) is { } guideNote) { stabilityNotes.Add(Ui.Gap(12)); stabilityNotes.Add(guideNote); }
         if (record.HasSegmentCounts) { stabilityNotes.Add(Ui.Gap(10)); stabilityNotes.Add(Widgets.StabilityCaption()); }
 
         var content = Ui.V(0,

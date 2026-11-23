@@ -6,15 +6,12 @@ public sealed class RecordDetailPage : WePage
     readonly MeasurementRecord record;
     readonly ContentView metrics = new();
     readonly ContentView stabilityNotes = new();
+    readonly ContentView quality = new();
     bool countsRequested;
 
     public RecordDetailPage(MeasurementRecord record)
     {
         this.record = record;
-        var quality = Ui.Card(Ui.V(6,
-                Ui.H(8, Icons.Get("check-circle", 22, C.Teal), Ui.Text(record.QualityGood ? "측정 품질 양호 · 유효 기록" : "일부 구간 판단 보류", 15, C.Teal, true)),
-                Ui.Text("유효 여부는 측정 품질을 뜻해요. 건강 상태에 대한 정상·비정상 판정이 아니에요.", 12, C.Body, false, 1.5)),
-            C.Mint, Colors.Transparent, 18, new Thickness(20, 16));
 
         var signalRow = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 16 };
         signalRow.Add(Icons.Get("trend", 28, C.Body), 0, 0);
@@ -66,9 +63,17 @@ public sealed class RecordDetailPage : WePage
     {
         metrics.Content = Widgets.MetricPair(record, true, "BPM", "추정값 · 품질 양호", $"{record.MeasuredAt:MM.dd} · {record.MeasuredAt:HH:mm}", showStability: true);
         var notes = new VerticalStackLayout { Spacing = 0 };
-        if (Widgets.LowStabilityNote(record) is { } low) { notes.Add(Ui.Gap(12)); notes.Add(low); }
+        if (Widgets.GuideNote(record) is { } guide) { notes.Add(Ui.Gap(12)); notes.Add(guide); }
         if (record.HasSegmentCounts) { notes.Add(Ui.Gap(10)); notes.Add(Widgets.StabilityCaption()); }
         stabilityNotes.Content = notes;
+
+        // 결과 안내가 있으면(정확하지 않을 수 있음) "품질 양호" 카드가 안내와 엇갈리지 않게 문구를 바꾼다
+        bool caution = record.Guide is { Level: not WaveEye.Analysis.GuideLevel.Ok };
+        string title = caution ? "측정 품질 확인 필요" : record.QualityGood ? "측정 품질 양호 · 유효 기록" : "일부 구간 판단 보류";
+        quality.Content = Ui.Card(Ui.V(6,
+                Ui.H(8, Icons.Get(caution ? "info" : "check-circle", 22, caution ? C.Amber : C.Teal), Ui.Text(title, 15, caution ? C.Amber : C.Teal, true)),
+                Ui.Text("유효 여부는 측정 품질을 뜻해요. 건강 상태에 대한 정상·비정상 판정이 아니에요.", 12, C.Body, false, 1.5)),
+            caution ? C.AmberBg : C.Mint, Colors.Transparent, 18, new Thickness(20, 16));
     }
 
     /// <summary>
@@ -78,13 +83,14 @@ public sealed class RecordDetailPage : WePage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        if (countsRequested || record.HasSegmentCounts || !AppConfig.UseServer) return;
+        // 구간 개수나 결과 안내를 아직 모르면(기록 목록에서 온 기록) 결과를 한 번 받아온다
+        if (countsRequested || (record.HasSegmentCounts && record.Guide is not null) || !AppConfig.UseServer) return;
         countsRequested = true;
         try
         {
             var result = await ApiClient.GetResultAsync(record.SessionId);
             ServerMapping.ApplyCounts(record, result);
-            if (record.HasSegmentCounts) RenderMetrics();
+            RenderMetrics();
         }
         catch (Exception ex)
         {

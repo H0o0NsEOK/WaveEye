@@ -46,7 +46,13 @@ public static class Widgets
             stack.Add(Ui.Text(metaText ?? DateShort(record.MeasuredAt), 11, C.Body));
             stack.Add(Ui.Gap(8));
             var (valid, total) = Counts(record, heart);
-            if (showStability && value.HasValue && total > 0) stack.Add(StabilityView(valid, total));
+            if (showStability && value.HasValue && total > 0)
+            {
+                stack.Add(StabilityView(valid, total));
+                // 구간은 모두 유효해도 값끼리 많이 다르면(결과 안내 UNSTABLE) 안정도 "높음"만 보고 믿지 않도록 한 줄 덧붙인다
+                var sg = heart ? record.Guide?.Hr : record.Guide?.Rr;
+                if (sg is { Issue: WaveEye.Analysis.MeasurementIssue.Unstable }) { stack.Add(Ui.Gap(4)); stack.Add(Ui.Text("구간마다 값이 달랐어요", 11, C.Amber, true)); }
+            }
             else stack.Add(value.HasValue ? Ui.StatusDot(okStatus, C.Teal) : Ui.StatusDot("신호 부족", C.Amber));
         }
         return Ui.Card(stack, C.Surface, C.Line, 24, new Thickness(18, 20, 14, 22));
@@ -115,6 +121,20 @@ public static class Widgets
         if (low.Count == 0) return null;
         return Ui.AmberCard("refresh", "다시 측정해 보세요",
             $"{string.Join(", ", low)}만 유효해서 값이 흔들릴 수 있어요. 밝은 곳에서 정면을 보고, 몸을 움직이지 않은 채 다시 측정해 보세요.");
+    }
+
+    /// <summary>
+    /// 결과 안내 카드(2026-11-23, MeasurementGuide): 값이 정확하지 않을 수 있거나(Caution) 한쪽을 재지 못했을 때(Hold)
+    /// 무슨 일이 있었는지(제목)와 다음 측정 요령(본문)을 주황 카드로. 안내가 없으면(Ok) null.
+    /// 안내를 아직 모르는 기록(Guide == null, 결과를 받기 전)은 예전처럼 안정도 낮음 안내(LowStabilityNote)를 쓴다.
+    /// </summary>
+    public static View? GuideNote(MeasurementRecord r)
+    {
+        if (r.Guide is { } g)
+            return g.Level == WaveEye.Analysis.GuideLevel.Ok || g.Title is null || g.Tip is null
+                ? null
+                : Ui.AmberCard(g.Level == WaveEye.Analysis.GuideLevel.Hold ? "alert" : "info", g.Title, g.Tip);
+        return LowStabilityNote(r);
     }
 
     /// <summary>측정 안정도가 무엇인지 알려 주는 한 줄(정확도로 오해하지 않도록).</summary>
