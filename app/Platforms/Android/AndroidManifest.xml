@@ -9,6 +9,9 @@
   <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
   <uses-feature android:name="android.hardware.location" android:required="false" />
+  <!-- 측정 알림: 알림 표시(안드로이드 13 이상은 사용자 허용 필요), 휴대폰을 다시 켠 뒤 알림 다시 예약 -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <!-- 카카오 로그인: Android 11 이상에서 앱 안 로그인 화면(Custom Tabs)을 열기 위해 필요 -->
   <queries>
     <intent>
