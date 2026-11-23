@@ -10,7 +10,7 @@ using WaveEye.Api.Services;
 namespace WaveEye.Api.Tests;
 
 /// <summary>
-/// AI 리포트 해설(지시문 v6): 입력 만들기, 출력 검사(재홍 ai_report_eval.py), 재호출·기본 문구 흐름, 설정 값.
+/// AI 리포트 해설(지시문 v7): 입력 만들기, 출력 검사(재홍 ai_report_eval.py), 재호출·기본 문구 흐름, 설정 값.
 /// Claude는 가짜 모델로 바꿔 끼워 실제 API를 부르지 않는다(비용 없음).
 /// </summary>
 public class AiReportTests
@@ -201,6 +201,27 @@ public class AiReportTests
         Assert.Equal("NO_COMPARISON", AiReportRules.Validate(answer, Sample with { HrDiff = null, RrDiff = null, CompareBasis = null }));
     }
 
+    [Theory]
+    // 2026-11-23 실기기(v6)에서 나온 문장: 얼굴·가슴을 찍는 앱인데 손가락 안내
+    [InlineData("선택하신 기간에는 6번 측정했어요. 평균 심박수는 72회예요. 최고 84회예요. 측정할 때 손가락을 가만히 두면 양호한 기록을 늘릴 수 있어요.")]
+    [InlineData("선택하신 기간에는 6번 측정했어요. 평균 심박수는 72회예요. 최고 84회예요. 렌즈에 얼굴을 맞추고 재 보세요.")]
+    [InlineData("선택하신 기간에는 6번 측정했어요. 평균 심박수는 72회예요. 최고 84회예요. 휴대폰을 손으로 들지 말고 재 보세요.")]
+    public void v7_손가락_측정_안내는_걸린다(string answer)
+    {
+        Assert.Equal("FORBIDDEN_WORD", AiReportRules.Validate(answer, Sample));
+    }
+
+    [Fact]
+    public void v7_휴대폰_고정_팁은_통과하고_일수보다는_비교가_아니다()
+    {
+        var noCompare = Sample with { HrDiff = null, RrDiff = null, CompareBasis = null };
+        Assert.Null(AiReportRules.Validate(
+            "선택하신 기간에는 4일 동안 6번 측정했어요. 평균 심박수는 72회이고, 최고 84회, 최저 64회예요. 휴대폰을 거치대나 바닥에 고정하고 재 보세요.", noCompare));
+        // "측정 횟수가 측정 일수보다 많아요"는 비교기준과의 비교가 아니다(ai_report_eval.py v7 예외)
+        Assert.Null(AiReportRules.Validate(
+            "선택하신 기간에는 4일 동안 6번 측정했어요. 측정 횟수가 측정 일수보다 많아요. 평균 심박수는 72회예요. 휴대폰을 바닥에 두고 꾸준히 재 보세요.", noCompare));
+    }
+
     [Fact]
     public void 지난주_비교_기록이_없다는_말은_어떤_경우에도_걸린다()
     {
@@ -363,7 +384,7 @@ public class AiReportTests
     public void 설정은_전달서와_팀_결정값이고_키는_appsettings에_넣지_않는다()
     {
         var o = TestHelpers.LoadOptions<AiReportOptions>(AiReportOptions.SectionName);
-        Assert.Equal(("claude-sonnet-5-5", 1000, "v6"), (o.Model, o.MaxTokens, o.PromptVersion));
+        Assert.Equal(("claude-sonnet-5-5", 1000, "v7"), (o.Model, o.MaxTokens, o.PromptVersion));
         Assert.Equal((5, 200, 3), (o.DailyLimitPerUser, o.DailyLimitTotal, o.MinMeasurements));
         Assert.Equal("", TestHelpers.LoadOptions<AnthropicOptions>(AnthropicOptions.SectionName).ApiKey);
     }
@@ -371,14 +392,14 @@ public class AiReportTests
     [Fact]
     public void 지시문을_바꾸면_버전도_올려야_한다()
     {
-        // 지시문 v6의 지문(SHA-256 앞 16자리). 지시문을 고치면 이 테스트가 실패한다 →
+        // 지시문 v7의 지문(SHA-256 앞 16자리). 지시문을 고치면 이 테스트가 실패한다 →
         // appsettings의 AiReport:PromptVersion을 올리고(옛 해설 재사용 방지) 재홍의 시험을 다시 돌린 뒤 이 값을 바꾼다
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AiReportRules.SystemPrompt.ReplaceLineEndings("\n"))))[..16];
-        Assert.Equal("v6", TestHelpers.LoadOptions<AiReportOptions>(AiReportOptions.SectionName).PromptVersion);
-        Assert.Equal(PromptV6Fingerprint, hash);
+        Assert.Equal("v7", TestHelpers.LoadOptions<AiReportOptions>(AiReportOptions.SectionName).PromptVersion);
+        Assert.Equal(PromptV7Fingerprint, hash);
     }
 
-    private const string PromptV6Fingerprint = "8993B255E5C593D1";   // = ai_report_eval.py SYSTEM_PROMPT의 지문(2026-11-23 확인)
+    private const string PromptV7Fingerprint = "D08A309879823578";   // = ai_report_eval.py SYSTEM_PROMPT(v7, PR #54)의 지문(2026-11-23 확인)
 
     [Fact]
     public void AI_SUMMARY_동의는_선택이고_DB_제약과_같다()
