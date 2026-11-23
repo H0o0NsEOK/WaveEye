@@ -7,7 +7,10 @@ namespace WaveEye.Analysis;
 /// <param name="HrWinSec">심박 창(초). 10초가 차면(9.5초부터) 1초마다 계산한다</param>
 /// <param name="HrSmoothCount">화면 심박 = 최근 몇 번의 계산값의 중앙값인지</param>
 /// <param name="HrSpreadCount">심박 "퍼짐"(최댓값 - 최솟값)을 볼 최근 계산 횟수</param>
-/// <param name="HrSpreadOk">심박 퍼짐이 이 값(회/분) 이하면 안정</param>
+/// <param name="HrSpreadOk">
+/// 심박 퍼짐이 이 값(회/분) 이하면 안정(진한 숫자). PR #48(2026-11-23) 5 → 10:
+/// 재홍 UBFC 6명에서 흔들림 표시 32% → 18%, 틀린 창 잡는 비율 75% → 57%
+/// </param>
 /// <param name="HrPickFrac">
 /// 심박 봉우리 고르기(PR #45, 2026-11-23): 가장 센 봉우리 대신, 가장 센 것의 이 비율 이상인 봉우리 중 가장 빠른 것을 쓴다.
 /// 리듬 뚜렷함(peak ratio)은 가장 센 봉우리 기준 그대로. null = 예전 방식. 재홍 UBFC 6명 평균 오차 5.32 → 4.42, 낮게 나오는 창 17% → 13%
@@ -27,7 +30,7 @@ namespace WaveEye.Analysis;
 /// </param>
 /// <param name="BreathDistSec">호흡 카운터: 봉우리 사이 최소 간격(초)</param>
 public sealed record StreamOptions(
-    double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 5.0,
+    double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 10.0,
     double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null, double? HrPickFrac = 0.7,
     double RrUpdateSec = 5.0, double RrSpreadFromWinSec = 20.0, int RrSpreadCount = 3, double RrSpreadOk = 2.0,
     double? RrLivePeakWeight = 0.0,
