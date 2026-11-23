@@ -63,7 +63,6 @@ public sealed record MeasurementGuideResult(
 ///   - 그 밖(보류 0~1개, 값이 비슷함) → Ok. 3개 중 1개 보류는 흔하고 결과도 맞았다(11-20 16:55 측정 15.6·18.6)
 ///     → 안내를 너무 자주 띄우면 믿음이 떨어지므로 알리지 않는다
 /// 전체 판단: 두 신호 중 높은 단계, 같은 단계면 더 심각한 이유(<see cref="MeasurementIssue.Order"/>).
-/// 차이 기준(10·4)은 처음 값이다. 실측을 보며 조정한다.
 /// </summary>
 public static class MeasurementGuide
 {
@@ -109,7 +108,7 @@ public static class MeasurementGuide
     };
 
     /// <summary>
-    /// 안내 문구(초안, 2026-11-23 — PM·팀장 확인 전). 제목은 무슨 일이 있었는지, 요령은 다음에 어떻게 하면 되는지.
+    /// 안내 문구(2026-11-23). 제목은 무슨 일이 있었는지, 요령은 다음에 어떻게 하면 되는지.
     /// 진단처럼 들리는 말(위험·질환·정상 등)은 쓰지 않는다(테스트가 확인).
     /// </summary>
     public static (string Title, string Tip) Text(string issue, string signal, GuideLevel level)
