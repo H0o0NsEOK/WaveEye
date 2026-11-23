@@ -8,6 +8,10 @@ namespace WaveEye.Analysis;
 /// <param name="HrSmoothCount">화면 심박 = 최근 몇 번의 계산값의 중앙값인지</param>
 /// <param name="HrSpreadCount">심박 "퍼짐"(최댓값 - 최솟값)을 볼 최근 계산 횟수</param>
 /// <param name="HrSpreadOk">심박 퍼짐이 이 값(회/분) 이하면 안정</param>
+/// <param name="HrPickFrac">
+/// 심박 봉우리 고르기(PR #45, 2026-11-23): 가장 센 봉우리 대신, 가장 센 것의 이 비율 이상인 봉우리 중 가장 빠른 것을 쓴다.
+/// 리듬 뚜렷함(peak ratio)은 가장 센 봉우리 기준 그대로. null = 예전 방식. 재홍 UBFC 6명 평균 오차 5.32 → 4.42, 낮게 나오는 창 17% → 13%
+/// </param>
 /// <param name="HrJumpBpm">심박 점프 제한(PR #38): 새 중앙값이 화면 값과 이만큼(회/분) 넘게 다르면 바로 바꾸지 않는다. null = 끔</param>
 /// <param name="HrHoldSec">점프가 같은 방향으로 이 시간(초) 계속될 때만 화면 값을 바꾼다</param>
 /// <param name="HrRatioMin">리듬 뚜렷함이 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다. null = 끔(stream.py 기본값)</param>
@@ -24,7 +28,7 @@ namespace WaveEye.Analysis;
 /// <param name="BreathDistSec">호흡 카운터: 봉우리 사이 최소 간격(초)</param>
 public sealed record StreamOptions(
     double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 5.0,
-    double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null,
+    double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null, double? HrPickFrac = 0.7,
     double RrUpdateSec = 5.0, double RrSpreadFromWinSec = 20.0, int RrSpreadCount = 3, double RrSpreadOk = 2.0,
     double? RrLivePeakWeight = 0.0,
     double BeatF = 0.7, double BeatDistMinSec = 0.3, double BeatDistMaxSec = 1.2, double BeatProm = 0.05, double BeatLowHz = 0.7, double BeatHighHz = 3.0,
@@ -68,6 +72,7 @@ public sealed record StreamIssues(string? Main, string? LastHr, string? LastRr,
 ///
 /// 규칙(stream.py와 같음)
 ///   - 심박: 최근 10초 창, 9.5초부터 1초마다 계산(POS). 화면 값 = 최근 5번 계산값의 중앙값.
+///           계산값은 센 봉우리(가장 센 것의 70% 이상) 중 가장 빠른 것(PR #45, <see cref="StreamOptions.HrPickFrac"/>).
 ///           단, 중앙값이 화면 값과 15회/분 넘게 다르면 같은 방향으로 5초 계속될 때만 바꾼다(<see cref="HrDisplay"/>, PR #38, 2026-11-20).
 ///           최근 5번의 퍼짐이 5회/분 이하면 "안정"(진한 숫자), 아니면 흐린 숫자("추정 중").
 ///   - 호흡: 13초 첫 값(창 13초) → 15초(창 15초) → 20·25초(창 20초) → 30초(창 30초). 사이에는 마지막 값을 유지.
@@ -275,7 +280,11 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         try
         {
             var rgb = Resampler.ToUniform(new ArraySegment<double>(times, i0, count), new ArraySegment<Rgb>(data.Rgb, i0, count), fps);
-            return RateEstimator.Run(Pos.Compute(rgb, fps), fps, _cfg.Hr);
+            var est = RateEstimator.Run(Pos.Compute(rgb, fps), fps, _cfg.Hr);
+            // stream.py와 같음: 값은 센 봉우리 중 가장 빠른 것으로 바꾸고, 뚜렷함은 그대로(판정은 바꾼 값으로)
+            if (_opt.HrPickFrac is { } frac && est.Rate is { } r && double.IsFinite(r) && RateEstimator.HighPeakRate(est, frac) is { } high)
+                est = est with { Rate = high, PeakFreqHz = high / 60.0 };
+            return est;
         }
         catch (Exception)
         {
