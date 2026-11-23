@@ -194,7 +194,7 @@ public sealed class HistoryView : ContentView
     void ShowAi()
     {
         if (calendar.Picked.Count < MonthCalendar.PickReadyCount) return;
-        var card = new AiSummaryCard(() => MainTabsPage.Instance, calendar.Picked.ToList());
+        var card = new AiSummaryCard(() => MainTabsPage.Instance, calendar.Picked.ToList(), IsThisMonthPicked(ThisMonthDays()));
         aiHost.Content = Ui.V(0, Ui.Gap(10), card);
         _ = card.LoadAsync();
     }

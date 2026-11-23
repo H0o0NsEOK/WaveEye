@@ -30,24 +30,28 @@ public class AiReportService(
     public const int MaxDays = 92;
     private readonly AiReportOptions _options = options.Value;
 
-    /// <summary>기간 또는 고른 날짜로 해설. dates가 있으면 from·to는 무시하고 고른 날짜의 측정만 쓴다</summary>
-    public Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly? from, DateOnly? to, IReadOnlyList<DateOnly>? dates, string? timeZone, CancellationToken ct)
+    /// <summary>
+    /// 기간 또는 고른 날짜로 해설. dates가 있으면 from·to는 무시하고 고른 날짜의 측정만 쓴다.
+    /// wholeMonth: 기록 탭 [이번 달 전체 선택]으로 고름 → 기간종류 "이번달전체", 지난달과 비교(1일부터 같은 달 안일 때만, 아니면 선택기간)
+    /// </summary>
+    public Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly? from, DateOnly? to, IReadOnlyList<DateOnly>? dates, string? timeZone, CancellationToken ct, bool wholeMonth = false)
     {
-        if (dates is { Count: > 0 }) return GetSummaryForDatesAsync(userId, dates, timeZone, ct);
+        if (dates is { Count: > 0 }) return GetSummaryForDatesAsync(userId, dates, timeZone, wholeMonth, ct);
         if (from is null || to is null)
             throw ApiException.BadRequest("INVALID_PERIOD", "from·to(기간) 또는 dates(고른 날짜)를 보내야 합니다.");
-        return GetSummaryAsync(userId, from.Value, to.Value, timeZone, ct);
+        return GetSummaryAsync(userId, from.Value, to.Value, timeZone, ct, wholeMonth);
     }
 
-    /// <summary>고른 날짜(하루씩)로 해설. 빈틈없이 이어진 날짜면 기간과 똑같이 처리한다(저장된 해설·지난주 대비 공유)</summary>
-    async Task<AiSummaryResponse> GetSummaryForDatesAsync(Guid userId, IReadOnlyList<DateOnly> dates, string? timeZone, CancellationToken ct)
+    /// <summary>고른 날짜(하루씩)로 해설. 빈틈없이 이어진 날짜면 기간과 똑같이 처리한다(저장된 해설·비교 공유)</summary>
+    async Task<AiSummaryResponse> GetSummaryForDatesAsync(Guid userId, IReadOnlyList<DateOnly> dates, string? timeZone, bool wholeMonth, CancellationToken ct)
     {
         var sorted = ValidateDates(dates);
-        if (AiReportRules.IsContiguous(sorted)) return await GetSummaryAsync(userId, sorted[0], sorted[^1], timeZone, ct);
+        if (AiReportRules.IsContiguous(sorted)) return await GetSummaryAsync(userId, sorted[0], sorted[^1], timeZone, ct, wholeMonth);
         var tz = ValidatePeriod(sorted[0], sorted[^1], timeZone, MaxDatesSpanDays);
         await EnsureConsentAsync(userId, ct);
         var current = await repository.GetMeansForDatesAsync(userId, sorted, tz, ct);
-        var input = AiReportRules.BuildInput(current, null);   // 띄엄띄엄 고른 날짜에는 "지난주"가 없다
+        // 띄엄띄엄 고른 날짜에는 "같은 기간"이 없어 비교하지 않는다
+        var input = AiReportRules.BuildInput(current, null, PeriodKinds.Selected, AiReportRules.FormatPeriod(sorted[0], sorted[^1]));
         var datesKey = string.Join(",", sorted.Select(d => d.ToString("yyyy-MM-dd")));
         return await SummarizeAsync(userId, sorted[0], sorted[^1], input, AiReportRules.Hash(sorted[0], sorted[^1], input, datesKey), ct);
     }
@@ -72,21 +76,31 @@ public class AiReportService(
         }
     }
 
-    public async Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly from, DateOnly to, string? timeZone, CancellationToken ct)
+    public async Task<AiSummaryResponse> GetSummaryAsync(Guid userId, DateOnly from, DateOnly to, string? timeZone, CancellationToken ct, bool wholeMonth = false)
     {
         var tz = ValidatePeriod(from, to, timeZone);
 
         await EnsureConsentAsync(userId, ct);
 
         var current = await repository.GetMeansAsync(userId, from, to, tz, ct);
-        IReadOnlyList<MeasurementMeans>? previous = null;
-        if (to.DayNumber - from.DayNumber + 1 == 7)
-        {
-            // 지시문이 "지난주 대비"라고 말하므로 7일 기간일 때만 바로 앞 7일과 비교한다
-            previous = await repository.GetMeansAsync(userId, from.AddDays(-7), from.AddDays(-1), tz, ct);
-        }
-        var input = AiReportRules.BuildInput(current, previous);
+        // 비교 기간(전달서 v6): 이번 달 전체 → 지난달 전체, 그 밖 → 바로 앞 같은 길이(5일을 골랐으면 바로 앞 5일)
+        var kind = IsWholeMonth(from, to, wholeMonth) ? PeriodKinds.WholeMonth : PeriodKinds.Selected;
+        var (prevFrom, prevTo, basis) = ComparePeriod(from, to, kind);
+        var previous = await repository.GetMeansAsync(userId, prevFrom, prevTo, tz, ct);
+        var input = AiReportRules.BuildInput(current, previous, kind, AiReportRules.FormatPeriod(from, to), basis, _options.MinMeasurements);
         return await SummarizeAsync(userId, from, to, input, AiReportRules.Hash(from, to, input), ct);
+    }
+
+    /// <summary>이번 달 전체로 볼지: 앱이 그렇게 골랐고, 1일부터 같은 달 안이어야 한다</summary>
+    internal static bool IsWholeMonth(DateOnly from, DateOnly to, bool wholeMonth) =>
+        wholeMonth && from.Day == 1 && from.Year == to.Year && from.Month == to.Month;
+
+    /// <summary>비교 기간과 그 이름(이번 달 전체 → 지난달 1일~말일, 그 밖 → 바로 앞 같은 길이)</summary>
+    internal static (DateOnly From, DateOnly To, string Basis) ComparePeriod(DateOnly from, DateOnly to, string kind)
+    {
+        if (kind == PeriodKinds.WholeMonth) return (from.AddMonths(-1), from.AddDays(-1), CompareBases.LastMonth);
+        int days = to.DayNumber - from.DayNumber + 1;
+        return (from.AddDays(-days), from.AddDays(-1), CompareBases.PreviousSame);
     }
 
     /// <summary>입력이 정해진 뒤의 공통 흐름: 고정 문장 → 저장된 해설 → 한도 → Claude → 저장</summary>

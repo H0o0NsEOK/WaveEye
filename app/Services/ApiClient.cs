@@ -36,10 +36,13 @@ public static class ApiClient
         Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
             new { from = from.ToString("yyyy-MM-dd"), to = to.ToString("yyyy-MM-dd"), timeZone = "Asia/Seoul" });
 
-    /// <summary>고른 날짜(기록 탭 달력에서 하루씩)의 AI 해설. 띄엄띄엄 골라도 그 날짜의 측정만 쓴다</summary>
-    public static Task<AiSummary> GetAiSummaryAsync(IReadOnlyCollection<DateTime> dates) =>
+    /// <summary>
+    /// 고른 날짜(기록 탭 달력에서 하루씩)의 AI 해설. 띄엄띄엄 골라도 그 날짜의 측정만 쓴다.
+    /// wholeMonth: [이번 달 전체 선택]으로 고른 그대로면 true → 서버가 "이번 달"로 해설하고 지난달과 비교(지시문 v6)
+    /// </summary>
+    public static Task<AiSummary> GetAiSummaryAsync(IReadOnlyCollection<DateTime> dates, bool wholeMonth = false) =>
         Send<AiSummary>(HttpMethod.Post, "/reports/ai-summary",
-            new { dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToArray(), timeZone = "Asia/Seoul" });
+            new { dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToArray(), timeZone = "Asia/Seoul", wholeMonth });
 
     /// <summary>오늘의 건강 상식(홈 카드). 한국 날짜마다 바뀌고, 그날은 모든 사용자에게 같다</summary>
     public static Task<TodayTip> GetTodayTipAsync() => Send<TodayTip>(HttpMethod.Get, "/tips/today");
