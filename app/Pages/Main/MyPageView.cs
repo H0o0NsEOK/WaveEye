@@ -6,6 +6,7 @@ public sealed class MyPageView : ContentView
     readonly MainTabsPage host;
     readonly Label email = Ui.Text("", 13, C.Body);
     readonly Label name = Ui.Text("WaveEye 사용자", 19, C.Ink, true);
+    readonly ContentView reminderRow = new();   // "측정 알림 · 매일 오후 9:00"(화면을 열 때마다 새로 그림)
 
     public MyPageView(MainTabsPage host)
     {
@@ -19,6 +20,7 @@ public sealed class MyPageView : ContentView
         var profileCard = Ui.Card(Ui.V(6, top, Widgets.MenuRow("user-edit", "프로필 조회 및 수정", "선택 정보를 확인하고 변경해요", () => _ = Nav.Push(new ProfileEditPage()))),
                                   C.Surface, C.Line, 24, new Thickness(18, 18, 18, 6));
 
+        var reminder = Ui.Card(reminderRow, C.Surface, C.Line, 24, new Thickness(18, 6));
         var service = Ui.Card(Ui.V(0,
                 Widgets.MenuRow("book", "앱 사용 가이드", null, () => _ = Nav.Push(new GuidePage())),
                 Widgets.MenuRow("shield", "개인정보 및 데이터 보호", "영상·측정 데이터·위치 처리 방식 안내", () => _ = Nav.Push(new PrivacyPage()))),
@@ -31,6 +33,7 @@ public sealed class MyPageView : ContentView
         var stack = Ui.V(0,
             Ui.Text("마이페이지", 17, C.Ink, true, 1.2, TextAlignment.Center),
             Ui.Gap(22), profileCard,
+            Ui.Gap(26), Ui.Text("알림 설정", 12, C.Body, true), Ui.Gap(10), reminder,
             Ui.Gap(26), Ui.Text("서비스 안내", 12, C.Body, true), Ui.Gap(10), service,
             Ui.Gap(26), Ui.Text("소식과 지원", 12, C.Body, true), Ui.Gap(10), support,
             Ui.Gap(18), Ui.Link("로그아웃", ShowLogoutSheet),
@@ -43,6 +46,7 @@ public sealed class MyPageView : ContentView
     {
         email.Text = AppServices.UserEmail;
         name.Text = AppConfig.UseServer && SupabaseAuth.Nickname is { } nick ? nick : "WaveEye 사용자";
+        reminderRow.Content = Widgets.MenuRow("bell", "측정 알림", MeasureReminder.Load().Summary, () => _ = Nav.Push(new ReminderPage()));
     }
 
     /// <summary>

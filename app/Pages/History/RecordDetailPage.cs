@@ -6,15 +6,12 @@ public sealed class RecordDetailPage : WePage
     readonly MeasurementRecord record;
     readonly ContentView metrics = new();
     readonly ContentView stabilityNotes = new();
+    readonly ContentView quality = new();
     bool countsRequested;
 
     public RecordDetailPage(MeasurementRecord record)
     {
         this.record = record;
-        var quality = Ui.Card(Ui.V(6,
-                Ui.H(8, Icons.Get("check-circle", 22, C.Teal), Ui.Text(record.QualityGood ? "측정 품질 양호 · 유효 기록" : "일부 구간 판단 보류", 15, C.Teal, true)),
-                Ui.Text("유효 여부는 측정 품질을 뜻해요. 건강 상태에 대한 정상·비정상 판정이 아니에요.", 12, C.Body, false, 1.5)),
-            C.Mint, Colors.Transparent, 18, new Thickness(20, 16));
 
         var signalRow = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 16 };
         signalRow.Add(Icons.Get("trend", 28, C.Body), 0, 0);
@@ -25,7 +22,7 @@ public sealed class RecordDetailPage : WePage
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Text($"{record.MeasuredAt:yyyy.MM.dd} · {record.MeasuredAt:HH:mm}", 16, C.Ink, true), Ui.Gap(14),
             metrics, stabilityNotes,
-            Ui.Gap(14), quality, Ui.Gap(12), signal, Ui.Gap(16),
+            quality, Ui.Gap(12), signal, Ui.Gap(16),
             Ui.Body("의료 진단이 아닌 카메라 기반 추정 기록입니다. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
         // 한 줄에 [삭제(빨강)] [추이 분석 보기(파랑)]를 반씩. 약관("사용자가 삭제하거나 탈퇴할 때까지 보관")대로 저장한 기록도 지울 수 있게(2026-11-19)
@@ -66,9 +63,18 @@ public sealed class RecordDetailPage : WePage
     {
         metrics.Content = Widgets.MetricPair(record, true, "BPM", "추정값 · 품질 양호", $"{record.MeasuredAt:MM.dd} · {record.MeasuredAt:HH:mm}", showStability: true);
         var notes = new VerticalStackLayout { Spacing = 0 };
-        if (Widgets.LowStabilityNote(record) is { } low) { notes.Add(Ui.Gap(12)); notes.Add(low); }
+        if (Widgets.GuideNote(record) is { } guide) { notes.Add(Ui.Gap(12)); notes.Add(guide); }
         if (record.HasSegmentCounts) { notes.Add(Ui.Gap(10)); notes.Add(Widgets.StabilityCaption()); }
         stabilityNotes.Content = notes;
+
+        // 결과 안내 카드가 있으면 "품질" 카드는 숨긴다(주황 카드 두 개가 같은 말을 반복했음, 2026-11-23).
+        // 간격까지 함께 숨기도록 카드와 위 간격을 한 상자에 넣어 상자째 비운다
+        bool hasGuide = record.Guide is { Level: not WaveEye.Analysis.GuideLevel.Ok };
+        quality.Content = hasGuide ? null : Ui.V(0, Ui.Gap(14), Ui.Card(Ui.V(6,
+                Ui.H(8, Icons.Get("check-circle", 22, C.Teal), Ui.Text(record.QualityGood ? "측정 품질 양호 · 유효 기록" : "일부 구간 판단 보류", 15, C.Teal, true)),
+                Ui.Text("유효 여부는 측정 품질을 뜻해요. 건강 상태에 대한 정상·비정상 판정이 아니에요.", 12, C.Body, false, 1.5)),
+            C.Mint, Colors.Transparent, 18, new Thickness(20, 16)));
+        quality.IsVisible = !hasGuide;
     }
 
     /// <summary>
@@ -78,13 +84,14 @@ public sealed class RecordDetailPage : WePage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        if (countsRequested || record.HasSegmentCounts || !AppConfig.UseServer) return;
+        // 구간 개수나 결과 안내를 아직 모르면(기록 목록에서 온 기록) 결과를 한 번 받아온다
+        if (countsRequested || (record.HasSegmentCounts && record.Guide is not null) || !AppConfig.UseServer) return;
         countsRequested = true;
         try
         {
             var result = await ApiClient.GetResultAsync(record.SessionId);
             ServerMapping.ApplyCounts(record, result);
-            if (record.HasSegmentCounts) RenderMetrics();
+            RenderMetrics();
         }
         catch (Exception ex)
         {

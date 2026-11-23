@@ -40,6 +40,13 @@ public static class Dialog
     public static Task<string?> ChooseAsync(Page page, string title, string? message, string keep, params string[] options)
         => ShowAsync(page, title, message, DialogTone.Info, keep, null, options, keep);
 
+    /// <summary>
+    /// 선택 팝업(뒤로 가기 = 아무것도 고르지 않음). 위에서부터 [primary(강조 버튼)] [options...].
+    /// 누른 버튼의 문구를 돌려주고, 뒤로 가기로 닫으면 null(예: "저장하지 않았어요" 팝업에서 그 화면에 머무르기).
+    /// </summary>
+    public static Task<string?> ChooseOrDismissAsync(Page page, string title, string? message, string primary, params string[] options)
+        => ShowAsync(page, title, message, DialogTone.Info, primary, null, options, null);
+
     /// <summary>열린 팝업이 있으면 취소로 닫고 true. 안드로이드 뒤로 가기 처리용.</summary>
     public static bool TryDismiss(Page page)
     {

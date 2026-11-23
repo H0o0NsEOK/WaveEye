@@ -93,6 +93,7 @@ public sealed class MainTabsPage : WePage
         base.OnAppearing();
         Instance = this;
         onScreen = true;
+        HandleReminderTap();   // 측정 알림을 눌러 앱이 열렸으면 바로 측정 준비로
         RefreshCurrent();   // 가지고 있는 목록으로 먼저 그리고
         try
         {
@@ -173,6 +174,19 @@ public sealed class MainTabsPage : WePage
         if (current == TabHistory && history.InPickMode) { history.ExitPickMode(); return true; }
         if (current != TabHome) { SelectTab(TabHome); return true; }
         return base.OnBackButtonPressed();
+    }
+
+    /// <summary>
+    /// 측정 알림을 눌러 앱이 열렸으면 홈 탭에서 측정 흐름(권한 → 준비)을 시작한다.
+    /// 로그인 전이면 표시를 남겨 두고(로그인 후 이 화면이 뜰 때 처리), 다른 화면(측정 중 등)을 보고 있으면 방해하지 않고 지운다.
+    /// </summary>
+    public static void HandleReminderTap()
+    {
+        if (!MeasureReminder.OpenMeasureRequested || Instance is null || !AppServices.Auth.IsSignedIn) return;
+        MeasureReminder.OpenMeasureRequested = false;
+        if (Nav.Current is not MainTabsPage) return;
+        Instance.SelectTab(TabHome);
+        _ = MeasureFlow.StartAsync();
     }
 
     /// <summary>측정·기록 흐름을 마치고 홈 탭으로 돌아온다.</summary>
