@@ -6,12 +6,26 @@ namespace WaveEye.Services;
 // Platforms/Android/MeasureReminderAndroid.cs 가 하고, 여기에는 설정값과 "다음 알림 시각" 계산만 둔다(테스트 가능).
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// <summary>알림이 올 때 휴대폰이 하는 일</summary>
+public enum ReminderAlert
+{
+    /// <summary>소리 + 진동, 화면 위에 잠깐 뜸</summary>
+    SoundAndVibrate = 0,
+    /// <summary>소리만</summary>
+    SoundOnly = 1,
+    /// <summary>진동만</summary>
+    VibrateOnly = 2,
+    /// <summary>소리·진동 없이 상단 알림창에만</summary>
+    Silent = 3,
+}
+
 /// <summary>측정 알림 설정</summary>
 /// <param name="Enabled">알림 받기</param>
 /// <param name="Hour">시(0~23, 휴대폰 시간대)</param>
 /// <param name="Minute">분(0~59)</param>
 /// <param name="DaysMask">요일 비트(일=1, 월=2, 화=4 … 토=64). 127 = 매일</param>
-public sealed record ReminderSettings(bool Enabled, int Hour, int Minute, int DaysMask)
+/// <param name="Alert">알림 방식(소리·진동·무음)</param>
+public sealed record ReminderSettings(bool Enabled, int Hour, int Minute, int DaysMask, ReminderAlert Alert = ReminderAlert.SoundAndVibrate)
 {
     public const int EveryDay = 0b111_1111;
     public const int Weekdays = 0b011_1110;   // 월~금
@@ -23,7 +37,7 @@ public sealed record ReminderSettings(bool Enabled, int Hour, int Minute, int Da
 
     /// <summary>
     /// now 이후 첫 알림 시각(휴대폰 시간대). 꺼져 있거나 요일을 하나도 고르지 않았으면 null.
-    /// 지금과 같은 분이면 다음 회차로 넘긴다(방금 울린 알림이 같은 시각에 다시 예약되지 않게).
+    /// 이미 지난 시각(방금 울린 알림 포함)은 다음 회차로 넘긴다.
     /// </summary>
     public DateTime? NextTrigger(DateTime now)
     {
@@ -33,7 +47,7 @@ public sealed record ReminderSettings(bool Enabled, int Hour, int Minute, int Da
         {
             var day = today.AddDays(i);
             var at = day.AddHours(Hour).AddMinutes(Minute);
-            if (at > now.AddSeconds(30) && IsOn(day.DayOfWeek)) return at;
+            if (at > now.AddSeconds(1) && IsOn(day.DayOfWeek)) return at;
         }
         return null;
     }
@@ -56,6 +70,23 @@ public sealed record ReminderSettings(bool Enabled, int Hour, int Minute, int Da
 
     public static string FormatTime(int hour, int minute) =>
         $"{(hour < 12 ? "오전" : "오후")} {(hour % 12 == 0 ? 12 : hour % 12)}:{minute:00}";
+
+    public static string AlertName(ReminderAlert alert) => alert switch
+    {
+        ReminderAlert.SoundOnly => "소리만",
+        ReminderAlert.VibrateOnly => "진동만",
+        ReminderAlert.Silent => "무음",
+        _ => "소리 + 진동",
+    };
+
+    /// <summary>알림 방식 설명(설정 화면 아래 한 줄)</summary>
+    public static string AlertDescription(ReminderAlert alert) => alert switch
+    {
+        ReminderAlert.SoundOnly => "알림음으로 알려 드려요. 화면 위에 알림이 잠깐 떠요.",
+        ReminderAlert.VibrateOnly => "소리 없이 진동으로 알려 드려요. 화면 위에 알림이 잠깐 떠요.",
+        ReminderAlert.Silent => "소리·진동 없이 상단 알림창에만 조용히 표시돼요.",
+        _ => "알림음과 진동으로 알려 드려요. 화면 위에 알림이 잠깐 떠요.",
+    };
 
     /// <summary>마이페이지 메뉴 설명: "매일 오후 9:00" / "꺼짐"</summary>
     public string Summary => Enabled && (DaysMask & EveryDay) != 0 ? $"{DaysText} {TimeText}" : "꺼짐";
@@ -83,6 +114,14 @@ public static class MeasureReminder
         return WaveEye.Platforms.Android.MeasureReminderAndroid.Save(global::Android.App.Application.Context, settings);
 #else
         return null;
+#endif
+    }
+
+    /// <summary>고른 방식으로 지금 바로 알림을 한 번 보낸다(설정 화면의 "미리 받아 보기").</summary>
+    public static void SendPreview(ReminderAlert alert)
+    {
+#if ANDROID
+        WaveEye.Platforms.Android.MeasureReminderAndroid.ShowNotification(global::Android.App.Application.Context, alert);
 #endif
     }
 
