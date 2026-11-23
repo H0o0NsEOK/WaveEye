@@ -85,8 +85,15 @@ public class MeasurementService(
         var devRetentionConsentId = isDevice ? null : activeConsents
             .FirstOrDefault(c => c.Purpose == ConsentPurposes.DevRetention)?.ConsentId;
 
+        // 측정 시각: 앱이 보낸 시작 시각(범위 안일 때만). 인터넷이 끊겼다가 나중에 저장해도 잰 시각으로 남는다.
+        var measuredAt = ResolveMeasuredAt(request.MeasuredAt, DateTimeOffset.UtcNow);
+        if (request.MeasuredAt is not null && measuredAt is null)
+        {
+            logger.LogInformation("앱이 보낸 측정 시각이 허용 범위 밖이라 받은 시각을 씀");
+        }
+
         var inserted = await measurementRepository.InsertAsync(
-            measurementId, userId, clientRequestId, captureInfoJson, videoPath, devRetentionConsentId, ct);
+            measurementId, userId, clientRequestId, captureInfoJson, videoPath, devRetentionConsentId, measuredAt, ct);
 
         if (inserted is not null)
         {
@@ -124,7 +131,7 @@ public class MeasurementService(
         // limit + 1개를 읽었으니, 넘치는 1개가 있으면 "다음 페이지 있음"
         var hasMore = rows.Count > limit;
         var page = rows.Take(limit).Select(MeasurementListItemResponse.From).ToList();
-        var nextBefore = hasMore ? page[^1].CreatedAt : (DateTime?)null; // [^1] = 마지막 요소
+        var nextBefore = hasMore ? page[^1].MeasuredAt : (DateTime?)null; // [^1] = 마지막 요소
 
         return new MeasurementListResponse(page, nextBefore);
     }
@@ -395,6 +402,22 @@ public class MeasurementService(
         {
             throw ApiException.BadRequest("INVALID_VIDEO_METADATA", string.Join(" ", errors));
         }
+    }
+
+    /// <summary>앱이 보낸 측정 시각을 이만큼까지 믿는다(그 밖이면 서버가 받은 시각)</summary>
+    internal static readonly TimeSpan MeasuredAtMaxAge = TimeSpan.FromHours(24);
+    internal static readonly TimeSpan MeasuredAtMaxAhead = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// 저장할 측정 시각(UTC). null이면 DB 시각(now()) = 받은 시각.
+    /// 휴대폰 시계가 틀렸거나 이상한 값이면 거절하지 않고 받은 시각을 쓴다 → 측정 저장은 항상 된다.
+    /// 범위는 DB의 ck_measurements_4(25시간·10분)보다 좁아서 서버와 DB 시계가 조금 달라도 CHECK에 걸리지 않는다.
+    /// </summary>
+    internal static DateTime? ResolveMeasuredAt(DateTimeOffset? requested, DateTimeOffset now)
+    {
+        if (requested is not { } at) return null;
+        if (at > now + MeasuredAtMaxAhead || at < now - MeasuredAtMaxAge) return null;
+        return at.UtcDateTime;
     }
 
     private static string? SerializeCaptureInfo(JsonElement? captureInfo)

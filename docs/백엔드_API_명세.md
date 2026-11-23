@@ -119,13 +119,17 @@
 **`POST /measurements`** → 201 (같은 clientRequestId로 다시 보내면 200 + 기존 측정)
 ```json
 { "clientRequestId": "앱이 측정 시작마다 새로 만든 UUID",
-  "captureInfo": { "appVersion": "0.1.0", "device": "SM-S921N" } }
+  "captureInfo": { "appVersion": "0.1.0", "device": "SM-S921N" },
+  "measuredAt": "2026-11-23T14:53:22+09:00" }
 ```
 - **clientRequestId**: 네트워크 오류로 재전송해도 측정이 하나만 생기게 하는 값입니다. **재시도할 때는 같은 값**, 새 측정이면 새 값을 씁니다.
 - `captureInfo`는 선택이며 자유 형식 JSON 객체입니다(4000자 이하).
 - `analysisMode`(선택): `"SERVER"`(기본값, 영상 업로드 → 서버 분석) 또는 `"DEVICE"`(휴대폰 분석). `DEVICE`면
   - 동의는 `HEALTH_DATA`만 확인합니다(영상이 휴대폰 밖으로 나가지 않음).
   - 응답의 `videoStatus`는 `NONE`, `uploadBucket`·`videoPath`는 `null`입니다.
+- `measuredAt`(선택, 2026-11-23): 측정을 **시작한** 시각(시간대 포함). 인터넷이 끊겼다가 나중에 저장해도 실제로 잰 시각으로 남깁니다.
+  - 없거나, 24시간보다 오래됐거나, 5분 넘게 미래면 서버가 받은 시각을 씁니다(오류로 막지 않음 → 휴대폰 시계가 틀려도 저장됨).
+  - 목록 순서·기간 필터·`nextBefore`, 날짜별 평균, AI 리포트는 모두 이 시각 기준입니다.
 
 응답 (`MeasurementResponse`)
 ```json
@@ -133,8 +137,9 @@
   "status": "CREATED", "videoStatus": "PENDING",
   "uploadBucket": "measurement-videos", "videoPath": "{userId}/{measurementId}.mp4",
   "fileSizeBytes": null, "durationSec": null, "fps": null, "width": null, "height": null,
-  "createdAt": "…" }
+  "createdAt": "…", "measuredAt": "…" }
 ```
+- `createdAt`: 서버가 요청을 받은 시각, `measuredAt`: 측정 시각(화면에 보여 줄 시각).
 
 **영상 업로드 (Supabase Storage, 백엔드 아님)**
 - 버킷 `uploadBucket`, 경로 `videoPath`에 사용자 본인 토큰으로 업로드합니다.
@@ -185,11 +190,12 @@
 **`GET /measurements?limit=20&before=…`** → 200 (최신순)
 ```json
 { "items": [ { "measurementId": "…", "status": "COMPLETED", "durationSec": 30.00,
-               "hrMean": 72.60, "rrMean": 14.75, "createdAt": "…" } ],
+               "hrMean": 72.60, "rrMean": 14.75, "createdAt": "…", "measuredAt": "…" } ],
   "nextBefore": "2026-11-06T06:03:57.744663Z" }
 ```
 - 첫 페이지는 `before`를 생략합니다. 다음 페이지는 응답의 `nextBefore` 값을 **그대로** `before`에 넣습니다.
 - `nextBefore`가 `null`이면 마지막 페이지입니다. `limit`은 1~50이고 기본값은 20입니다.
+- 순서·`before`·`from`·`to`는 모두 `measuredAt`(측정 시각) 기준입니다(2026-11-23부터).
 - **기간 필터(선택)**: `from`(이상)·`to`(미만)에 시각을 넣습니다. 시간대를 붙여 보내세요. `+`는 URL에서 `%2B`로 써야 합니다.
   예: 11월 6일(한국 시간) 하루 → `?from=2026-11-06T00:00:00%2B09:00&to=2026-11-07T00:00:00%2B09:00`
 

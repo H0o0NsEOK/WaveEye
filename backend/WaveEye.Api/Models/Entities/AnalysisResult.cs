@@ -9,6 +9,7 @@ public class MeasurementListRow
     public decimal? HrMean { get; set; }
     public decimal? RrMean { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime MeasuredAt { get; set; }
 }
 
 /// <summary>날짜별 요약 1행 (추세 그래프용)</summary>

@@ -78,7 +78,7 @@ public sealed class ServerRecordRepository : IRecordRepository
             {
                 // 아직 결과가 없는 측정은 기록 목록(추이·리포트 계산에도 쓰임)과 따로 모은다.
                 // CREATED(업로드 전)는 측정 화면이 처리 중이거나 버려진 것이라 보여 주지 않는다.
-                var at = ServerMapping.ToLocal(m.CreatedAt);
+                var at = ServerMapping.ToLocal(m.MeasuredAt ?? m.CreatedAt);   // 측정 시각(예전 서버면 받은 시각)
                 if (m.Status is MeasurementStatus.Uploaded or MeasurementStatus.Analyzing)
                     waiting.Add(new PendingMeasurement { MeasurementId = m.MeasurementId, MeasuredAt = at, Waiting = m.Status == MeasurementStatus.Uploaded });
                 else if (m.Status == MeasurementStatus.Failed && at > DateTime.Now - FailedShownFor)
@@ -89,7 +89,7 @@ public sealed class ServerRecordRepository : IRecordRepository
                 list.Add(new MeasurementRecord
                 {
                     SessionId = m.MeasurementId,
-                    MeasuredAt = ServerMapping.ToLocal(m.CreatedAt),
+                    MeasuredAt = at,
                     HrBpm = ServerMapping.ToDouble(m.HrMean),
                     RrPerMin = ServerMapping.ToDouble(m.RrMean),
                 });
@@ -157,7 +157,7 @@ public sealed class ServerAnalysisService : IAnalysisService
         }
 
         capture.OnStatus?.Invoke("측정 정보를 등록하고 있어요");
-        var m = await ApiClient.CreateMeasurementAsync(capture.ClientRequestId);
+        var m = await ApiClient.CreateMeasurementAsync(capture.ClientRequestId, startedAt: capture.StartedAt);
         capture.Attempted = m.MeasurementId;
 
         if (m.Status == MeasurementStatus.Created)
