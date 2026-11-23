@@ -128,6 +128,10 @@ public static class AiReportRules
         "높아요", "낮아요", "높습니다", "낮습니다", "높은 편", "낮은 편", "높다", "낮다", "높았", "낮았", "높게", "낮게",
     ];
 
+    // 지난주 대비 차이를 보내지 않았을 때(7일이 아닌 기간·띄엄띄엄 고른 날짜·지난주 기록 없음) 막을 말.
+    // 모델이 값이 없는 것을 "지난주 기록이 없다"로 해석해 사실이 아닌 문장을 쓴 적이 있다(2026-11-20 실기기).
+    private static readonly Regex WeekPattern = new(@"(지난|저번)\s*주", RegexOptions.Compiled);
+
     private static readonly Regex NumberPattern = new(@"\d+(?:\.\d+)?", RegexOptions.Compiled);
     // 마지막 문장의 측정 습관 팁(예: "앉아서 1분 쉰 뒤", "하루 1번")에 나오는 작은 숫자는 허용한다
     private static readonly Regex TipNumberPattern = new(@"^(\d{1,2})\s*(분|초|번)", RegexOptions.Compiled);
@@ -135,6 +139,7 @@ public static class AiReportRules
     /// <summary>
     /// 전달서 7번 출력 검사. 통과하면 null, 걸리면 이유(로그용, 답변 내용은 넣지 않음).
     ///   금지 표현 / 입력에 없는 숫자(소수 포함) / 평균 심박수 빠짐 / 3~4문장이 아님·마침표로 끝나지 않음 / 이모지·마크다운·목록
+    ///   + 지난주 대비 차이를 보내지 않았는데 "지난주"를 말함(NO_COMPARISON, 전달서 이후 추가)
     /// </summary>
     public static string? Validate(string? text, AiReportInput input)
     {
@@ -148,6 +153,7 @@ public static class AiReportRules
             return "EMOJI";
         if (t.IndexOfAny(['*', '#', '`', '•', '|']) >= 0) return "MARKDOWN";
         if (t.Split('\n').Any(line => Regex.IsMatch(line.TrimStart(), @"^(-|\d+[.)]\s)"))) return "LIST";
+        if (input.HrDiff is null && input.RrDiff is null && WeekPattern.IsMatch(t)) return "NO_COMPARISON";
 
         var allowed = new HashSet<string>(StringComparer.Ordinal) { input.Count.ToString(CultureInfo.InvariantCulture) };
         foreach (var v in new[] { input.HrAvg, input.HrMax, input.HrMin, input.RrAvg, input.HrDiff, input.RrDiff })

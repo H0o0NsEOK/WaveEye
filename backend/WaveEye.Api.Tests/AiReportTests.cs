@@ -120,6 +120,29 @@ public class AiReportTests
         Assert.Equal("UNKNOWN_NUMBER", AiReportRules.Validate("이번 주에 6번 측정했어요. 평균 심박수는 72회예요. 최고 84회, 최저 9회예요. 같은 시간에 재 보세요.", Sample));
     }
 
+    [Theory]
+    [InlineData("이번 기간에 6번 측정했어요. 평균 심박수는 72회이고, 최고 84회, 최저 64회예요. 지난주 비교 기록은 아직 없어요. 같은 시간에 재 보세요.")]   // 2026-11-20 실기기에서 나온 문장
+    [InlineData("이번 기간에 6번 측정했어요. 평균 심박수는 72회예요. 지난 주와 비교할 수 없어요. 같은 시간에 재 보세요.")]
+    [InlineData("이번 기간에 6번 측정했어요. 평균 심박수는 72회예요. 저번주 기록이 없어요. 같은 시간에 재 보세요.")]
+    public void 지난주_차이를_보내지_않았는데_지난주를_말하면_걸린다(string answer)
+    {
+        var noDiff = Sample with { HrDiff = null, RrDiff = null };
+        Assert.Equal("NO_COMPARISON", AiReportRules.Validate(answer, noDiff));
+    }
+
+    [Fact]
+    public void 지난주_차이를_보냈으면_지난주를_말해도_된다()
+    {
+        Assert.Null(AiReportRules.Validate(GoodAnswer, Sample));                                     // 둘 다 있음
+        Assert.Null(AiReportRules.Validate(
+            "이번 주에 6번 측정했어요. 평균 심박수는 72회이고, 최고 84회, 최저 64회예요. 심박수는 지난주보다 2 적어요. 앉아서 1분 쉰 뒤 재 보세요.",
+            Sample with { RrDiff = null }));                                                         // 심박 차이만 있음
+        var noDiff = Sample with { HrDiff = null, RrDiff = null };
+        Assert.Null(AiReportRules.Validate(
+            "이번 기간에 6번 측정했어요. 평균 심박수는 72회이고, 최고 84회, 최저 64회예요. 평균 호흡수는 15회예요. 같은 시간에 재 보세요.", noDiff));
+        Assert.Null(AiReportRules.Validate(AiReportRules.FallbackText(noDiff), noDiff));
+    }
+
     [Fact]
     public void 기본_문구는_검사를_통과하고_판단하는_말이_없다()
     {
