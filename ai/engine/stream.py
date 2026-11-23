@@ -77,6 +77,24 @@ def _judge_fb(bpm, ratio, p):
     return "VALID", None
 
 
+# 사용자에게 알릴 문제 코드. 여러 개가 겹치면 앞쪽(심각한 것)을 먼저 고른다 (안내 문구표 4장과 같은 순서).
+ISSUE_ORDER = ["NO_FACE", "ANALYSIS_ERROR", "OUT_OF_RANGE", "LOW_PERIODICITY", "UNSTABLE"]
+
+
+def _issue(bpm, why, stable, p):
+    """이번 계산의 문제 코드. 없으면 None. (범위 밖을 리듬 약함보다 먼저 본다)"""
+    if bpm is None or not np.isfinite(bpm):
+        return "ANALYSIS_ERROR"
+    lo, hi = p["bpm_range"]
+    if not (lo <= bpm <= hi):
+        return "OUT_OF_RANGE"
+    if why == "LOW_PERIODICITY":
+        return "LOW_PERIODICITY"
+    if stable is False:
+        return "UNSTABLE"
+    return None
+
+
 def _pos_fb(frames, fs):
     """POS (Wang 2017). frames: (N,H,W,3) RGB float. rPPG-Toolbox 가 없을 때만 사용."""
     n = frames.shape[0]
@@ -214,6 +232,8 @@ class StreamEngine:
         self._next_emit = 1.0
         self._next_rr = None
         self.hr_hist, self.rr_hist = [], []
+        self.issue_last = {"hr": None, "rr": None}       # 가장 최근 문제 코드
+        self.issue_counts = {"hr": {}, "rr": {}}         # 측정 중 문제가 나온 초 수 (로그·분석용)
         g = self.cfg.get("hr_gate") or {}
         self.hr_disp = HrDisplay(self.cfg["hr_smooth_n"], g.get("jump_bpm"), g.get("hold_sec", 5.0), g.get("ratio_min"))
         self.hr_all = []
@@ -244,14 +264,29 @@ class StreamEngine:
             self._next_emit += self.cfg["hr_update_sec"]
         return out
 
+    def _note_issue(self, ev):
+        """이번 초의 문제 코드를 기록한다 (마지막 값, 초 단위 횟수)."""
+        for k in ("hr", "rr"):
+            iss = (ev.get(k) or {}).get("issue")
+            self.issue_last[k] = iss
+            if iss:
+                self.issue_counts[k][iss] = self.issue_counts[k].get(iss, 0) + 1
+
     def finish(self):
         """측정 종료 시 요약 (잠정: HR = 10초 이후 추정값의 중앙값, RR = 마지막 값)."""
         hr = float(np.median(self.hr_all)) if self.hr_all else None   # 잠정: 10초 이후 원시 추정값의 중앙값
         return {"hr_bpm": None if hr is None else round(hr, 1),
                 "rr_per_min": None if self.rr_last is None else round(self.rr_last["value"], 1),
                 "rr_window_sec": None if self.rr_last is None else self.rr_last["win"],
+                "issues": self._final_issues(),
                 "face_box": self.face_box, "frames": self.n_frames,
                 "wave": self._final_waves()}
+
+    def _final_issues(self):
+        """결과 화면용: main = 마지막 상태에서 가장 심각한 문제 하나(없으면 None). counts 는 초 단위 횟수(로그·분석용)."""
+        last = [v for v in self.issue_last.values() if v]
+        main = min(last, key=ISSUE_ORDER.index) if last else None
+        return {"main": main, "last": dict(self.issue_last), "counts": {k: dict(v) for k, v in self.issue_counts.items()}}
 
     # ------------------------------------------------------------------ 내부
     def _shrink(self, f):
@@ -452,8 +487,10 @@ class StreamEngine:
         ev = {"t": sec, "state": self.state, "hr": None, "rr": None, "beats": 0, "breaths": 0, "wave": None}
         c = self.cfg
         if self.state != "RUNNING":
-            ev.update(hr={"state": "NO_FACE" if self.state == "NO_FACE" else "MEASURING", "ready_in": max(0.0, c["hr_win_sec"] - sec)},
-                      rr={"state": "NO_FACE" if self.state == "NO_FACE" else "MEASURING", "ready_in": max(0.0, c["rr_wins_sec"][0] - sec)})
+            nf = self.state == "NO_FACE"
+            ev.update(hr={"state": "NO_FACE" if nf else "MEASURING", "ready_in": max(0.0, c["hr_win_sec"] - sec), "issue": "NO_FACE" if nf else None},
+                      rr={"state": "NO_FACE" if nf else "MEASURING", "ready_in": max(0.0, c["rr_wins_sec"][0] - sec), "issue": "NO_FACE" if nf else None})
+            self._note_issue(ev)
             return ev
         elapsed = t_now - self.run_start if self.run_start is not None else 0.0
 
@@ -463,20 +500,21 @@ class StreamEngine:
         else:
             r = self._estimate_hr()
             if r is None or r["bpm"] is None:
-                ev["hr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR"}
+                ev["hr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR", "issue": "ANALYSIS_ERROR"}
             else:
                 d = self.hr_disp.update(sec, r["bpm"], r["ratio"])
                 self.hr_all.append(r["bpm"])
                 if not d["excluded"]:
                     self.hr_hist.append(r["bpm"])
                 if d["bpm"] is None:
-                    ev["hr"] = {"state": "HOLD", "reason": "LOW_PERIODICITY"}
+                    ev["hr"] = {"state": "HOLD", "reason": "LOW_PERIODICITY", "issue": "LOW_PERIODICITY"}
                 else:
                     sp = self._spread(self.hr_hist, c["spread_n"])
                     ev["hr"] = {"state": "LIVE", "bpm": round(d["bpm"], 1), "bpm_med": round(d["med"], 1), "bpm_raw": round(r["bpm"], 1),
                                 "peak_ratio": round(r["ratio"], 3), "held": d["held"], "excluded": d["excluded"],
-                                "engine_status": r["status"], "spread": None if sp is None else round(sp, 1),
+                                "engine_status": r["status"], "why": r["why"], "spread": None if sp is None else round(sp, 1),
                                 "stable": None if sp is None else sp <= c["hr_spread_ok"]}
+                    ev["hr"]["issue"] = _issue(r["bpm"], r["why"], ev["hr"]["stable"], c["hr"])
 
         # ---- RR: 13초 첫 값, 15초, 이후 5초마다, 창은 가능한 가장 긴 것
         if elapsed + 1e-6 < c["rr_wins_sec"][0] - 0.5:
@@ -493,9 +531,9 @@ class StreamEngine:
                 r = self._estimate_rr(win)
                 if r and r["bpm"] is not None:
                     self.rr_hist.append(r["bpm"])
-                    self.rr_last = {"value": r["bpm"], "win": win, "ratio": r["ratio"], "t": sec}
+                    self.rr_last = {"value": r["bpm"], "win": win, "ratio": r["ratio"], "t": sec, "why": r["why"]}
             if self.rr_last is None:
-                ev["rr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR"}
+                ev["rr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR", "issue": "ANALYSIS_ERROR"}
             else:
                 win = self.rr_last["win"]
                 st = "APPROX" if win < 20 else ("ESTIMATING" if win < c["rr_wins_sec"][-1] else "FINAL")
@@ -503,7 +541,9 @@ class StreamEngine:
                 ev["rr"] = {"state": st, "per_min": round(self.rr_last["value"], 1), "window_sec": win,
                             "peak_ratio": round(self.rr_last["ratio"], 3),
                             "spread": None if sp is None else round(sp, 1),
-                            "stable": None if sp is None else sp <= c["rr_spread_ok"]}
+                            "stable": None if sp is None else sp <= c["rr_spread_ok"], "why": self.rr_last["why"]}
+                ev["rr"]["issue"] = _issue(self.rr_last["value"], self.rr_last["why"], ev["rr"]["stable"], c["rr"])
+        self._note_issue(ev)
         if c["counters"] or c["waves"]:
             self._update_signals(ev)
         return ev
