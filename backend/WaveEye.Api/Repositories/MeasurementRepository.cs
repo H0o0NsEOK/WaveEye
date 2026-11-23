@@ -14,7 +14,7 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
 {
     private const string Columns = """
         measurement_id, user_id, client_request_id, status, video_path, video_status,
-        file_size_bytes, duration_sec, fps, width, height, consent_id, deleted_at, created_at
+        file_size_bytes, duration_sec, fps, width, height, consent_id, deleted_at, created_at, measured_at
         """;
 
     /// <summary>
@@ -25,12 +25,14 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     /// </summary>
     public async Task<Measurement?> InsertAsync(
         Guid measurementId, Guid userId, Guid clientRequestId, string? captureInfoJson,
-        string? videoPath, Guid? consentId, CancellationToken ct)
+        string? videoPath, Guid? consentId, DateTime? measuredAt, CancellationToken ct)
     {
+        // measuredAt이 null이면 DB 시각(now())으로 → created_at과 같은 값
         const string sql = $"""
             INSERT INTO public.measurements
-                   (measurement_id, user_id, client_request_id, capture_info, video_path, video_status, consent_id)
-            VALUES (@MeasurementId, @UserId, @ClientRequestId, CAST(@CaptureInfo AS jsonb), @VideoPath, @VideoStatus, @ConsentId)
+                   (measurement_id, user_id, client_request_id, capture_info, video_path, video_status, consent_id, measured_at)
+            VALUES (@MeasurementId, @UserId, @ClientRequestId, CAST(@CaptureInfo AS jsonb), @VideoPath, @VideoStatus, @ConsentId,
+                    COALESCE(CAST(@MeasuredAt AS timestamptz), now()))
             ON CONFLICT (user_id, client_request_id) DO NOTHING
             RETURNING {Columns}
             """;
@@ -45,6 +47,7 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
             VideoPath = videoPath,
             VideoStatus = videoPath is null ? VideoStatuses.None : VideoStatuses.Pending,
             ConsentId = consentId,
+            MeasuredAt = measuredAt,
         }, cancellationToken: ct));
     }
 
@@ -299,7 +302,8 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     ///
     /// 커서(before) 방식: "몇 번째 페이지"가 아니라 "마지막으로 본 시각 이전"을 묻는다.
     /// 스크롤 중에 새 측정이 추가돼도 목록이 밀리거나 중복되지 않고,
-    /// 인덱스 ix_measurements_1 (user_id, created_at DESC)을 그대로 타서 빠르다.
+    /// 인덱스 ix_measurements_3 (user_id, measured_at DESC)을 그대로 타서 빠르다.
+    /// 기준은 측정 시각(measured_at, 2026-11-23): 나중에 저장한 측정도 실제로 잰 자리에 놓인다.
     /// HR·RR 평균은 서비스 작업(SERVICE)이 성공했을 때만 붙는다(LEFT JOIN → 없으면 NULL).
     /// </summary>
     /// from(이상)·to(미만)가 있으면 그 기간만. before(커서)와 to가 둘 다 있으면 둘 다 적용된다.
@@ -307,7 +311,7 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
         Guid userId, DateTime? before, DateTime? from, DateTime? to, int take, CancellationToken ct)
     {
         const string sql = """
-            SELECT m.measurement_id, m.status, m.duration_sec, m.created_at,
+            SELECT m.measurement_id, m.status, m.duration_sec, m.created_at, m.measured_at,
                    hr.mean_value AS hr_mean,
                    rr.mean_value AS rr_mean
               FROM public.measurements m
@@ -319,10 +323,10 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
               LEFT JOIN public.measurement_summaries rr ON rr.job_id = j.job_id AND rr.signal_type = 'RR'
              WHERE m.user_id = @UserId
                AND m.deleted_at IS NULL
-               AND (CAST(@Before AS timestamptz) IS NULL OR m.created_at < @Before)
-               AND (CAST(@From   AS timestamptz) IS NULL OR m.created_at >= @From)
-               AND (CAST(@To     AS timestamptz) IS NULL OR m.created_at < @To)
-             ORDER BY m.created_at DESC
+               AND (CAST(@Before AS timestamptz) IS NULL OR m.measured_at < @Before)
+               AND (CAST(@From   AS timestamptz) IS NULL OR m.measured_at >= @From)
+               AND (CAST(@To     AS timestamptz) IS NULL OR m.measured_at < @To)
+             ORDER BY m.measured_at DESC
              LIMIT @Take
             """;
 
@@ -344,7 +348,7 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     {
         // CAST(@FromDate AS date)::timestamp AT TIME ZONE tz : "그 시간대의 그날 0시"를 UTC 시각으로 바꾼다.
         const string sql = """
-            SELECT to_char((m.created_at AT TIME ZONE @TimeZone)::date, 'YYYY-MM-DD') AS date,
+            SELECT to_char((m.measured_at AT TIME ZONE @TimeZone)::date, 'YYYY-MM-DD') AS date,
                    count(*)::int                   AS measurement_count,
                    round(avg(hr.mean_value), 2)    AS hr_mean,
                    round(avg(rr.mean_value), 2)    AS rr_mean
@@ -358,8 +362,8 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
              WHERE m.user_id = @UserId
                AND m.deleted_at IS NULL
                AND m.status = 'COMPLETED'
-               AND m.created_at >= (CAST(@FromDate AS date))::timestamp AT TIME ZONE @TimeZone
-               AND m.created_at <  (CAST(@ToDate AS date) + 1)::timestamp AT TIME ZONE @TimeZone
+               AND m.measured_at >= (CAST(@FromDate AS date))::timestamp AT TIME ZONE @TimeZone
+               AND m.measured_at <  (CAST(@ToDate AS date) + 1)::timestamp AT TIME ZONE @TimeZone
              GROUP BY 1
              ORDER BY 1
             """;

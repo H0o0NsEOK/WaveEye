@@ -26,6 +26,13 @@ public class CreateMeasurementRequest
     /// 결과만 POST /measurements/{id}/device-result로 보냄 → 영상 경로를 만들지 않는다.
     /// </summary>
     public string? AnalysisMode { get; set; }
+
+    /// <summary>
+    /// 측정을 시작한 시각 (선택, 시간대 포함 ISO 8601 예: "2026-11-23T14:53:22+09:00"). 2026-11-23 추가.
+    /// 인터넷이 끊겼다가 나중에 저장해도 실제로 잰 시각으로 남기려고 받는다.
+    /// 없거나 24시간보다 오래됐거나 5분 넘게 미래면 서버가 받은 시각을 쓴다(휴대폰 시계가 틀려도 저장은 된다).
+    /// </summary>
+    public DateTimeOffset? MeasuredAt { get; set; }
 }
 
 /// <summary>
@@ -63,32 +70,35 @@ public record MeasurementResponse(
     decimal? Fps,
     short? Width,
     short? Height,
-    DateTime CreatedAt)
+    DateTime CreatedAt,
+    DateTime MeasuredAt)
 {
     public static MeasurementResponse From(Measurement m) => new(
         m.MeasurementId, m.ClientRequestId, m.Status, m.VideoStatus,
         m.VideoPath is null ? null : MeasurementOptions.Bucket, m.VideoPath,
-        m.FileSizeBytes, m.DurationSec, m.Fps, m.Width, m.Height, m.CreatedAt);
+        m.FileSizeBytes, m.DurationSec, m.Fps, m.Width, m.Height, m.CreatedAt, m.MeasuredAt);
 }
 
 // ── GET /measurements (목록) ───────────────────────────────
 
-/// <summary>목록의 측정 1건. 분석이 끝나지 않았으면 hrMean·rrMean은 null.</summary>
+/// <summary>목록의 측정 1건. 분석이 끝나지 않았으면 hrMean·rrMean은 null. 목록 순서·기간·커서는 measuredAt 기준.</summary>
 public record MeasurementListItemResponse(
     Guid MeasurementId,
     string Status,
     decimal? DurationSec,
     decimal? HrMean,
     decimal? RrMean,
-    DateTime CreatedAt)
+    DateTime CreatedAt,
+    DateTime MeasuredAt)
 {
     public static MeasurementListItemResponse From(MeasurementListRow r) =>
-        new(r.MeasurementId, r.Status, r.DurationSec, r.HrMean, r.RrMean, r.CreatedAt);
+        new(r.MeasurementId, r.Status, r.DurationSec, r.HrMean, r.RrMean, r.CreatedAt, r.MeasuredAt);
 }
 
 /// <summary>
 /// 목록 응답. 다음 페이지가 있으면 nextBefore에 값이 있고,
 /// 앱은 GET /measurements?before={nextBefore} 로 그다음(더 오래된) 목록을 받는다. 마지막 페이지면 null.
+/// nextBefore는 그 페이지 마지막 측정의 measuredAt이다.
 /// </summary>
 public record MeasurementListResponse(
     IReadOnlyList<MeasurementListItemResponse> Items,

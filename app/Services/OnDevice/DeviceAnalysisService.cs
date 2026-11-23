@@ -56,7 +56,7 @@ public sealed class DeviceAnalysisService : IAnalysisService
 
         // ② 측정 등록 → ③ 결과 저장
         capture.OnStatus?.Invoke("측정 결과를 저장하고 있어요");
-        var m = await ApiClient.CreateMeasurementAsync(capture.ClientRequestId, AnalysisMode);
+        var m = await ApiClient.CreateMeasurementAsync(capture.ClientRequestId, AnalysisMode, capture.StartedAt);
         capture.Attempted = m.MeasurementId;
         ct.ThrowIfCancellationRequested();
         var saved = await ApiClient.SaveDeviceResultAsync(m.MeasurementId, report);

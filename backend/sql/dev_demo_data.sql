@@ -61,11 +61,11 @@ BEGIN
 
       INSERT INTO public.measurements
              (measurement_id, user_id, client_request_id, status, capture_info, video_path, video_status,
-              file_size_bytes, duration_sec, fps, width, height, created_at)
+              file_size_bytes, duration_sec, fps, width, height, created_at, measured_at)
       VALUES (v_mid, v_user, gen_random_uuid(), 'COMPLETED',
               '{"demo": true, "appVersion": "demo-seed"}'::jsonb,
               v_user::text || '/' || v_mid::text || '.mp4', 'DELETED',
-              31457280, 30.00, 60.00, 720, 1280, v_at);
+              31457280, 30.00, 60.00, 720, 1280, v_at, v_at);   -- measured_at도 같은 시각(2026-11-23 칸 추가, 없으면 CHECK에 걸림)
 
       INSERT INTO public.analysis_jobs
              (measurement_id, hr_model_id, rr_model_id, purpose, status, attempt_count, processing_ms, created_at, finished_at)
@@ -105,7 +105,7 @@ BEGIN
 END $$;
 
 -- 확인: 데모 데이터의 날짜별 평균 (한국 날짜 기준)
-SELECT (m.created_at AT TIME ZONE 'Asia/Seoul')::date AS 날짜,
+SELECT (m.measured_at AT TIME ZONE 'Asia/Seoul')::date AS 날짜,
        count(*) AS 측정수,
        round(avg(hr.mean_value), 1) AS hr_평균,
        round(avg(rr.mean_value), 1) AS rr_평균

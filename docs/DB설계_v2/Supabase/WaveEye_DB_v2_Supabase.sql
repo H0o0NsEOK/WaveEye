@@ -51,17 +51,20 @@ CREATE TABLE public.measurements (
   consent_id         uuid,
   deleted_at         timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now(),
+  measured_at        timestamptz NOT NULL DEFAULT now(),   -- 2026-11-23: 앱이 측정을 시작한 시각(목록·날짜별 평균·AI 리포트 기준)
   CONSTRAINT uq_measurements_user_id_client_request_id UNIQUE (user_id, client_request_id),
   CONSTRAINT uq_measurements_video_path UNIQUE (video_path),
   CONSTRAINT ck_measurements_1 CHECK (status IN ('CREATED', 'UPLOADED', 'ANALYZING', 'COMPLETED', 'FAILED')),
   CONSTRAINT ck_measurements_2 CHECK (video_status IN ('PENDING', 'STORED', 'DELETED', 'DELETE_FAILED', 'NONE')),
   CONSTRAINT ck_measurements_3 CHECK ((video_status = 'NONE') = (video_path IS NULL)),   -- 2026-11-13: 영상 없음 ⇔ 경로 없음
+  CONSTRAINT ck_measurements_4 CHECK (measured_at BETWEEN created_at - interval '25 hours' AND created_at + interval '10 minutes'),   -- 2026-11-23
   CONSTRAINT fk_measurements_user_id FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
   CONSTRAINT fk_measurements_consent_id FOREIGN KEY (consent_id) REFERENCES consent_records(consent_id) ON DELETE SET NULL
 );
 COMMENT ON TABLE public.measurements IS '측정 - 측정 1회와 그 영상의 Storage 경로·메타데이터·보관 상태';
 CREATE INDEX ix_measurements_1 ON public.measurements (user_id, created_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX ix_measurements_2 ON public.measurements (video_status, created_at) WHERE video_status IN ('PENDING', 'DELETE_FAILED');
+CREATE INDEX ix_measurements_3 ON public.measurements (user_id, measured_at DESC) WHERE deleted_at IS NULL;   -- 2026-11-23
 
 -- 4. 분석 작업 (analysis_jobs)
 CREATE TABLE public.analysis_jobs (

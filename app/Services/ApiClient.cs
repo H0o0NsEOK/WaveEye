@@ -51,12 +51,14 @@ public static class ApiClient
     /// <summary>
     /// 측정 생성. clientRequestId는 측정마다 새로 만들고, 재시도할 때는 같은 값을 쓴다(중복 방지).
     /// analysisMode: null 또는 "SERVER"면 영상 업로드 → 서버 분석, "DEVICE"면 휴대폰 분석(업로드 경로 없음).
+    /// startedAt: 측정을 시작한 시각. 인터넷이 끊겼다가 나중에 저장해도 기록이 잰 시각으로 남는다(서버가 검사).
     /// </summary>
-    public static Task<Measurement> CreateMeasurementAsync(Guid clientRequestId, string? analysisMode = null) =>
+    public static Task<Measurement> CreateMeasurementAsync(Guid clientRequestId, string? analysisMode = null, DateTime? startedAt = null) =>
         Send<Measurement>(HttpMethod.Post, "/measurements", new
         {
             clientRequestId,
             analysisMode,
+            measuredAt = startedAt is { } s && s != default ? new DateTimeOffset(s) : (DateTimeOffset?)null,
             captureInfo = new
             {
                 appVersion = AppInfo.Current.VersionString,

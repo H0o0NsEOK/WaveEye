@@ -133,8 +133,12 @@ Write-Host "`n[5] 휴대폰 분석"
 $r = Invoke-Api POST "$BaseUrl/measurements" $auth @{ clientRequestId = [guid]::NewGuid().ToString(); analysisMode = 'PHONE' }
 Write-Result ($r.Status -eq 400 -and $r.Body.code -eq 'INVALID_ANALYSIS_MODE') '잘못된 analysisMode → 400 INVALID_ANALYSIS_MODE' "($($r.Status) $($r.Body.code))"
 
-$r = Invoke-Api POST "$BaseUrl/measurements" $auth @{ clientRequestId = [guid]::NewGuid().ToString(); analysisMode = 'DEVICE'; captureInfo = @{ appVersion = 'smoke-test' } }
+# 측정 시각(2026-11-23): 2시간 전에 재고 지금 저장한 것처럼 measuredAt을 보낸다 → 그 시각으로 저장돼야 한다
+$startedAt = [DateTimeOffset]::Now.AddHours(-2)
+$r = Invoke-Api POST "$BaseUrl/measurements" $auth @{ clientRequestId = [guid]::NewGuid().ToString(); analysisMode = 'DEVICE'; captureInfo = @{ appVersion = 'smoke-test' }; measuredAt = $startedAt.ToString('o') }
 Write-Result ($r.Status -eq 201 -and $r.Body.videoStatus -eq 'NONE' -and $null -eq $r.Body.videoPath) 'analysisMode DEVICE → 201, 영상 없음(NONE), 업로드 경로 없음' "($($r.Status) $($r.Body.videoStatus) $($r.Body.code))"
+$measuredOk = $r.Body.measuredAt -and [Math]::Abs(([DateTimeOffset]$r.Body.measuredAt - $startedAt).TotalSeconds) -lt 1
+Write-Result $measuredOk '보낸 측정 시각(2시간 전)으로 저장 (measuredAt)' "($($r.Body.measuredAt))"
 $deviceId = $r.Body.measurementId
 
 if ($deviceId) {

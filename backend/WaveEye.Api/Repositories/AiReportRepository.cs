@@ -36,8 +36,8 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
              WHERE m.user_id = @UserId
                AND m.deleted_at IS NULL
                AND m.status = 'COMPLETED'
-               AND m.created_at >= (CAST(@FromDate AS date))::timestamp AT TIME ZONE @TimeZone
-               AND m.created_at <  (CAST(@ToDate AS date) + 1)::timestamp AT TIME ZONE @TimeZone
+               AND m.measured_at >= (CAST(@FromDate AS date))::timestamp AT TIME ZONE @TimeZone
+               AND m.measured_at <  (CAST(@ToDate AS date) + 1)::timestamp AT TIME ZONE @TimeZone
             """;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         var rows = await connection.QueryAsync<MeansRow>(new CommandDefinition(sql,
@@ -62,7 +62,7 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
              WHERE m.user_id = @UserId
                AND m.deleted_at IS NULL
                AND m.status = 'COMPLETED'
-               AND (m.created_at AT TIME ZONE @TimeZone)::date = ANY(CAST(@Dates AS date[]))
+               AND (m.measured_at AT TIME ZONE @TimeZone)::date = ANY(CAST(@Dates AS date[]))
             """;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         var rows = await connection.QueryAsync<MeansRow>(new CommandDefinition(sql,

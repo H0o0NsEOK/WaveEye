@@ -23,6 +23,8 @@ public class Measurement
 
     public DateTime? DeletedAt { get; set; }
     public DateTime CreatedAt { get; set; }
+    /// <summary>측정 시각(앱이 측정을 시작한 시각, 없으면 받은 시각). 목록·날짜별 평균·AI 리포트 기준</summary>
+    public DateTime MeasuredAt { get; set; }
 }
 
 /// <summary>storage.objects에서 읽은 업로드 파일 정보</summary>
