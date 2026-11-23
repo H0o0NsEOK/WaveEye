@@ -22,5 +22,5 @@ public class ReportsController(AiReportService aiReportService) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<AiSummaryResponse>> AiSummary(AiSummaryRequest request, CancellationToken ct)
-        => Ok(await aiReportService.GetSummaryAsync(User.GetUserId(), request.From, request.To, request.Dates, request.TimeZone, ct));
+        => Ok(await aiReportService.GetSummaryAsync(User.GetUserId(), request.From, request.To, request.Dates, request.TimeZone, ct, request.WholeMonth == true));
 }

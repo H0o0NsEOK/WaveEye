@@ -19,7 +19,7 @@ public interface IAiSummaryModel
 
 /// <summary>
 /// Claude API 호출(공식 C# SDK, NuGet "Anthropic"). 설정은 재홍의 백엔드 전달서 3번과 같다:
-///   - 모델 claude-sonnet-5-5, max_tokens 400
+///   - 모델 claude-sonnet-5-5, max_tokens 1000(설정 AiReport:MaxTokens)
 ///   - thinking {"type": "between_tools"}: 이 모델에서 "생각 끄기". "disabled"는 400으로 거절된다.
 ///     C# SDK 타입에 아직 between_tools가 없어 JSON으로 직접 넣는다(Claude API 문서의 C# 방법).
 ///   - 답변은 content[0]이 아니라 type이 text인 블록만 모아 읽는다(생각 블록이 앞에 올 수 있음)

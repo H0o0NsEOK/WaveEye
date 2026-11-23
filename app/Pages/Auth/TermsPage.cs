@@ -25,7 +25,7 @@ public static class LegalTexts
     /// <summary>
     /// AI 리포트 해설 동의(AI_SUMMARY, 선택) 문구와 버전. 리포트에서 처음 AI 해설을 볼 때 팝업으로 보여 준다.
     /// 건강 관련 측정 통계를 해외(Anthropic, 미국) AI 서비스로 보내므로 받는 곳·보내는 정보·목적을 밝히고 따로 동의받는다(팀 결정 2026-11-20).
-    /// 문구를 바꾸면 버전을 올린다. 최종 문구는 PM·팀장 검토 후 확정(재홍 전달서 10번).
+    /// 문구를 바꾸면 버전을 올린다. 팀 확인 완료(2026-11-23, 이 문구 그대로).
     /// </summary>
     public const string AiSummaryVersion = "2026-11-20";
     public const string AiSummaryTitle = "AI 해설을 보려면 동의가 필요해요";

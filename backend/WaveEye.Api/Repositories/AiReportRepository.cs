@@ -17,6 +17,15 @@ public class AiSummaryRow
 /// </summary>
 public class AiReportRepository(NpgsqlDataSource dataSource)
 {
+    // 측정마다: 심박·호흡 평균, 측정 시각(사용자 시간대)의 날짜·시, 품질 양호(심박·호흡 구간이 모두 유효)
+    private const string MeansColumns = """
+        SELECT hr.mean_value AS hr_mean, rr.mean_value AS rr_mean,
+               (m.measured_at AT TIME ZONE @TimeZone)::date::timestamp AS local_day,
+               extract(hour FROM m.measured_at AT TIME ZONE @TimeZone)::int AS local_hour,
+               COALESCE(hr.total_count > 0 AND hr.valid_count = hr.total_count
+                        AND rr.total_count > 0 AND rr.valid_count = rr.total_count, false) AS good
+        """;
+
     /// <summary>
     /// 기간 안 측정마다 심박·호흡 평균(분석이 끝난 측정만: COMPLETED + SERVICE 작업 SUCCEEDED, 삭제 제외).
     /// 날짜 경계는 GetDailySummaryAsync와 같이 사용자 시간대 기준이며 from·to 둘 다 포함한다.
@@ -24,8 +33,8 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
     public async Task<IReadOnlyList<MeasurementMeans>> GetMeansAsync(
         Guid userId, DateOnly from, DateOnly to, string timeZone, CancellationToken ct)
     {
-        const string sql = """
-            SELECT hr.mean_value AS hr_mean, rr.mean_value AS rr_mean
+        const string sql = MeansColumns + """
+
               FROM public.measurements m
               JOIN public.analysis_jobs j
                 ON j.measurement_id = m.measurement_id
@@ -43,15 +52,15 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
         var rows = await connection.QueryAsync<MeansRow>(new CommandDefinition(sql,
             new { UserId = userId, FromDate = from.ToString("yyyy-MM-dd"), ToDate = to.ToString("yyyy-MM-dd"), TimeZone = timeZone },
             cancellationToken: ct));
-        return rows.Select(r => new MeasurementMeans(r.HrMean, r.RrMean)).ToList();
+        return rows.Select(r => r.ToMeans()).ToList();
     }
 
     /// <summary>고른 날짜(사용자 시간대 기준)의 측정만. 띄엄띄엄 고른 날짜용</summary>
     public async Task<IReadOnlyList<MeasurementMeans>> GetMeansForDatesAsync(
         Guid userId, IReadOnlyList<DateOnly> dates, string timeZone, CancellationToken ct)
     {
-        const string sql = """
-            SELECT hr.mean_value AS hr_mean, rr.mean_value AS rr_mean
+        const string sql = MeansColumns + """
+
               FROM public.measurements m
               JOIN public.analysis_jobs j
                 ON j.measurement_id = m.measurement_id
@@ -68,13 +77,18 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
         var rows = await connection.QueryAsync<MeansRow>(new CommandDefinition(sql,
             new { UserId = userId, Dates = dates.Select(d => d.ToString("yyyy-MM-dd")).ToArray(), TimeZone = timeZone },
             cancellationToken: ct));
-        return rows.Select(r => new MeasurementMeans(r.HrMean, r.RrMean)).ToList();
+        return rows.Select(r => r.ToMeans()).ToList();
     }
 
     private sealed class MeansRow
     {
         public decimal? HrMean { get; set; }
         public decimal? RrMean { get; set; }
+        public DateTime LocalDay { get; set; }
+        public int LocalHour { get; set; }
+        public bool Good { get; set; }
+
+        public MeasurementMeans ToMeans() => new(HrMean, RrMean, DateOnly.FromDateTime(LocalDay), LocalHour, Good);
     }
 
     /// <summary>같은 기록(입력 해시)·같은 지시문 버전으로 만든 해설이 있으면 돌려준다</summary>
