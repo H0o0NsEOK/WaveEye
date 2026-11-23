@@ -8,6 +8,10 @@ namespace WaveEye.Analysis;
 /// <param name="HrSmoothCount">화면 심박 = 최근 몇 번의 계산값의 중앙값인지</param>
 /// <param name="HrSpreadCount">심박 "퍼짐"(최댓값 - 최솟값)을 볼 최근 계산 횟수</param>
 /// <param name="HrSpreadOk">심박 퍼짐이 이 값(회/분) 이하면 안정</param>
+/// <param name="HrPickFrac">
+/// 심박 봉우리 고르기(PR #45, 2026-11-23): 가장 센 봉우리 대신, 가장 센 것의 이 비율 이상인 봉우리 중 가장 빠른 것을 쓴다.
+/// 리듬 뚜렷함(peak ratio)은 가장 센 봉우리 기준 그대로. null = 예전 방식. 재홍 UBFC 6명 평균 오차 5.32 → 4.42, 낮게 나오는 창 17% → 13%
+/// </param>
 /// <param name="HrJumpBpm">심박 점프 제한(PR #38): 새 중앙값이 화면 값과 이만큼(회/분) 넘게 다르면 바로 바꾸지 않는다. null = 끔</param>
 /// <param name="HrHoldSec">점프가 같은 방향으로 이 시간(초) 계속될 때만 화면 값을 바꾼다</param>
 /// <param name="HrRatioMin">리듬 뚜렷함이 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다. null = 끔(stream.py 기본값)</param>
@@ -24,7 +28,7 @@ namespace WaveEye.Analysis;
 /// <param name="BreathDistSec">호흡 카운터: 봉우리 사이 최소 간격(초)</param>
 public sealed record StreamOptions(
     double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 5.0,
-    double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null,
+    double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null, double? HrPickFrac = 0.7,
     double RrUpdateSec = 5.0, double RrSpreadFromWinSec = 20.0, int RrSpreadCount = 3, double RrSpreadOk = 2.0,
     double? RrLivePeakWeight = 0.0,
     double BeatF = 0.7, double BeatDistMinSec = 0.3, double BeatDistMaxSec = 1.2, double BeatProm = 0.05, double BeatLowHz = 0.7, double BeatHighHz = 3.0,
@@ -50,8 +54,17 @@ public sealed record StreamOptions(
 /// <param name="RrWindowSec">지금 보여 주는 호흡 값을 계산한 창 길이(초)</param>
 /// <param name="HrMedian">점프 제한 전 중앙값(로그용, 화면 값과 다르면 제한 중)</param>
 /// <param name="HrHeld">점프 제한으로 화면 심박을 직전 값에 붙잡아 둔 상태인지(로그용)</param>
+/// <param name="HrIssue">이번 계산의 심박 문제 코드(<see cref="MeasurementIssue"/>, 없으면 null). stream.py 이벤트의 hr.issue</param>
+/// <param name="RrIssue">이번 계산의 호흡 문제 코드. stream.py 이벤트의 rr.issue</param>
 public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Breaths, double? HrSpread, double? RrSpread, double? RrWindowSec,
-    double? HrMedian = null, bool HrHeld = false);
+    double? HrMedian = null, bool HrHeld = false, string? HrIssue = null, string? RrIssue = null);
+
+/// <summary>
+/// 측정 중 나온 문제 코드 요약(stream.py finish()의 issues, PR #44). Main = 마지막 상태에서 가장 심각한 문제(없으면 null),
+/// Counts = 문제가 나온 횟수(1초에 한 번 세므로 대략 초 수, 로그·분석용). 마지막에 회복하면 Main은 null이고 횟수는 남는다.
+/// </summary>
+public sealed record StreamIssues(string? Main, string? LastHr, string? LastRr,
+    IReadOnlyDictionary<string, int> HrCounts, IReadOnlyDictionary<string, int> RrCounts);
 
 /// <summary>
 /// 측정 중 실시간 심박수·호흡수 — 재홍의 스트리밍 엔진(ai/engine/stream.py, PR #33) C# 이식.
@@ -59,6 +72,7 @@ public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Br
 ///
 /// 규칙(stream.py와 같음)
 ///   - 심박: 최근 10초 창, 9.5초부터 1초마다 계산(POS). 화면 값 = 최근 5번 계산값의 중앙값.
+///           계산값은 센 봉우리(가장 센 것의 70% 이상) 중 가장 빠른 것(PR #45, <see cref="StreamOptions.HrPickFrac"/>).
 ///           단, 중앙값이 화면 값과 15회/분 넘게 다르면 같은 방향으로 5초 계속될 때만 바꾼다(<see cref="HrDisplay"/>, PR #38, 2026-11-20).
 ///           최근 5번의 퍼짐이 5회/분 이하면 "안정"(진한 숫자), 아니면 흐린 숫자("추정 중").
 ///   - 호흡: 13초 첫 값(창 13초) → 15초(창 15초) → 20·25초(창 20초) → 30초(창 30초). 사이에는 마지막 값을 유지.
@@ -66,6 +80,8 @@ public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Br
 ///           대역·범위는 엔진 설정(0.12~0.5Hz, 8~28)과 같고, 최고점 가중만 0으로 쓴다(PR #42, <see cref="StreamOptions.RrLivePeakWeight"/>).
 ///           창 20초 미만은 "대략"(흐린 숫자), 20초 이상에서 최근 3번의 퍼짐이 2회/분 이하면 진한 숫자.
 ///   - 리듬 뚜렷함·허용 범위로 숫자를 숨기지 않는다(stream.py: "VALID 판정은 쓰지 않는다"). 판정 결과는 로그(Reason)로만 남긴다.
+///   - 문제 코드(PR #44): 1초마다 심박·호흡의 문제(<see cref="MeasurementIssue"/>: 계산 실패·범위 밖·리듬 약함·흔들림, 앱은 가슴 상자도)를 정하고
+///     마지막 값과 횟수를 모은다(<see cref="FinalIssues"/>). 화면 숫자에는 영향 없음.
 ///   - 박동 수·호흡 수 카운터: 측정 시작부터의 신호에서 봉우리를 센다(앞쪽만 보는 필터라 지난 결과가 거의 바뀌지 않음).
 ///
 /// 휴대폰에 맞춘 점(stream.py와 다른 곳)
@@ -92,6 +108,8 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
     private double? _nextRr;
     private double? _beatFromSec;
     private int _beats, _breaths;
+    private string? _issueHr, _issueRr;
+    private readonly Dictionary<string, int> _issueCountHr = new(), _issueCountRr = new();
 
     public StreamOptions Options => _opt;
 
@@ -103,16 +121,17 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
     {
         var waitHr = LiveValue.Collecting(_opt.HrWinSec - elapsedSec);
         var waitRr = LiveValue.Collecting(_opt.RrFirstSec - elapsedSec);
-        if (all is null || all.FrameCount < 3) return new(waitHr, waitRr, _beats, _breaths, null, null, null);
+        if (all is null || all.FrameCount < 3) { NoteIssue(null, null); return new(waitHr, waitRr, _beats, _breaths, null, null, null); }
         var times = all.TimesSec();
         double span = times[^1];
-        if (!(span > 0)) return new(waitHr, waitRr, _beats, _breaths, null, null, null);
+        if (!(span > 0)) { NoteIssue(null, null); return new(waitHr, waitRr, _beats, _breaths, null, null, null); }
         double fps = (all.FrameCount - 1) / span;
 
         // ---- 심박: 10초가 차면 1초마다
         LiveValue hr;
         double? hrSpread = null, hrMedian = null;
         bool hrHeld = false;
+        string? hrIssue = null, rrIssue = null;   // stream.py와 같음: 아직 모으는 중이면 문제 아님
         if (elapsedSec < _opt.HrWinSec - 0.5)
         {
             hr = waitHr;
@@ -123,6 +142,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
             if (est?.Rate is not { } raw)
             {
                 hr = LiveValue.Unclear(HoldReason.AnalysisError);
+                hrIssue = MeasurementIssue.AnalysisError;
             }
             else
             {
@@ -133,6 +153,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
                 if (d.Bpm is not { } shown)
                 {
                     hr = LiveValue.Unclear(HoldReason.LowPeriodicity);
+                    hrIssue = MeasurementIssue.LowPeriodicity;
                 }
                 else
                 {
@@ -140,7 +161,10 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
                     hrMedian = d.Median;
                     hrHeld = d.Held;
                     bool stable = hrSpread <= _opt.HrSpreadOk;
-                    hr = (stable ? LiveValue.Of(shown, raw) : LiveValue.PreviewOf(shown, raw)) with { Ratio = est.PeakRatio, Reason = JudgeReason(est, _cfg.Hr) };
+                    string? why = JudgeReason(est, _cfg.Hr);
+                    hr = (stable ? LiveValue.Of(shown, raw) : LiveValue.PreviewOf(shown, raw)) with { Ratio = est.PeakRatio, Reason = why };
+                    // 퍼짐이 아직 없으면(5번 전) 흔들림은 판단하지 않는다(stream.py stable = None)
+                    hrIssue = MeasurementIssue.Of(raw, why, hrSpread is null ? null : stable, _cfg.Hr);
                 }
             }
         }
@@ -178,10 +202,12 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
             if (_rrRoiLost)
             {
                 rr = LiveValue.Unclear(HoldReason.RoiLost);
+                rrIssue = MeasurementIssue.NoChest;
             }
             else if (_rrLast is not { } last)
             {
                 rr = LiveValue.Unclear(HoldReason.AnalysisError);
+                rrIssue = MeasurementIssue.AnalysisError;
             }
             else
             {
@@ -189,12 +215,27 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
                 rrSpread = last.Win >= _opt.RrSpreadFromWinSec ? Spread(_rrHist, _opt.RrSpreadCount) : null;
                 bool stable = rrSpread <= _opt.RrSpreadOk;
                 rr = (stable ? LiveValue.Of(last.Value, last.Value) : LiveValue.PreviewOf(last.Value, last.Value)) with { Ratio = last.Ratio, Reason = last.Reason };
+                rrIssue = MeasurementIssue.Of(last.Value, last.Reason, rrSpread is null ? null : stable, RrLive);
             }
         }
 
+        NoteIssue(hrIssue, rrIssue);
         UpdateCounters(all, times, fps);
-        return new StreamReading(hr, rr, _beats, _breaths, hrSpread, rrSpread, rrWin, hrMedian, hrHeld);
+        return new StreamReading(hr, rr, _beats, _breaths, hrSpread, rrSpread, rrWin, hrMedian, hrHeld, hrIssue, rrIssue);
     }
+
+    /// <summary>이번 계산의 문제 코드를 기록한다(마지막 값, 횟수). stream.py _note_issue</summary>
+    private void NoteIssue(string? hr, string? rr)
+    {
+        _issueHr = hr;
+        _issueRr = rr;
+        if (hr is not null) _issueCountHr[hr] = _issueCountHr.GetValueOrDefault(hr) + 1;
+        if (rr is not null) _issueCountRr[rr] = _issueCountRr.GetValueOrDefault(rr) + 1;
+    }
+
+    /// <summary>측정 끝에 부른다: 문제 코드 요약(stream.py finish()["issues"]). 결과 화면 안내는 최종 구간으로 정하고(<see cref="MeasurementGuide"/>), 이것은 로그·분석용</summary>
+    public StreamIssues FinalIssues() => new(MeasurementIssue.Worse(_issueHr, _issueRr), _issueHr, _issueRr,
+        new Dictionary<string, int>(_issueCountHr), new Dictionary<string, int>(_issueCountRr));
 
     /// <summary>
     /// 박동·호흡 카운터(stream.py _update_signals). 측정 시작부터의 신호로 매번 처음부터 다시 세고, 줄어들지는 않게 한다.
@@ -239,7 +280,11 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         try
         {
             var rgb = Resampler.ToUniform(new ArraySegment<double>(times, i0, count), new ArraySegment<Rgb>(data.Rgb, i0, count), fps);
-            return RateEstimator.Run(Pos.Compute(rgb, fps), fps, _cfg.Hr);
+            var est = RateEstimator.Run(Pos.Compute(rgb, fps), fps, _cfg.Hr);
+            // stream.py와 같음: 값은 센 봉우리 중 가장 빠른 것으로 바꾸고, 뚜렷함은 그대로(판정은 바꾼 값으로)
+            if (_opt.HrPickFrac is { } frac && est.Rate is { } r && double.IsFinite(r) && RateEstimator.HighPeakRate(est, frac) is { } high)
+                est = est with { Rate = high, PeakFreqHz = high / 60.0 };
+            return est;
         }
         catch (Exception)
         {
