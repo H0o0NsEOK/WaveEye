@@ -50,11 +50,25 @@ public class AiReportService(
         var tz = ValidatePeriod(sorted[0], sorted[^1], timeZone, MaxDatesSpanDays);
         await EnsureConsentAsync(userId, ct);
         var current = await repository.GetMeansForDatesAsync(userId, sorted, tz, ct);
-        // 띄엄띄엄 고른 날짜에는 "같은 기간"이 없어 비교하지 않는다
+        // 사용자는 보통 기록이 있는 날(점 찍힌 날)만 누른다. 사이에 빠진 날에 기록이 하나도 없으면
+        // 이어서 고른 것과 결과가 같으므로 기간으로 처리한다(직전 같은 기간과 비교, 저장된 해설 공유). 2026-11-23
+        if (sorted[^1].DayNumber - sorted[0].DayNumber + 1 <= MaxDays)
+        {
+            var whole = await repository.GetMeansAsync(userId, sorted[0], sorted[^1], tz, ct);
+            if (GapsAreEmpty(current.Count, whole.Count))
+                return await GetSummaryAsync(userId, sorted[0], sorted[^1], timeZone, ct, wholeMonth);
+        }
+        // 빠진 날에 기록이 있으면(그 측정은 빼고 해설) "같은 기간"이 없어 비교하지 않는다
         var input = AiReportRules.BuildInput(current, null, PeriodKinds.Selected, AiReportRules.FormatPeriod(sorted[0], sorted[^1]));
         var datesKey = string.Join(",", sorted.Select(d => d.ToString("yyyy-MM-dd")));
         return await SummarizeAsync(userId, sorted[0], sorted[^1], input, AiReportRules.Hash(sorted[0], sorted[^1], input, datesKey), ct);
     }
+
+    /// <summary>
+    /// 고른 날짜의 측정 수가 첫날~마지막 날 전체의 측정 수와 같으면 빠진 날에는 기록이 없다.
+    /// 두 조회는 날짜 조건만 다르고 나머지 조건(분석 완료·삭제 제외)이 같아서, 수가 같으면 같은 측정들이다.
+    /// </summary>
+    internal static bool GapsAreEmpty(int pickedCount, int rangeCount) => pickedCount == rangeCount;
 
     /// <summary>띄엄띄엄 고른 날짜는 최대 92개, 첫날~마지막 날은 1년 안</summary>
     public const int MaxDatesSpanDays = 366;

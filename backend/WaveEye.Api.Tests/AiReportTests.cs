@@ -343,6 +343,15 @@ public class AiReportTests
     }
 
     [Fact]
+    public void 빠진_날에_기록이_없으면_이어서_고른_것으로_본다()
+    {
+        // 2026-11-23 실기기: 기록이 있는 19·20·23일만 고름(19~23일 전체도 22건) → 이어진 기간처럼 14~18일과 비교
+        Assert.True(AiReportService.GapsAreEmpty(22, 22));
+        // 21일에 기록 3건이 있는데 고르지 않음 → 띄엄띄엄 고른 날짜(그 측정은 빼고 해설, 비교 없음)
+        Assert.False(AiReportService.GapsAreEmpty(22, 25));
+    }
+
+    [Fact]
     public void 띄엄띄엄_고른_날짜는_같은_숫자여도_기간과_다른_해시()
     {
         var range = AiReportRules.Hash(D(10), D(17), Sample);
