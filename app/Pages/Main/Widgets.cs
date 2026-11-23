@@ -48,10 +48,12 @@ public static class Widgets
             var (valid, total) = Counts(record, heart);
             if (showStability && value.HasValue && total > 0)
             {
-                stack.Add(StabilityView(valid, total));
-                // 구간은 모두 유효해도 값끼리 많이 다르면(결과 안내 UNSTABLE) 안정도 "높음"만 보고 믿지 않도록 한 줄 덧붙인다
+                // 구간은 모두 유효해도 값끼리 많이 다르면(결과 안내 UNSTABLE) 안정도를 주황으로 그리고 한 줄 덧붙인다
+                // ("높음"을 파란색으로 보여 주면 아래 안내 카드와 엇갈려 보였음, 2026-11-23)
                 var sg = heart ? record.Guide?.Hr : record.Guide?.Rr;
-                if (sg is { Issue: WaveEye.Analysis.MeasurementIssue.Unstable }) { stack.Add(Ui.Gap(4)); stack.Add(Ui.Text("구간마다 값이 달랐어요", 11, C.Amber, true)); }
+                bool shaky = sg is { Issue: WaveEye.Analysis.MeasurementIssue.Unstable };
+                stack.Add(StabilityView(valid, total, shaky));
+                if (shaky) { stack.Add(Ui.Gap(4)); stack.Add(Ui.Text("구간마다 값이 달랐어요", 11, C.Amber, true)); }
             }
             else stack.Add(value.HasValue ? Ui.StatusDot(okStatus, C.Teal) : Ui.StatusDot("신호 부족", C.Amber));
         }
@@ -85,11 +87,11 @@ public static class Widgets
 
     static string Word(Stability s) => s switch { Stability.High => "높음", Stability.Medium => "보통", _ => "낮음" };
 
-    /// <summary>●●○ 측정 안정도 보통 / 구간 3개 중 2개 유효</summary>
-    public static View StabilityView(int valid, int total)
+    /// <summary>●●○ 측정 안정도 보통 / 구간 3개 중 2개 유효. shaky = 구간 값이 서로 많이 달라 주황으로 그림</summary>
+    public static View StabilityView(int valid, int total, bool shaky = false)
     {
         var level = Level(valid, total);
-        var color = level == Stability.Low ? C.Amber : C.Teal;
+        var color = level == Stability.Low || shaky ? C.Amber : C.Teal;
         var dots = new HorizontalStackLayout { Spacing = 3, VerticalOptions = LayoutOptions.Center };
         for (int i = 0; i < Math.Min(total, 6); i++)
         {

@@ -22,7 +22,7 @@ public sealed class RecordDetailPage : WePage
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Text($"{record.MeasuredAt:yyyy.MM.dd} · {record.MeasuredAt:HH:mm}", 16, C.Ink, true), Ui.Gap(14),
             metrics, stabilityNotes,
-            Ui.Gap(14), quality, Ui.Gap(12), signal, Ui.Gap(16),
+            quality, Ui.Gap(12), signal, Ui.Gap(16),
             Ui.Body("의료 진단이 아닌 카메라 기반 추정 기록입니다. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
         // 한 줄에 [삭제(빨강)] [추이 분석 보기(파랑)]를 반씩. 약관("사용자가 삭제하거나 탈퇴할 때까지 보관")대로 저장한 기록도 지울 수 있게(2026-11-19)
@@ -67,13 +67,14 @@ public sealed class RecordDetailPage : WePage
         if (record.HasSegmentCounts) { notes.Add(Ui.Gap(10)); notes.Add(Widgets.StabilityCaption()); }
         stabilityNotes.Content = notes;
 
-        // 결과 안내가 있으면(정확하지 않을 수 있음) "품질 양호" 카드가 안내와 엇갈리지 않게 문구를 바꾼다
-        bool caution = record.Guide is { Level: not WaveEye.Analysis.GuideLevel.Ok };
-        string title = caution ? "측정 품질 확인 필요" : record.QualityGood ? "측정 품질 양호 · 유효 기록" : "일부 구간 판단 보류";
-        quality.Content = Ui.Card(Ui.V(6,
-                Ui.H(8, Icons.Get(caution ? "info" : "check-circle", 22, caution ? C.Amber : C.Teal), Ui.Text(title, 15, caution ? C.Amber : C.Teal, true)),
+        // 결과 안내 카드가 있으면 "품질" 카드는 숨긴다(주황 카드 두 개가 같은 말을 반복했음, 2026-11-23).
+        // 간격까지 함께 숨기도록 카드와 위 간격을 한 상자에 넣어 상자째 비운다
+        bool hasGuide = record.Guide is { Level: not WaveEye.Analysis.GuideLevel.Ok };
+        quality.Content = hasGuide ? null : Ui.V(0, Ui.Gap(14), Ui.Card(Ui.V(6,
+                Ui.H(8, Icons.Get("check-circle", 22, C.Teal), Ui.Text(record.QualityGood ? "측정 품질 양호 · 유효 기록" : "일부 구간 판단 보류", 15, C.Teal, true)),
                 Ui.Text("유효 여부는 측정 품질을 뜻해요. 건강 상태에 대한 정상·비정상 판정이 아니에요.", 12, C.Body, false, 1.5)),
-            caution ? C.AmberBg : C.Mint, Colors.Transparent, 18, new Thickness(20, 16));
+            C.Mint, Colors.Transparent, 18, new Thickness(20, 16)));
+        quality.IsVisible = !hasGuide;
     }
 
     /// <summary>
