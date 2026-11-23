@@ -18,7 +18,9 @@ public static class RateEstimator
         double PeakRatio,        // 0~1, 클수록 리듬이 뚜렷함
         double? PeakFreqHz,
         double[] Filtered,
-        double[] FilterB, double[] FilterA);
+        double[] FilterB, double[] FilterA,
+        double[]? Freqs = null,  // 대역 안 주파수(Hz)
+        double[]? Power = null); // 그 주파수의 힘(가중 전). 실시간 심박 봉우리 고르기(HighPeakRate)에 쓴다
 
     // 2π·j/16384의 cos·sin을 미리 계산해 둔 표(주파수 분석을 빠르고 정확하게)
     private static readonly Lazy<(double[] Cos, double[] Sin)> Twiddle = new(() =>
@@ -77,6 +79,8 @@ public static class RateEstimator
         }
 
         var pm = power.ToArray();
+        var fr = freqs.ToArray();
+        var raw = power.ToArray();
         if (!(NumPyMath.PairwiseSum(pm) > 0)) return new Estimate(null, 0.0, null, filtered, b, a);
 
         // (engine-0.2) 힘을 주파수^PeakWeight로 나눈다. 엔진과 같은 순서: 힘이 0인지 먼저 본 뒤 가중 →
@@ -94,6 +98,23 @@ public static class RateEstimator
         for (int i = 0; i < pm.Length; i++)
             if (Math.Abs(freqs[i] - fpk) <= p.PeakWidthHz) near.Add(pm[i]);
         double ratio = NumPyMath.PairwiseSum(near.ToArray()) / total;
-        return new Estimate(fpk * 60.0, ratio, fpk, filtered, b, a);
+        return new Estimate(fpk * 60.0, ratio, fpk, filtered, b, a, fr, raw);
+    }
+
+    /// <summary>
+    /// 센 봉우리 중 가장 빠른 것(분당). 재홍 stream.py _pick_high_peak(PR #45, 2026-11-23)와 같은 규칙:
+    /// 같은 스펙트럼에서 "양옆보다 크고(오른쪽과 같아도 됨) 가장 센 힘의 frac배 이상"인 봉우리 중 주파수가 가장 높은 것.
+    /// 봉우리가 없거나 스펙트럼이 없으면 null(그대로 가장 센 봉우리를 쓴다).
+    /// 왜: 심박이 실제보다 낮게(절반 쪽 봉우리로) 나오는 창을 줄인다. 재홍 UBFC 6명: 평균 오차 5.32 → 4.42.
+    /// </summary>
+    public static double? HighPeakRate(Estimate est, double frac)
+    {
+        if (est.Freqs is not { } fm || est.Power is not { } pm || pm.Length < 3) return null;
+        double max = pm.Max();
+        if (!(max > 0)) return null;
+        int pick = -1;
+        for (int i = 1; i < pm.Length - 1; i++)
+            if (pm[i] > pm[i - 1] && pm[i] >= pm[i + 1] && pm[i] >= frac * max) pick = i;   // 뒤로 갈수록 높은 주파수 → 마지막 것
+        return pick < 0 ? null : fm[pick] * 60.0;
     }
 }

@@ -28,6 +28,10 @@ CFG = {
     # 표시값 보호 (None = 끔). jump_bpm: 새 중앙값이 표시값과 이만큼 넘게 다르면 바로 바꾸지 않고,
     # 같은 방향으로 hold_sec 초 계속 유지될 때만 바꾼다. ratio_min: peak_ratio 가 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다.
     "hr_gate": {"jump_bpm": 15.0, "hold_sec": 5.0, "ratio_min": None},
+    # 실시간 호흡은 움직임을 누적합(위치 신호)해서 쓴다. 누적합은 이미 저주파가 커지므로 peak_weight(주파수로 나눔)를
+    # 또 걸면 대역 아래쪽 가장자리(분당 7~10)로 쏠린다. VRWi 4명(실제 앱 설정 0.12~0.5Hz, 8~28): 20초 오차 0.96 -> 0.36.
+    # None 이면 cfg["rr"]["peak_weight"] 를 그대로 쓴다. 서버 최종 분석(누적하지 않은 신호)은 이 값과 무관.
+    "rr_live_peak_weight": 0.0,
     "spread_n": 5,            # 퍼짐 계산에 쓰는 최근 추정값 개수
     "hr_spread_ok": 5.0,      # bpm
     "rr_spread_ok": 2.0,      # 회/분 (창 20초 이상에서만 의미)
@@ -39,9 +43,12 @@ CFG = {
     # 심박 카운터: 박동 사이 최소 간격 = f x 박동 주기(스펙트럼 심박 기준). 고정 0.30초는 낮은 심박에서 2배로 세서 폐기.
     "beat": {"f": 0.7, "dist_min": 0.3, "dist_max": 1.2, "prom": 0.05, "lo": 0.7, "hi": 3.0},
     "breath": {"dist_s": 1.5, "prom": 0.3, "lo": 0.1, "hi": 0.7},     # 호흡 카운터 (VRWi 4명, 튜닝 효과 없어 기준값)
+    # 심박 봉우리 선택: 가장 센 봉우리가 아니라, 최대의 frac 이상인 봉우리 중 가장 높은 주파수를 고른다.
+    # UBFC 6명 MAE 5.32 -> 4.42, 낮게 나오는 창 17% -> 13% (낮은 심박 영상 5개는 변화 없음). None 이면 기존 방식.
+    "hr_pick": {"frac": 0.7},
     "hr": {"band": [0.7, 3.0], "bpm_range": [40, 180], "peak_width": 0.15, "peak_ratio_min": 0.25},
-    # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래는 임시 기본값)
-    "rr": {"band": [0.1, 0.7], "bpm_range": [6, 40], "peak_width": 0.05, "peak_ratio_min": 0.25},
+    # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래 기본값은 앱 C# 설정과 같은 값: 대역 0.12~0.5Hz, 8~28, peak_weight 1.0)
+    "rr": {"band": [0.12, 0.5], "bpm_range": [8, 28], "peak_width": 0.05, "peak_ratio_min": 0.25, "peak_weight": 1.0},
 }
 
 
@@ -62,6 +69,21 @@ def _estimate_fb(sig, fs, p):
     return float(fpk * 60.0), ratio
 
 
+def _pick_high_peak(sig, fs, p, frac):
+    """스펙트럼에서 최대의 frac 이상인 봉우리 중 가장 높은 주파수(bpm). 봉우리가 없으면 None."""
+    arr = np.asarray(sig, dtype=np.float64).flatten()
+    lo, hi = p["band"]
+    b, a = butter(3, [lo / (fs / 2), hi / (fs / 2)], btype="band")
+    x = filtfilt(b, a, arr - np.mean(arr))
+    f, pw = periodogram(x, fs=fs, nfft=16384)
+    m = (f >= lo) & (f <= hi)
+    fm, pm = f[m], pw[m]
+    if pm.size < 3 or pm.max() <= 0:
+        return None
+    pk = [i for i in range(1, len(pm) - 1) if pm[i] > pm[i - 1] and pm[i] >= pm[i + 1] and pm[i] >= frac * pm.max()]
+    return float(fm[max(pk)] * 60.0) if pk else None
+
+
 def _judge_fb(bpm, ratio, p):
     if bpm is None or not np.isfinite(bpm):
         return "HOLD", "ANALYSIS_ERROR"
@@ -71,6 +93,24 @@ def _judge_fb(bpm, ratio, p):
     if not (lo <= bpm <= hi):
         return "HOLD", "OUT_OF_RANGE"
     return "VALID", None
+
+
+# 사용자에게 알릴 문제 코드. 여러 개가 겹치면 앞쪽(심각한 것)을 먼저 고른다 (안내 문구표 4장과 같은 순서).
+ISSUE_ORDER = ["NO_FACE", "ANALYSIS_ERROR", "OUT_OF_RANGE", "LOW_PERIODICITY", "UNSTABLE"]
+
+
+def _issue(bpm, why, stable, p):
+    """이번 계산의 문제 코드. 없으면 None. (범위 밖을 리듬 약함보다 먼저 본다)"""
+    if bpm is None or not np.isfinite(bpm):
+        return "ANALYSIS_ERROR"
+    lo, hi = p["bpm_range"]
+    if not (lo <= bpm <= hi):
+        return "OUT_OF_RANGE"
+    if why == "LOW_PERIODICITY":
+        return "LOW_PERIODICITY"
+    if stable is False:
+        return "UNSTABLE"
+    return None
 
 
 def _pos_fb(frames, fs):
@@ -210,6 +250,8 @@ class StreamEngine:
         self._next_emit = 1.0
         self._next_rr = None
         self.hr_hist, self.rr_hist = [], []
+        self.issue_last = {"hr": None, "rr": None}       # 가장 최근 문제 코드
+        self.issue_counts = {"hr": {}, "rr": {}}         # 측정 중 문제가 나온 초 수 (로그·분석용)
         g = self.cfg.get("hr_gate") or {}
         self.hr_disp = HrDisplay(self.cfg["hr_smooth_n"], g.get("jump_bpm"), g.get("hold_sec", 5.0), g.get("ratio_min"))
         self.hr_all = []
@@ -240,14 +282,29 @@ class StreamEngine:
             self._next_emit += self.cfg["hr_update_sec"]
         return out
 
+    def _note_issue(self, ev):
+        """이번 초의 문제 코드를 기록한다 (마지막 값, 초 단위 횟수)."""
+        for k in ("hr", "rr"):
+            iss = (ev.get(k) or {}).get("issue")
+            self.issue_last[k] = iss
+            if iss:
+                self.issue_counts[k][iss] = self.issue_counts[k].get(iss, 0) + 1
+
     def finish(self):
         """측정 종료 시 요약 (잠정: HR = 10초 이후 추정값의 중앙값, RR = 마지막 값)."""
         hr = float(np.median(self.hr_all)) if self.hr_all else None   # 잠정: 10초 이후 원시 추정값의 중앙값
         return {"hr_bpm": None if hr is None else round(hr, 1),
                 "rr_per_min": None if self.rr_last is None else round(self.rr_last["value"], 1),
                 "rr_window_sec": None if self.rr_last is None else self.rr_last["win"],
+                "issues": self._final_issues(),
                 "face_box": self.face_box, "frames": self.n_frames,
                 "wave": self._final_waves()}
+
+    def _final_issues(self):
+        """결과 화면용: main = 마지막 상태에서 가장 심각한 문제 하나(없으면 None). counts 는 초 단위 횟수(로그·분석용)."""
+        last = [v for v in self.issue_last.values() if v]
+        main = min(last, key=ISSUE_ORDER.index) if last else None
+        return {"main": main, "last": dict(self.issue_last), "counts": {k: dict(v) for k, v in self.issue_counts.items()}}
 
     # ------------------------------------------------------------------ 내부
     def _shrink(self, f):
@@ -343,6 +400,11 @@ class StreamEngine:
         face = np.asarray(list(self.FACE)[i0:], dtype=np.float32)
         bvp = self._pos(face, fps)
         bpm, ratio = self._est(bvp, fps, self.cfg["hr"])
+        pick = self.cfg.get("hr_pick")
+        if pick and bpm is not None and np.isfinite(bpm):
+            hb = _pick_high_peak(bvp, fps, self.cfg["hr"], pick["frac"])
+            if hb is not None:
+                bpm = hb                 # 주기성(ratio) 판단은 가장 센 봉우리 기준 그대로 둔다
         st, why = self._jdg(bpm, ratio, self.cfg["hr"])
         return {"bpm": bpm, "ratio": ratio, "status": st, "why": why}
 
@@ -353,8 +415,11 @@ class StreamEngine:
         i0, fps = w
         flow = np.asarray(list(self.FLOW)[i0 + 1:], dtype=np.float64)   # 첫 값(0)은 제외
         sig = np.cumsum(flow)           # 세로 이동량 누적 → 가슴 위치 신호
-        bpm, ratio = self._est(sig, fps, self.cfg["rr"])
-        st, why = self._jdg(bpm, ratio, self.cfg["rr"])
+        p = dict(self.cfg["rr"])
+        if self.cfg.get("rr_live_peak_weight") is not None:
+            p["peak_weight"] = self.cfg["rr_live_peak_weight"]       # 누적합 신호용 (위 설정 설명 참고)
+        bpm, ratio = self._est(sig, fps, p)
+        st, why = self._jdg(bpm, ratio, p)
         return {"bpm": bpm, "ratio": ratio, "status": st, "why": why}
 
     def _update_signals(self, ev):
@@ -445,8 +510,10 @@ class StreamEngine:
         ev = {"t": sec, "state": self.state, "hr": None, "rr": None, "beats": 0, "breaths": 0, "wave": None}
         c = self.cfg
         if self.state != "RUNNING":
-            ev.update(hr={"state": "NO_FACE" if self.state == "NO_FACE" else "MEASURING", "ready_in": max(0.0, c["hr_win_sec"] - sec)},
-                      rr={"state": "NO_FACE" if self.state == "NO_FACE" else "MEASURING", "ready_in": max(0.0, c["rr_wins_sec"][0] - sec)})
+            nf = self.state == "NO_FACE"
+            ev.update(hr={"state": "NO_FACE" if nf else "MEASURING", "ready_in": max(0.0, c["hr_win_sec"] - sec), "issue": "NO_FACE" if nf else None},
+                      rr={"state": "NO_FACE" if nf else "MEASURING", "ready_in": max(0.0, c["rr_wins_sec"][0] - sec), "issue": "NO_FACE" if nf else None})
+            self._note_issue(ev)
             return ev
         elapsed = t_now - self.run_start if self.run_start is not None else 0.0
 
@@ -456,20 +523,21 @@ class StreamEngine:
         else:
             r = self._estimate_hr()
             if r is None or r["bpm"] is None:
-                ev["hr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR"}
+                ev["hr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR", "issue": "ANALYSIS_ERROR"}
             else:
                 d = self.hr_disp.update(sec, r["bpm"], r["ratio"])
                 self.hr_all.append(r["bpm"])
                 if not d["excluded"]:
                     self.hr_hist.append(r["bpm"])
                 if d["bpm"] is None:
-                    ev["hr"] = {"state": "HOLD", "reason": "LOW_PERIODICITY"}
+                    ev["hr"] = {"state": "HOLD", "reason": "LOW_PERIODICITY", "issue": "LOW_PERIODICITY"}
                 else:
                     sp = self._spread(self.hr_hist, c["spread_n"])
                     ev["hr"] = {"state": "LIVE", "bpm": round(d["bpm"], 1), "bpm_med": round(d["med"], 1), "bpm_raw": round(r["bpm"], 1),
                                 "peak_ratio": round(r["ratio"], 3), "held": d["held"], "excluded": d["excluded"],
-                                "engine_status": r["status"], "spread": None if sp is None else round(sp, 1),
+                                "engine_status": r["status"], "why": r["why"], "spread": None if sp is None else round(sp, 1),
                                 "stable": None if sp is None else sp <= c["hr_spread_ok"]}
+                    ev["hr"]["issue"] = _issue(r["bpm"], r["why"], ev["hr"]["stable"], c["hr"])
 
         # ---- RR: 13초 첫 값, 15초, 이후 5초마다, 창은 가능한 가장 긴 것
         if elapsed + 1e-6 < c["rr_wins_sec"][0] - 0.5:
@@ -486,9 +554,9 @@ class StreamEngine:
                 r = self._estimate_rr(win)
                 if r and r["bpm"] is not None:
                     self.rr_hist.append(r["bpm"])
-                    self.rr_last = {"value": r["bpm"], "win": win, "ratio": r["ratio"], "t": sec}
+                    self.rr_last = {"value": r["bpm"], "win": win, "ratio": r["ratio"], "t": sec, "why": r["why"]}
             if self.rr_last is None:
-                ev["rr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR"}
+                ev["rr"] = {"state": "HOLD", "reason": "ANALYSIS_ERROR", "issue": "ANALYSIS_ERROR"}
             else:
                 win = self.rr_last["win"]
                 st = "APPROX" if win < 20 else ("ESTIMATING" if win < c["rr_wins_sec"][-1] else "FINAL")
@@ -496,7 +564,9 @@ class StreamEngine:
                 ev["rr"] = {"state": st, "per_min": round(self.rr_last["value"], 1), "window_sec": win,
                             "peak_ratio": round(self.rr_last["ratio"], 3),
                             "spread": None if sp is None else round(sp, 1),
-                            "stable": None if sp is None else sp <= c["rr_spread_ok"]}
+                            "stable": None if sp is None else sp <= c["rr_spread_ok"], "why": self.rr_last["why"]}
+                ev["rr"]["issue"] = _issue(self.rr_last["value"], self.rr_last["why"], ev["rr"]["stable"], c["rr"])
+        self._note_issue(ev)
         if c["counters"] or c["waves"]:
             self._update_signals(ev)
         return ev

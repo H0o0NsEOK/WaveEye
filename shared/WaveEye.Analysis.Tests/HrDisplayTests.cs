@@ -48,4 +48,42 @@ public class HrDisplayTests
         Assert.True(h.Update(10, 130, 0.1).Excluded);
         Assert.Equal(72, h.Update(11, 72, 0.5).Bpm);
     }
+
+}
+
+/// <summary>심박 봉우리 고르기 — 재홍 ai/engine/test_hr_pick.py와 같은 입력·기대값(PR #45)</summary>
+public class HrHighPeakTests
+{
+    private static double? Pick(Func<double, double> wave)
+    {
+        const double fs = 30.0;
+        var x = Enumerable.Range(0, 300).Select(i => wave(i / fs)).ToArray();   // 10초
+        return RateEstimator.HighPeakRate(RateEstimator.Run(x, fs, OnDeviceEngine.Config.Hr), 0.7);
+    }
+
+    private static double S(double bpm, double t) => Math.Sin(2 * Math.PI * (bpm / 60) * t);
+
+    [Fact]
+    public void 두_번째_봉우리가_70퍼센트_이상이면_더_빠른_쪽()
+    {
+        Assert.InRange(Pick(t => S(88, t) + 0.9 * S(107, t))!.Value, 104, 110);   // 파워 0.81배 → 107
+    }
+
+    [Fact]
+    public void 기준에_못_미치면_센_쪽_그대로()
+    {
+        Assert.InRange(Pick(t => S(88, t) + 0.5 * S(107, t))!.Value, 85, 91);     // 파워 0.25배 → 88
+    }
+
+    [Fact]
+    public void 봉우리가_하나면_그_값()
+    {
+        Assert.InRange(Pick(t => S(55, t))!.Value, 52, 58);
+    }
+
+    [Fact]
+    public void 실시간_엔진은_기본으로_켜져_있다()
+    {
+        Assert.Equal(0.7, StreamOptions.Default.HrPickFrac);
+    }
 }

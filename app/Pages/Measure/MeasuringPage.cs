@@ -271,7 +271,7 @@ public sealed class MeasuringPage : WePage
         };
         static string F(double? x) => x is { } v ? v.ToString("0.0") : "-";
         global::Android.Util.Log.Info("WaveEye/live",
-            $"{elapsed:0.0}초: 심박 {S(r.Hr)} 중앙 {F(r.HrMedian)}{(r.HrHeld ? " 제한중" : "")} 퍼짐 {F(r.HrSpread)} · 호흡 {S(r.Rr)} 창 {F(r.RrWindowSec)} 퍼짐 {F(r.RrSpread)} · 박동 {r.Beats} · 숨 {r.Breaths} · 계산 {ms}ms");
+            $"{elapsed:0.0}초: 심박 {S(r.Hr)} 중앙 {F(r.HrMedian)}{(r.HrHeld ? " 제한중" : "")} 퍼짐 {F(r.HrSpread)}{(r.HrIssue is { } hi ? " 문제 " + hi : "")} · 호흡 {S(r.Rr)} 창 {F(r.RrWindowSec)} 퍼짐 {F(r.RrSpread)}{(r.RrIssue is { } ri ? " 문제 " + ri : "")} · 박동 {r.Beats} · 숨 {r.Breaths} · 계산 {ms}ms");
     }
 
     void UpdateProgress(double ratio)
@@ -394,6 +394,7 @@ public sealed class MeasuringPage : WePage
         // 기록기를 멈추고 남은 가슴 움직임 계산을 기다린 뒤(보통 수 ms) 모은 값을 꺼낸다
         var data = await recorder.FinishAsync();
         LogCapture(data);
+        LogIssues(live.FinalIssues());
         var capture = new MeasurementCapture
         {
             StartedAt = startedAt,
@@ -447,6 +448,13 @@ public sealed class MeasuringPage : WePage
     }
 
     /// <summary>측정 품질 확인용 기록(logcat 태그 WaveEye/ondevice). 숫자만 남긴다(얼굴 이미지·색 값 없음).</summary>
+    /// <summary>측정 중 나온 문제 코드 요약(재홍 PR #44, stream.py finish()의 issues와 같은 모양). 결과 화면 안내는 최종 구간으로 정한다(MeasurementGuide)</summary>
+    static void LogIssues(WaveEye.Analysis.StreamIssues i)
+    {
+        static string C(IReadOnlyDictionary<string, int> c) => c.Count == 0 ? "-" : string.Join(",", c.Select(kv => $"{kv.Key}:{kv.Value}"));
+        global::Android.Util.Log.Info("WaveEye/live", $"측정 문제: 대표 {i.Main ?? "-"} · 마지막 심박 {i.LastHr ?? "-"} 호흡 {i.LastRr ?? "-"} · 횟수 심박 {C(i.HrCounts)} 호흡 {C(i.RrCounts)}");
+    }
+
     static void LogCapture(WaveEye.Analysis.OnDeviceCaptureData? data)
     {
         if (data is null) { global::Android.Util.Log.Warn("WaveEye/ondevice", "기록 없음(취소됨)"); return; }
