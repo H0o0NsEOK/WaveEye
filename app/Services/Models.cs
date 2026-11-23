@@ -32,6 +32,12 @@ public sealed class MeasurementRecord
     public string? HrHoldReason { get; set; }
     public string? RrHoldReason { get; set; }
 
+    /// <summary>
+    /// "왜 이렇게 나왔는지" 안내(2026-11-23, MeasurementGuide). 서버 결과의 구간으로 정하므로 측정 직후와 기록 상세가 같다.
+    /// Level이 Ok면 안내 없음. 결과를 받기 전(기록 목록만 받은 기록)은 null → 기록 상세가 결과를 다시 받을 때 채운다.
+    /// </summary>
+    public WaveEye.Analysis.MeasurementGuideResult? Guide { get; set; }
+
     public bool IsValid => HrBpm.HasValue || RrPerMin.HasValue;
     public bool QualityGood => HrBpm.HasValue && RrPerMin.HasValue;
 }

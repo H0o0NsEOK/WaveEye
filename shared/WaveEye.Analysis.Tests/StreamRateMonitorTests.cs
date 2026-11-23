@@ -152,6 +152,34 @@ public class StreamRateMonitorTests(ITestOutputHelper output)
         Assert.Equal(HoldReason.RoiLost, r.Rr.Reason);
     }
 
+    /// <summary>문제 코드(PR #44): 1초마다 기록되고, 측정 끝 요약은 마지막 상태의 가장 심각한 문제 + 횟수</summary>
+    [Fact]
+    public void 가슴_상자를_못_쓰면_호흡_문제는_NO_CHEST이고_요약에_남는다()
+    {
+        var face = AnalyzerTests.FakeFace(Fps, 31, 72);
+        var chest = AnalyzerTests.FakeChest(Fps, 31, 15);
+        var monitor = new StreamRateMonitor();
+        StreamReading? r = null;
+        for (int sec = 1; sec <= 20; sec++) r = monitor.Update(Upto(face, chest, sec, _ => false), sec);
+        Assert.Equal(MeasurementIssue.NoChest, r!.RrIssue);
+        var issues = monitor.FinalIssues();
+        Assert.Equal(MeasurementIssue.NoChest, issues.Main);
+        Assert.Equal(8, issues.RrCounts[MeasurementIssue.NoChest]);   // 13~20초
+    }
+
+    [Fact]
+    public void 깨끗한_신호는_끝에_문제가_없다()
+    {
+        var face = AnalyzerTests.FakeFace(Fps, 31, 72);
+        var chest = AnalyzerTests.FakeChest(Fps, 31, 15);
+        var monitor = new StreamRateMonitor();
+        StreamReading? r = null;
+        for (int sec = 1; sec <= 30; sec++) r = monitor.Update(Upto(face, chest, sec), sec);
+        Assert.Null(r!.HrIssue);
+        Assert.Null(r.RrIssue);
+        Assert.Null(monitor.FinalIssues().Main);
+    }
+
     [Fact]
     public void 파형은_맥박_2초_호흡은_바로_그리고_값은_마이너스1에서_1_사이다()
     {
