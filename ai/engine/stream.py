@@ -43,6 +43,9 @@ CFG = {
     # 심박 카운터: 박동 사이 최소 간격 = f x 박동 주기(스펙트럼 심박 기준). 고정 0.30초는 낮은 심박에서 2배로 세서 폐기.
     "beat": {"f": 0.7, "dist_min": 0.3, "dist_max": 1.2, "prom": 0.05, "lo": 0.7, "hi": 3.0},
     "breath": {"dist_s": 1.5, "prom": 0.3, "lo": 0.1, "hi": 0.7},     # 호흡 카운터 (VRWi 4명, 튜닝 효과 없어 기준값)
+    # 심박 봉우리 선택: 가장 센 봉우리가 아니라, 최대의 frac 이상인 봉우리 중 가장 높은 주파수를 고른다.
+    # UBFC 6명 MAE 5.32 -> 4.42, 낮게 나오는 창 17% -> 13% (낮은 심박 영상 5개는 변화 없음). None 이면 기존 방식.
+    "hr_pick": {"frac": 0.7},
     "hr": {"band": [0.7, 3.0], "bpm_range": [40, 180], "peak_width": 0.15, "peak_ratio_min": 0.25},
     # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래 기본값은 앱 C# 설정과 같은 값: 대역 0.12~0.5Hz, 8~28, peak_weight 1.0)
     "rr": {"band": [0.12, 0.5], "bpm_range": [8, 28], "peak_width": 0.05, "peak_ratio_min": 0.25, "peak_weight": 1.0},
@@ -64,6 +67,21 @@ def _estimate_fb(sig, fs, p):
     fpk = fm[int(np.argmax(pm))]
     ratio = float(pm[np.abs(fm - fpk) <= p["peak_width"]].sum() / pm.sum())
     return float(fpk * 60.0), ratio
+
+
+def _pick_high_peak(sig, fs, p, frac):
+    """스펙트럼에서 최대의 frac 이상인 봉우리 중 가장 높은 주파수(bpm). 봉우리가 없으면 None."""
+    arr = np.asarray(sig, dtype=np.float64).flatten()
+    lo, hi = p["band"]
+    b, a = butter(3, [lo / (fs / 2), hi / (fs / 2)], btype="band")
+    x = filtfilt(b, a, arr - np.mean(arr))
+    f, pw = periodogram(x, fs=fs, nfft=16384)
+    m = (f >= lo) & (f <= hi)
+    fm, pm = f[m], pw[m]
+    if pm.size < 3 or pm.max() <= 0:
+        return None
+    pk = [i for i in range(1, len(pm) - 1) if pm[i] > pm[i - 1] and pm[i] >= pm[i + 1] and pm[i] >= frac * pm.max()]
+    return float(fm[max(pk)] * 60.0) if pk else None
 
 
 def _judge_fb(bpm, ratio, p):
@@ -382,6 +400,11 @@ class StreamEngine:
         face = np.asarray(list(self.FACE)[i0:], dtype=np.float32)
         bvp = self._pos(face, fps)
         bpm, ratio = self._est(bvp, fps, self.cfg["hr"])
+        pick = self.cfg.get("hr_pick")
+        if pick and bpm is not None and np.isfinite(bpm):
+            hb = _pick_high_peak(bvp, fps, self.cfg["hr"], pick["frac"])
+            if hb is not None:
+                bpm = hb                 # 주기성(ratio) 판단은 가장 센 봉우리 기준 그대로 둔다
         st, why = self._jdg(bpm, ratio, self.cfg["hr"])
         return {"bpm": bpm, "ratio": ratio, "status": st, "why": why}
 
