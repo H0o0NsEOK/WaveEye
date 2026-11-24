@@ -46,6 +46,10 @@ CFG = {
     # 심박 봉우리 선택: 가장 센 봉우리가 아니라, 최대의 frac 이상인 봉우리 중 가장 높은 주파수를 고른다.
     # UBFC 6명 MAE 5.32 -> 4.42, 낮게 나오는 창 17% -> 13% (낮은 심박 영상 5개는 변화 없음). None 이면 기존 방식.
     "hr_pick": {"frac": 0.7},
+    # 얼굴 박스 가장자리를 제외하는 비율 (0=전체, 0.15=중앙 70%, 기본). 머리카락·배경이 섞이는 것을 줄인다.
+    # UBFC 6명 표시 오차 4.04 -> 3.40 (10bpm 초과 10% -> 7%), 4TU 21개 영상 평균 14.1 -> 11.7 (argmax 기준).
+    # 약점: 4TU 고개 움직임 영상 1개(P1M2)는 나빠짐, 어두운 피부(P3)는 여전히 오차 큼.
+    "roi_inner": 0.15,
     "hr": {"band": [0.7, 3.0], "bpm_range": [40, 180], "peak_width": 0.15, "peak_ratio_min": 0.25},
     # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래 기본값은 앱 C# 설정과 같은 값: 대역 0.12~0.5Hz, 8~28, peak_weight 1.0)
     "rr": {"band": [0.12, 0.5], "bpm_range": [8, 28], "peak_width": 0.05, "peak_ratio_min": 0.25, "peak_weight": 1.0},
@@ -363,7 +367,9 @@ class StreamEngine:
 
     def _ingest(self, f, t):
         fx, fy, fw, fh = self.face_box
-        face = cv2.cvtColor(cv2.resize(f[fy:fy + fh, fx:fx + fw], (72, 72)), cv2.COLOR_BGR2RGB)
+        m = self.cfg.get("roi_inner", 0.0)  # 0=박스 전체, 0.15=가장자리 15%씩 제외(중앙 70%)
+        ix, iy = int(fw * m), int(fh * m)
+        face = cv2.cvtColor(cv2.resize(f[fy + iy:fy + fh - iy, fx + ix:fx + fw - ix], (72, 72)), cv2.COLOR_BGR2RGB)
         step = 0.0
         if self.chest_box is not None:
             cx, cy, cw, ch = self.chest_box
