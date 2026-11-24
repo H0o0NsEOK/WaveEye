@@ -83,7 +83,7 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 
 ## DB 설계 (기준 문서)
 
-정본은 `docs/DB설계_v2/Supabase/`이다. `docs/DB설계_v2/MySQL/`은 이전 대안 설계이므로 백엔드 구현에 쓰지 않는다.
+정본은 `docs/DB설계_v2/Supabase/`이다. 이전 대안 설계였던 `docs/DB설계_v2/MySQL/`은 2026-11-24에 저장소에서 지웠다(필요하면 git 기록에서 되살릴 수 있음).
 
 - `WaveEye_DB_v2_Supabase.sql` — 테이블·RLS·함수·Storage 정책 전체 DDL (스키마 변경 시 여기와 docx/xlsx 명세서를 함께 맞춘다)
 - `WaveEye_DB_요구사항정의서_v2_Supabase.docx` — 컬럼별 존재 이유, FR/NFR 추적, 설계 규칙
