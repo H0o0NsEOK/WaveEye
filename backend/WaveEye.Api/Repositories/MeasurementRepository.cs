@@ -14,8 +14,32 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
 {
     private const string Columns = """
         measurement_id, user_id, client_request_id, status, video_path, video_status,
-        file_size_bytes, duration_sec, fps, width, height, consent_id, deleted_at, created_at, measured_at
+        file_size_bytes, duration_sec, fps, width, height, consent_id, deleted_at, created_at, measured_at,
+        context_tags, condition_score
         """;
+
+    /// <summary>
+    /// 측정 메모 덮어쓰기(2026-11-24). 본인 것이고 삭제되지 않았고 분석이 끝난(COMPLETED) 측정만 바꾼다.
+    /// 조건에 맞지 않으면 아무것도 바꾸지 않고 null(서비스가 404/409를 가린다).
+    /// tags는 MeasurementNoteRules로 검사한 코드만 온다. DB 제약 ck_measurements_5·6이 한 번 더 막는다.
+    /// </summary>
+    public async Task<Measurement?> UpdateNoteAsync(
+        Guid userId, Guid measurementId, string[] tags, short? condition, CancellationToken ct)
+    {
+        const string sql = $"""
+            UPDATE public.measurements
+               SET context_tags = CAST(@Tags AS varchar(20)[]),
+                   condition_score = @Condition
+             WHERE user_id = @UserId
+               AND measurement_id = @MeasurementId
+               AND deleted_at IS NULL
+               AND status = '{MeasurementStatuses.Completed}'
+            RETURNING {Columns}
+            """;
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        return await connection.QuerySingleOrDefaultAsync<Measurement>(new CommandDefinition(sql,
+            new { UserId = userId, MeasurementId = measurementId, Tags = tags, Condition = condition }, cancellationToken: ct));
+    }
 
     /// <summary>
     /// 측정을 추가한다. 같은 (user_id, client_request_id)가 이미 있으면 아무것도 하지 않고 null을 돌려준다.
@@ -312,6 +336,7 @@ public class MeasurementRepository(NpgsqlDataSource dataSource)
     {
         const string sql = """
             SELECT m.measurement_id, m.status, m.duration_sec, m.created_at, m.measured_at,
+                   m.context_tags, m.condition_score,
                    hr.mean_value AS hr_mean,
                    rr.mean_value AS rr_mean
               FROM public.measurements m

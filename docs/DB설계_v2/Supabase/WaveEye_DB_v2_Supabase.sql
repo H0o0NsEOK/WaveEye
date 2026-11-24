@@ -52,12 +52,16 @@ CREATE TABLE public.measurements (
   deleted_at         timestamptz,
   created_at         timestamptz NOT NULL DEFAULT now(),
   measured_at        timestamptz NOT NULL DEFAULT now(),   -- 2026-11-23: 앱이 측정을 시작한 시각(목록·날짜별 평균·AI 리포트 기준)
+  context_tags       varchar(20)[] NOT NULL DEFAULT '{}',  -- 2026-11-24: 측정 메모 - 사용자가 고른 상황 태그(없으면 빈 배열)
+  condition_score    smallint,                             -- 2026-11-24: 측정 메모 - 사용자가 고른 컨디션 1~5(고르지 않으면 NULL)
   CONSTRAINT uq_measurements_user_id_client_request_id UNIQUE (user_id, client_request_id),
   CONSTRAINT uq_measurements_video_path UNIQUE (video_path),
   CONSTRAINT ck_measurements_1 CHECK (status IN ('CREATED', 'UPLOADED', 'ANALYZING', 'COMPLETED', 'FAILED')),
   CONSTRAINT ck_measurements_2 CHECK (video_status IN ('PENDING', 'STORED', 'DELETED', 'DELETE_FAILED', 'NONE')),
   CONSTRAINT ck_measurements_3 CHECK ((video_status = 'NONE') = (video_path IS NULL)),   -- 2026-11-13: 영상 없음 ⇔ 경로 없음
   CONSTRAINT ck_measurements_4 CHECK (measured_at BETWEEN created_at - interval '25 hours' AND created_at + interval '10 minutes'),   -- 2026-11-23
+  CONSTRAINT ck_measurements_5 CHECK (context_tags <@ ARRAY['EXERCISE', 'CAFFEINE', 'SLEEP_LACK', 'TENSE', 'AFTER_MEAL', 'RESTED']::varchar(20)[]),   -- 2026-11-24
+  CONSTRAINT ck_measurements_6 CHECK (condition_score BETWEEN 1 AND 5),   -- 2026-11-24
   CONSTRAINT fk_measurements_user_id FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
   CONSTRAINT fk_measurements_consent_id FOREIGN KEY (consent_id) REFERENCES consent_records(consent_id) ON DELETE SET NULL
 );

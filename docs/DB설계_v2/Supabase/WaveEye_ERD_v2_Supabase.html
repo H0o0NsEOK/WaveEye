@@ -36,7 +36,7 @@
 <body>
 <div id="canvas">
   <h1>WaveEye ERD v2 (Supabase · PostgreSQL)</h1>
-  <div class="subtitle">9개 테이블 · user_id → auth.users(id) FK · RLS 적용 · 기준: 요구사항 정의서(2026-11-04) · 작성 2026-11-05 · 개정 2026-11-23</div>
+  <div class="subtitle">9개 테이블 · user_id → auth.users(id) FK · RLS 적용 · 기준: 요구사항 정의서(2026-11-04) · 작성 2026-11-05 · 개정 2026-11-24</div>
   <svg id="lines" width="2580" height="1330"></svg>
   <div class="legend">━ 1 : N (자식 쪽 까마귀발) &nbsp;·&nbsp; ○ 선택 관계(NULL 허용 FK) &nbsp;·&nbsp; ┅ ON DELETE SET NULL &nbsp;·&nbsp; 그 외 측정 흐름은 CASCADE, 모델·데이터셋 참조는 RESTRICT &nbsp;·&nbsp; 남색 = 서비스 테이블, 녹색 = 평가 테이블 &nbsp;·&nbsp; <span style="background:#e8f4ea;padding:0 4px">연녹색 줄</span> = 2026-11-05 이후 추가</div>
 </div>
@@ -301,6 +301,22 @@ const T = {
     "type": "timestamptz",
     "pk": "",
     "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "상황 태그",
+    "name": "context_tags",
+    "type": "varchar(20)[]",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "컨디션",
+    "name": "condition_score",
+    "type": "smallint",
+    "pk": "",
+    "null": "Y",
     "fk": ""
    }
   ]
@@ -821,7 +837,7 @@ const L = {
   "auth.users":            { x: 40,   y: 193, ko: "Auth 사용자", note: "필요: Supabase가 관리 (DDL 대상 아님)", cls: "auth" },
   consent_records:         { x: 40,   y: 560, note: "필요: 동의 사실 증빙" },
   ai_report_summaries:     { x: 40,   y: 880, note: "필요: 해설 재사용·하루 호출 한도 (2026-11-20 추가)" },
-  measurements:            { x: 667,  y: 142, note: "필요: 측정 1회 + 영상 상태 + 측정 시각" },
+  measurements:            { x: 667,  y: 142, note: "필요: 측정 1회 + 영상 상태 + 측정 시각·메모" },
   model_versions:          { x: 667,  y: 850, note: "필요: 결과 재현성·모델 비교" },
   analysis_jobs:           { x: 1347, y: 142, note: "필요: 비동기 분석·복구" },
   eval_results:            { x: 1347, y: 760, cls: "eval", note: "필요: 모델 성능 비교" },
@@ -830,7 +846,7 @@ const L = {
   eval_datasets:           { x: 2013, y: 900, cls: "eval", note: "필요: 이용 조건·승인 관리" },
 };
 // 2026-11-05 ERD 이후 생긴 칸(연녹색 표시)
-const NEW = { "measurements.measured_at": 1, "ai_report_summaries.*": 1 };
+const NEW = { "measurements.measured_at": 1, "measurements.context_tags": 1, "measurements.condition_score": 1, "ai_report_summaries.*": 1 };
 T["auth.users"] = { ko: "Auth 사용자", cols: [
   { logical: "사용자 ID", name: "id", type: "uuid", pk: "PK", null: "N", fk: "" },
   { logical: "이메일", name: "email", type: "varchar", pk: "", null: "N", fk: "" } ] };

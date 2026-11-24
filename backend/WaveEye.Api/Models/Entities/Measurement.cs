@@ -25,6 +25,11 @@ public class Measurement
     public DateTime CreatedAt { get; set; }
     /// <summary>측정 시각(앱이 측정을 시작한 시각, 없으면 받은 시각). 목록·날짜별 평균·AI 리포트 기준</summary>
     public DateTime MeasuredAt { get; set; }
+
+    /// <summary>측정 메모: 상황 태그(MeasurementNoteRules.Tags 코드, 없으면 빈 배열). 2026-11-24</summary>
+    public string[] ContextTags { get; set; } = [];
+    /// <summary>측정 메모: 컨디션 1~5(고르지 않았으면 null). 2026-11-24</summary>
+    public short? ConditionScore { get; set; }
 }
 
 /// <summary>storage.objects에서 읽은 업로드 파일 정보</summary>

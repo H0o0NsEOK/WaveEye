@@ -172,10 +172,20 @@ if ($deviceId) {
 
     $r = Invoke-Api GET "$BaseUrl/measurements/$deviceId/result" $auth
     Write-Result ($r.Status -eq 200 -and $r.Body.hr.meanValue -eq 76.5) 'GET 결과 조회 → 서버 분석과 같은 모양으로 읽힘' "($($r.Status) $($r.Body.status))"
+
+    # 측정 메모(2026-11-24): 겹친 태그는 하나로, 순서는 화면 순서(CAFFEINE → TENSE)로 저장된다
+    $r = Invoke-Api PUT "$BaseUrl/measurements/$deviceId/note" $auth @{ tags = @('TENSE', 'CAFFEINE', 'TENSE'); condition = 4 }
+    Write-Result ($r.Status -eq 200 -and ($r.Body.tags -join ',') -eq 'CAFFEINE,TENSE' -and $r.Body.condition -eq 4) '측정 메모 저장 → 200 (태그 정리·컨디션 4)' "($($r.Status) $($r.Body.code) tags=$($r.Body.tags -join ',') condition=$($r.Body.condition))"
+    $r = Invoke-Api PUT "$BaseUrl/measurements/$deviceId/note" $auth @{ tags = @('COFFEE'); condition = 4 }
+    Write-Result ($r.Status -eq 400 -and $r.Body.code -eq 'INVALID_TAG') '모르는 태그 → 400 INVALID_TAG' "($($r.Status) $($r.Body.code))"
+    $r = Invoke-Api GET "$BaseUrl/measurements/$deviceId/result" $auth
+    Write-Result ($r.Status -eq 200 -and ($r.Body.tags -join ',') -eq 'CAFFEINE,TENSE' -and $r.Body.condition -eq 4) '결과 조회에 메모가 함께 옴(잘못된 요청은 저장 안 됨)' "(tags=$($r.Body.tags -join ',') condition=$($r.Body.condition))"
 }
 
 $r = Invoke-Api POST "$BaseUrl/measurements/$id/device-result" $auth $deviceResult
 Write-Result ($r.Status -eq 409 -and $r.Body.code -eq 'NOT_DEVICE_MEASUREMENT') '서버 분석 측정에 device-result → 409 NOT_DEVICE_MEASUREMENT' "($($r.Status) $($r.Body.code))"
+$r = Invoke-Api PUT "$BaseUrl/measurements/$id/note" $auth @{ tags = @('RESTED') }
+Write-Result ($r.Status -eq 409 -and $r.Body.code -eq 'MEASUREMENT_NOT_COMPLETED') '분석이 안 끝난 측정에 메모 → 409 MEASUREMENT_NOT_COMPLETED' "($($r.Status) $($r.Body.code))"
 
 # ── 6. 목록·삭제 ─────────────────────────────────────
 Write-Host "`n[6] 목록과 삭제"
@@ -184,6 +194,7 @@ Write-Result ($r.Status -eq 200 -and ($r.Body.items.measurementId -contains $id)
 if ($deviceId) {
     $item = $r.Body.items | Where-Object { $_.measurementId -eq $deviceId }
     Write-Result ($null -ne $item -and $item.hrMean -eq 76.5 -and $item.rrMean -eq 8.6) '목록에 휴대폰 분석 측정의 HR·RR 평균이 보임' "(hr=$($item.hrMean) rr=$($item.rrMean))"
+    Write-Result ($null -ne $item -and ($item.tags -join ',') -eq 'CAFFEINE,TENSE' -and $item.condition -eq 4) '목록에 측정 메모가 보임' "(tags=$($item.tags -join ',') condition=$($item.condition))"
 }
 
 $r = Invoke-Api DELETE "$BaseUrl/measurements/$id" $auth

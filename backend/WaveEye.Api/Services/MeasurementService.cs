@@ -179,9 +179,11 @@ public class MeasurementService(
         var failureCode = measurement.Status == MeasurementStatuses.Failed ? job?.ErrorCode : null;
 
         // 결과는 측정이 COMPLETED이고 작업이 SUCCEEDED일 때만 의미가 있다.
+        var tags = measurement.ContextTags ?? [];
+        int? condition = measurement.ConditionScore;
         if (measurement.Status != MeasurementStatuses.Completed || job is null || job.Status != JobStatuses.Succeeded)
         {
-            return new MeasurementResultResponse(measurementId, measurement.Status, failureCode, null, null, null);
+            return new MeasurementResultResponse(measurementId, measurement.Status, failureCode, null, null, null, tags, condition);
         }
 
         var (summaries, segments) = await analysisResultRepository.GetResultAsync(job.JobId, ct);
@@ -192,7 +194,29 @@ public class MeasurementService(
             null,
             job.FinishedAt,
             BuildSignal("HR", summaries, segments),
-            BuildSignal("RR", summaries, segments));
+            BuildSignal("RR", summaries, segments),
+            tags,
+            condition);
+    }
+
+    /// <summary>
+    /// 측정 메모 저장(PUT /measurements/{id}/note, 2026-11-24). 보낼 때마다 통째로 덮어쓴다.
+    /// 값 검사를 DB보다 먼저 한다(400 INVALID_TAG / INVALID_CONDITION). 분석이 끝난(COMPLETED) 본인 측정에만 남길 수 있다:
+    /// 없거나 남의 것·삭제됨 → 404, 아직 결과가 없거나 실패 → 409 MEASUREMENT_NOT_COMPLETED.
+    /// </summary>
+    public async Task<MeasurementNoteResponse> SaveNoteAsync(Guid userId, Guid measurementId, SaveNoteRequest request, CancellationToken ct)
+    {
+        var tags = MeasurementNoteRules.NormalizeTags(request.Tags);
+        var condition = MeasurementNoteRules.ValidateCondition(request.Condition);
+
+        if (await measurementRepository.UpdateNoteAsync(userId, measurementId, tags, condition, ct) is { } saved)
+        {
+            return new MeasurementNoteResponse(saved.MeasurementId, saved.ContextTags ?? [], saved.ConditionScore);
+        }
+
+        // 저장되지 않은 이유를 가린다: 없으면 404(GetAsync가 던짐), 있으면 아직 메모를 남길 수 없는 상태
+        await GetAsync(userId, measurementId, ct);
+        throw ApiException.Conflict("MEASUREMENT_NOT_COMPLETED", "분석이 끝난 측정에만 메모를 남길 수 있습니다.");
     }
 
     /// <summary>측정 삭제 요청. 본인 것이 아니거나 이미 삭제됐으면 404.</summary>

@@ -52,6 +52,9 @@
 | `UNKNOWN_ENGINE` | 400 | device-result의 engineVersion이 서버가 받는 버전과 다름 | 앱 업데이트 안내 |
 | `INVALID_CAPTURE` | 400 | device-result의 fps·길이·프레임 수·계산 시간이 범위 밖 | 다시 측정 |
 | `INVALID_SEGMENTS` | 400 | device-result의 구간 형식·값이 규칙에 맞지 않음 | 버그 (보낸 값 확인) |
+| `INVALID_TAG` | 400 | 측정 메모의 태그가 정해진 6개 코드가 아님 | 버그 (고정 코드만 보내기) |
+| `INVALID_CONDITION` | 400 | 측정 메모의 컨디션이 1~5·null이 아님 | 버그 |
+| `MEASUREMENT_NOT_COMPLETED` | 409 | 분석이 끝나지 않았거나 실패한 측정에 메모 저장 | 결과가 나온 뒤 저장 |
 | `ANALYSIS_UNAVAILABLE` | 503 | 서버 분석 준비 안 됨 | 잠시 후 같은 요청 재시도 |
 | `INVALID_LIMIT` | 400 | 목록 limit이 1~50 밖 | 버그 |
 | `INVALID_PERIOD` | 400 | 기간의 시작이 끝보다 늦음, 날짜별 평균 기간이 366일 초과 | 기간 다시 선택 |
@@ -137,9 +140,11 @@
   "status": "CREATED", "videoStatus": "PENDING",
   "uploadBucket": "measurement-videos", "videoPath": "{userId}/{measurementId}.mp4",
   "fileSizeBytes": null, "durationSec": null, "fps": null, "width": null, "height": null,
-  "createdAt": "…", "measuredAt": "…" }
+  "createdAt": "…", "measuredAt": "…",
+  "tags": [], "condition": null }
 ```
 - `createdAt`: 서버가 요청을 받은 시각, `measuredAt`: 측정 시각(화면에 보여 줄 시각).
+- `tags`·`condition`: 측정 메모(아래 `PUT /measurements/{id}/note`). 없으면 빈 배열·`null`입니다.
 
 **영상 업로드 (Supabase Storage, 백엔드 아님)**
 - 버킷 `uploadBucket`, 경로 `videoPath`에 사용자 본인 토큰으로 업로드합니다.
@@ -167,6 +172,29 @@
 - **평균(`meanValue`)·유효 개수는 서버가 구간 값으로 계산합니다**(앱이 평균을 보내지 않음).
 - 같은 요청을 다시 보내면(응답을 못 받은 경우) 저장된 결과를 그대로 돌려줍니다.
 
+**`PUT /measurements/{id}/note`** → 200 (측정 메모: 상황 태그 + 컨디션, 2026-11-24)
+```json
+{ "tags": ["CAFFEINE", "TENSE"], "condition": 3 }
+```
+응답
+```json
+{ "measurementId": "…", "tags": ["CAFFEINE", "TENSE"], "condition": 3 }
+```
+- 결과 화면에서 사용자가 고른 값을 [결과 저장하기] 때 보냅니다. 기록 상세에서 고칠 때도 같은 API를 씁니다. **보낼 때마다 통째로 덮어씁니다.**
+- `tags`(선택): 아래 코드 중 0개 이상. 빈 배열이나 생략이면 태그 없음(지우기). 겹친 코드는 하나로, 순서는 아래 표 순서로 저장됩니다.
+
+  | 코드 | 화면 이름 |
+  |---|---|
+  | `EXERCISE` | 운동 후 |
+  | `CAFFEINE` | 커피 |
+  | `SLEEP_LACK` | 잠 부족 |
+  | `TENSE` | 긴장 |
+  | `AFTER_MEAL` | 식사 후 |
+  | `RESTED` | 편히 쉰 뒤 |
+- `condition`(선택): 1 아주 나쁨 · 2 나쁨 · 3 보통 · 4 좋음 · 5 아주 좋음. `null`이면 고르지 않음.
+- 분석이 끝난(`COMPLETED`) 본인 측정에만 저장됩니다. 아니면 409 `MEASUREMENT_NOT_COMPLETED`, 없거나 삭제됐으면 404.
+- 저장된 메모는 `GET /measurements`(목록), `GET /measurements/{id}`, `GET /measurements/{id}/result`의 `tags`·`condition`으로 돌아옵니다.
+
 **`GET /measurements/{id}`** → 200 `MeasurementResponse`
 
 **`GET /measurements/{id}/result`** → 200 (분석이 끝나지 않아도 200)
@@ -177,9 +205,11 @@
           "segments": [
             { "startMs": 0, "endMs": 10000, "value": 70.00, "status": "VALID", "signalQuality": 0.85, "holdReason": null },
             { "startMs": 25000, "endMs": 35000, "value": null, "status": "HOLD", "signalQuality": 0.20, "holdReason": "LOW_PERIODICITY" } ] },
-  "rr": { "meanValue": 14.75, "validCount": 4, "totalCount": 4, "validRatio": 1.000, "segments": [ … ] } }
+  "rr": { "meanValue": 14.75, "validCount": 4, "totalCount": 4, "validRatio": 1.000, "segments": [ … ] },
+  "tags": ["CAFFEINE"], "condition": 4 }
 ```
 - `hr`·`rr`는 `status`가 `COMPLETED`일 때만 채워집니다. 그 외에는 `null`입니다.
+- `tags`·`condition`: 측정 메모(없으면 빈 배열·`null`).
 - HR 단위는 bpm, RR 단위는 회/분입니다. `meanValue`는 **VALID 구간만의 평균**이고, 유효 구간이 없으면 `null`입니다.
 - `HOLD` 구간은 신호 품질이 낮아 값을 내지 않은 구간이며, `holdReason`에 이유가 있습니다.
 - `status: FAILED`면 `failureCode`에 실패 이유가 옵니다. 코드는 분석 엔진 기준입니다(전체 목록: `docs/작업자_연동_가이드.md`).
@@ -190,7 +220,8 @@
 **`GET /measurements?limit=20&before=…`** → 200 (최신순)
 ```json
 { "items": [ { "measurementId": "…", "status": "COMPLETED", "durationSec": 30.00,
-               "hrMean": 72.60, "rrMean": 14.75, "createdAt": "…", "measuredAt": "…" } ],
+               "hrMean": 72.60, "rrMean": 14.75, "createdAt": "…", "measuredAt": "…",
+               "tags": ["CAFFEINE"], "condition": 4 } ],
   "nextBefore": "2026-11-06T06:03:57.744663Z" }
 ```
 - 첫 페이지는 `before`를 생략합니다. 다음 페이지는 응답의 `nextBefore` 값을 **그대로** `before`에 넣습니다.
