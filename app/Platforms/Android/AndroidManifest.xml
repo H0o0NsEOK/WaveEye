@@ -16,6 +16,8 @@
   <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
   <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
   <uses-permission android:name="android.permission.VIBRATE" />
+  <!-- 결과지 공유: 사진첩에 이미지 저장. 안드로이드 9 이하만 필요(10 이상은 권한 없이 저장) -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
   <!-- 카카오 로그인: Android 11 이상에서 앱 안 로그인 화면(Custom Tabs)을 열기 위해 필요 -->
   <queries>
     <intent>
