@@ -65,6 +65,8 @@ public sealed class RecordDetailPage : WePage
         var notes = new VerticalStackLayout { Spacing = 0 };
         if (Widgets.GuideNote(record) is { } guide) { notes.Add(Ui.Gap(12)); notes.Add(guide); }
         if (record.HasSegmentCounts) { notes.Add(Ui.Gap(10)); notes.Add(Widgets.StabilityCaption()); }
+        // 나의 평소와 비교: 이 기록 시각 기준 앞선 7일과 비교(측정 직후 결과 화면과 같은 카드)
+        if (Widgets.ContextCard(record) is { } context) { notes.Add(Ui.Gap(12)); notes.Add(context); }
         stabilityNotes.Content = notes;
 
         // 결과 안내 카드가 있으면 "품질" 카드는 숨긴다(주황 카드 두 개가 같은 말을 반복했음, 2026-11-23).

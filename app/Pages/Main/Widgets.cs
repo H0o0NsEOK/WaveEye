@@ -139,6 +139,65 @@ public static class Widgets
         return LowStabilityNote(r);
     }
 
+    // ───────── 나의 평소와 비교 + 일반 참고 범위 조언 (2026-11-24, RateContext) ─────────
+
+    /// <summary>
+    /// 이번 기록을 앞선 7일 기록과 비교한 결과. 앱이 이미 받아 둔 기록 목록(최근 1년, 최대 500건)으로 휴대폰에서 계산한다(서버 변경 없음).
+    /// 결과 안내가 Ok가 아닌 신호(정확하지 않을 수 있음·보류)는 해석하지 않는다.
+    /// </summary>
+    public static WaveEye.Analysis.RateContextResult Context(MeasurementRecord r)
+    {
+        var history = AppServices.Records.All(AppServices.UserEmail)
+            .Where(x => x.SessionId != r.SessionId)
+            .Select(x => new WaveEye.Analysis.RateHistoryItem(x.MeasuredAt, x.HrBpm, x.RrPerMin));
+        bool hrOk = r.Guide is null || r.Guide.Hr.Level == WaveEye.Analysis.GuideLevel.Ok;
+        bool rrOk = r.Guide is null || r.Guide.Rr.Level == WaveEye.Analysis.GuideLevel.Ok;
+        return WaveEye.Analysis.RateContext.Evaluate(r.MeasuredAt, r.HrBpm, hrOk, r.RrPerMin, rrOk, history);
+    }
+
+    /// <summary>
+    /// "나의 평소와 비교" 카드(결과 화면·기록 상세). 신호마다 지금 값 · 평소 값(범위) · 비슷/높음/낮음,
+    /// 그 아래 짧은 조언(참고 범위 밖이거나 평소보다 높을 때)과 상담 문구(참고 범위 밖일 때만). 해석할 값이 없으면 null.
+    /// </summary>
+    public static View? ContextCard(MeasurementRecord r)
+    {
+        var c = Context(r);
+        if (!c.HasAnything) return null;
+
+        var signals = new[] { (c.Hr, "심박", "bpm"), (c.Rr, "호흡", "회/분") }.Where(s => s.Item1.Value is not null).ToList();
+        int count = signals.Max(s => s.Item1.HistoryCount);
+        bool compared = signals.Any(s => s.Item1.Compare != WaveEye.Analysis.UsualCompare.NotEnough);
+
+        var stack = Ui.V(12, Ui.H(8, Icons.Get("trend", 22, C.Teal), Ui.Text("나의 평소와 비교", 15, C.Ink, true)));
+        stack.Add(Ui.Text(compared
+            ? $"최근 {WaveEye.Analysis.RateContext.WindowDays}일 · {count}번 측정 기준"
+            : $"최근 {WaveEye.Analysis.RateContext.WindowDays}일 기록이 {WaveEye.Analysis.RateContext.MinHistory}번 쌓이면 평소와 비교해 드려요 (지금 {count}번)", 12, C.Body));
+
+        foreach (var (s, name, unit) in signals)
+        {
+            var row = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
+            var left = Ui.V(2, Ui.Text($"{name} 지금 {s.Value} {unit}", 14, C.Ink, true));
+            if (s.Usual is { } u) left.Add(Ui.Text($"평소 {u} ({s.UsualLow}~{s.UsualHigh})", 12, C.Body));
+            row.Add(left, 0, 0);
+            var badge = s.Compare switch
+            {
+                WaveEye.Analysis.UsualCompare.Similar => Ui.Badge("평소와 비슷해요", C.Teal, C.Mint),
+                WaveEye.Analysis.UsualCompare.Higher => Ui.Badge("평소보다 높아요", C.Amber, C.AmberBg),
+                WaveEye.Analysis.UsualCompare.Lower => Ui.Badge("평소보다 낮아요", C.RrBlue, C.InfoBg),
+                _ => null,
+            };
+            if (badge is not null) { badge.VerticalOptions = LayoutOptions.Center; row.Add(badge, 1, 0); }
+            stack.Add(row);
+        }
+
+        foreach (var (s, _, _) in signals)
+            if (s.Comment is { } comment) stack.Add(Ui.Text(comment, 13, C.Ink, false, 1.5));
+        if (c.SafetyNote is { } note) stack.Add(Ui.Caption(note));
+        stack.Add(Ui.Caption($"참고 범위는 성인 안정 시 기준(심박 분당 {WaveEye.Analysis.RateContext.HrTypicalLow}~{WaveEye.Analysis.RateContext.HrTypicalHigh}회, 호흡 분당 {WaveEye.Analysis.RateContext.RrTypicalLow}~{WaveEye.Analysis.RateContext.RrTypicalHigh}회)이에요. 건강 상태를 판단하는 기준이 아니에요."));
+
+        return Ui.Card(stack, C.Surface, C.Line, 24, new Thickness(18, 18));
+    }
+
     /// <summary>측정 안정도가 무엇인지 알려 주는 한 줄(정확도로 오해하지 않도록).</summary>
     public static Label StabilityCaption()
         => Ui.Caption($"{StabilityTitle}는 분석 구간 중 신호가 안정적이었던 구간의 수예요. 실제 값과 얼마나 가까운지(정확도)를 뜻하지는 않아요.");
