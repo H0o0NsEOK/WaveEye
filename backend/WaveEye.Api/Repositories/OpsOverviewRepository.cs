@@ -7,8 +7,9 @@ using WaveEye.Api.Options;
 namespace WaveEye.Api.Repositories;
 
 /// <summary>
-/// 운영 현황 집계(읽기 전용). 관리자 화면용이라 user_id 조건 없이 전체 사용자의 "개수"만 센다.
-/// 개인 정보(이메일, 개별 측정값)는 읽지 않는다. 같은 내용을 SQL Editor에서 보는 버전이 sql/ops_overview.sql이다.
+/// 운영 현황 집계(읽기 전용). 관리자 화면용이라 user_id 조건 없이 전체 사용자를 센다.
+/// 누가 측정했는지 알 수 있는 정보(이메일, 사용자 ID)와 AI 해설 글은 읽지 않는다. 개별 측정값은 "최근 측정" 목록에만 쓴다.
+/// 1)~7)을 SQL Editor에서 보는 버전이 sql/ops_overview.sql이다.
 /// </summary>
 public class OpsOverviewRepository(NpgsqlDataSource dataSource)
 {
@@ -26,6 +27,7 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         public int ResultNotSaved { get; set; }
         public int RemovedEarly { get; set; }
         public int? AvgProcessingSec { get; set; }
+        public int Users { get; set; }
         public int HrMeasured { get; set; }
         public int RrMeasured { get; set; }
         public int HrValid { get; set; }
@@ -89,11 +91,53 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         public double? AvgProcessingMs { get; set; }
     }
 
+    /// <summary>AI 리포트 해설 개수(해설 내용은 읽지 않는다). 기간 안 + 그중 오늘(한국 시간)</summary>
+    public class AiRow
+    {
+        public int TodayCreated { get; set; }
+        public int Total { get; set; }
+        public int Ai { get; set; }
+        public int Fallback { get; set; }
+        public int Users { get; set; }
+        public DateTime? LastCreatedAt { get; set; }
+    }
+
+    public class AiVersionRow
+    {
+        public string Version { get; set; } = string.Empty;
+        public int Count { get; set; }
+    }
+
+    /// <summary>
+    /// 최근 측정 1건. 누가 측정했는지(사용자 ID·이메일)는 읽지 않는다.
+    /// 사용자가 지운 측정은 DB에서 값을 읽을 때부터 비운다(HrValue·RrValue = null).
+    /// </summary>
+    public class RecentRow
+    {
+        public DateTime MeasuredAt { get; set; }
+        public bool OnDevice { get; set; }
+        public string Device { get; set; } = string.Empty;
+        public string? AppVersion { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public bool Deleted { get; set; }
+        public string? FailureCode { get; set; }
+        public double? HrValue { get; set; }
+        public double? RrValue { get; set; }
+        public int HrValid { get; set; }
+        public int HrTotal { get; set; }
+        public int RrValid { get; set; }
+        public int RrTotal { get; set; }
+        public double? Fps { get; set; }
+        public int? ProcessingMs { get; set; }
+    }
+
     public record Snapshot(
         SummaryRow Summary, ServerRow Server,
         IReadOnlyList<FailureRow> Failures, IReadOnlyList<HoldRow> Holds,
         IReadOnlyList<DeviceRow> Devices, VideoRow Videos,
-        IReadOnlyList<ModeRow> Modes);
+        IReadOnlyList<ModeRow> Modes,
+        AiRow Ai, IReadOnlyList<AiVersionRow> AiVersions,
+        IReadOnlyList<RecentRow> Recent);
 
     /// <summary>
     /// "실제 앱에서 온 측정"을 가리는 규칙(PostgreSQL 정규식). 앱은 capture_info.appVersion에 버전 번호(예: 0.3.1)를
@@ -105,18 +149,28 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
     /// <summary>화면에 보여 줄 기기 수 상한(측정이 많은 순)</summary>
     private const int MaxDevices = 30;
 
-    // 아래 조회들이 함께 쓰는 "기간 안의 측정" 정의. WITH로 이름을 붙여 두고 뒤에서 표처럼 쓴다.
-    //  period : 한국 시간으로 (일수 - 1)일 전 자정. 1이면 오늘 0시, 7이면 6일 전 0시
-    //  m      : 기간 안의 측정(실제 앱에서 온 것만, 데모 데이터 제외) + 앱에 보여 주는 분석 작업(SERVICE) 1개
-    //           on_device = 휴대폰 분석 측정(영상 없음, video_status NONE). 그 밖은 영상을 올리는 서버 분석
-    //  s      : 분석이 끝난 측정별 심박·호흡 요약(유효 구간 수 / 전체 구간 수)
-    private const string Scope = $"""
-        WITH period AS (
+    /// <summary>최근 측정 목록에 보여 줄 건수(최신순)</summary>
+    internal const int MaxRecent = 10;
+
+    // period : 한국 시간으로 (일수 - 1)일 전 자정. 1이면 오늘 0시, 7이면 6일 전 0시
+    private const string Period = """
+        period AS (
           SELECT (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') - make_interval(days => @Days - 1))
                    AT TIME ZONE 'Asia/Seoul' AS since
-        ),
+        )
+        """;
+
+    // 아래 조회들이 함께 쓰는 "기간 안의 측정" 정의. WITH로 이름을 붙여 두고 뒤에서 표처럼 쓴다.
+    //  m      : 기간 안의 측정(실제 앱에서 온 것만, 데모 데이터 제외) + 앱에 보여 주는 분석 작업(SERVICE) 1개
+    //           on_device = 휴대폰 분석 측정(영상 없음, video_status NONE). 그 밖은 영상을 올리는 서버 분석
+    //           user_id는 "측정한 사람 수"를 세는 데만 쓴다(화면에 내보내지 않음)
+    //  s      : 분석이 끝난 측정별 심박·호흡 요약(유효 구간 수 / 전체 구간 수)
+    private const string Scope = $"""
+        WITH {Period},
         m AS (
-          SELECT ms.measurement_id, ms.status, ms.fps,
+          SELECT ms.measurement_id, ms.user_id, ms.status, ms.fps, ms.created_at, ms.measured_at,
+                 (ms.deleted_at IS NOT NULL) AS deleted,
+                 nullif(ms.capture_info->>'appVersion', '') AS app_version,
                  (ms.video_status = '{VideoStatuses.None}') AS on_device,
                  (ms.deleted_at IS NOT NULL
                   AND ms.status IN ('{MeasurementStatuses.Created}', '{MeasurementStatuses.Uploaded}', '{MeasurementStatuses.Analyzing}')) AS removed_early,
@@ -158,7 +212,8 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
                        (count(*) FILTER (WHERE status = '{MeasurementStatuses.Created}'   AND NOT removed_early AND on_device))::int     AS result_not_saved,
                        (count(*) FILTER (WHERE removed_early))::int                    AS removed_early,
                        -- 서버 분석만(휴대폰 계산 0.04초와 섞이면 Colab 분석 시간을 알 수 없다). 휴대폰 쪽은 7) 방식별에 따로 있다
-                       round(avg(processing_ms) FILTER (WHERE job_status = '{JobStatuses.Succeeded}' AND NOT on_device) / 1000.0)::int AS avg_processing_sec
+                       round(avg(processing_ms) FILTER (WHERE job_status = '{JobStatuses.Succeeded}' AND NOT on_device) / 1000.0)::int AS avg_processing_sec,
+                       count(DISTINCT user_id)::int                                    AS users
                   FROM m) a
          CROSS JOIN
                (SELECT (count(*) FILTER (WHERE hr_value IS NOT NULL))::int AS hr_measured,
@@ -236,11 +291,51 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
           FROM m
           LEFT JOIN s ON s.measurement_id = m.measurement_id
          GROUP BY m.on_device;
+
+        -- 8) AI 리포트 해설 개수(기간 안, 그중 오늘). 해설 글은 읽지 않는다.
+        --    하루 한도도 같은 테이블을 세므로(AiReportRepository.CountTodayAsync) today_created가 한도와 비교할 숫자다
+        WITH {Period},
+        today AS (SELECT date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS since)
+        SELECT (count(*) FILTER (WHERE a.created_at >= (SELECT since FROM today)))::int AS today_created,
+               count(*)::int                                          AS total,
+               (count(*) FILTER (WHERE a.source = 'AI'))::int         AS ai,
+               (count(*) FILTER (WHERE a.source = 'FALLBACK'))::int   AS fallback,
+               count(DISTINCT a.user_id)::int                         AS users,
+               max(a.created_at)                                      AS last_created_at
+          FROM public.ai_report_summaries a
+         WHERE a.created_at >= (SELECT since FROM period);
+
+        -- 9) AI 리포트 해설: 지시문 버전별 개수(최근에 쓴 버전부터)
+        WITH {Period}
+        SELECT a.prompt_version AS version, count(*)::int AS count
+          FROM public.ai_report_summaries a
+         WHERE a.created_at >= (SELECT since FROM period)
+         GROUP BY a.prompt_version
+         ORDER BY max(a.created_at) DESC;
+
+        -- 10) 최근 측정 (기간 안, 서버가 받은 순서로 최신 {MaxRecent}건). 사용자 ID·이메일은 읽지 않는다.
+        --     사용자가 지운 측정은 값을 비운다(지운 기록의 숫자는 관리자에게도 보이지 않게)
+        {Scope}
+        SELECT m.measured_at, m.on_device, m.device, m.app_version, m.status, m.deleted,
+               CASE WHEN m.status <> '{MeasurementStatuses.Failed}' THEN NULL
+                    WHEN m.job_id IS NULL AND m.on_device THEN '{OpsLabels.NoDeviceResult}'
+                    WHEN m.job_id IS NULL THEN '{OpsLabels.NoUpload}'
+                    ELSE coalesce(m.error_code, '{OpsLabels.Unknown}') END AS failure_code,
+               CASE WHEN m.deleted THEN NULL ELSE s.hr_value::float8 END AS hr_value,
+               CASE WHEN m.deleted THEN NULL ELSE s.rr_value::float8 END AS rr_value,
+               coalesce(s.hr_valid, 0)::int AS hr_valid, coalesce(s.hr_total, 0)::int AS hr_total,
+               coalesce(s.rr_valid, 0)::int AS rr_valid, coalesce(s.rr_total, 0)::int AS rr_total,
+               m.fps::float8 AS fps,
+               CASE WHEN m.job_status = '{JobStatuses.Succeeded}' THEN m.processing_ms::int END AS processing_ms
+          FROM m
+          LEFT JOIN s ON s.measurement_id = m.measurement_id
+         ORDER BY m.created_at DESC
+         LIMIT {MaxRecent};
         """;
 
     /// <summary>
     /// 최근 days일(오늘 포함, 한국 시간)의 운영 현황을 읽는다.
-    /// 조회 7개를 한 번에 보내고(QueryMultiple), 트랜잭션으로 묶어 "같은 순간"의 숫자를 읽는다
+    /// 조회 10개를 한 번에 보내고(QueryMultiple), 트랜잭션으로 묶어 "같은 순간"의 숫자를 읽는다
     /// (RepeatableRead: 조회 도중 새 측정이 들어와도 앞뒤 숫자의 합계가 어긋나지 않는다).
     /// 데이터를 바꾸지 않으므로 끝나면 그냥 닫는다(커밋할 것이 없다).
     /// </summary>
@@ -259,7 +354,10 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         var devices = (await multi.ReadAsync<DeviceRow>()).AsList();
         var videos = await multi.ReadSingleAsync<VideoRow>();
         var modes = (await multi.ReadAsync<ModeRow>()).AsList();
+        var ai = await multi.ReadSingleAsync<AiRow>();
+        var aiVersions = (await multi.ReadAsync<AiVersionRow>()).AsList();
+        var recent = (await multi.ReadAsync<RecentRow>()).AsList();
 
-        return new Snapshot(summary, server, failures, holds, devices, videos, modes);
+        return new Snapshot(summary, server, failures, holds, devices, videos, modes, ai, aiVersions, recent);
     }
 }
