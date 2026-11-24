@@ -212,13 +212,13 @@ public class AiReportTests
     }
 
     [Fact]
-    public void v7_휴대폰_고정_팁은_통과하고_일수보다는_비교가_아니다()
+    public void 휴대폰_고정_팁은_통과하고_v8부터는_일수보다도_비교로_본다()
     {
         var noCompare = Sample with { HrDiff = null, RrDiff = null, CompareBasis = null };
         Assert.Null(AiReportRules.Validate(
             "선택하신 기간에는 4일 동안 6번 측정했어요. 평균 심박수는 72회이고, 최고 84회, 최저 64회예요. 휴대폰을 거치대나 바닥에 고정하고 재 보세요.", noCompare));
-        // "측정 횟수가 측정 일수보다 많아요"는 비교기준과의 비교가 아니다(ai_report_eval.py v7 예외)
-        Assert.Null(AiReportRules.Validate(
+        // v7에서는 "측정 일수보다 많아요"를 비교로 보지 않았지만, v8(재홍 PR #70)에서 예외를 없앴다
+        Assert.Equal("NO_COMPARISON", AiReportRules.Validate(
             "선택하신 기간에는 4일 동안 6번 측정했어요. 측정 횟수가 측정 일수보다 많아요. 평균 심박수는 72회예요. 휴대폰을 바닥에 두고 꾸준히 재 보세요.", noCompare));
     }
 
@@ -384,7 +384,7 @@ public class AiReportTests
     public void 설정은_전달서와_팀_결정값이고_키는_appsettings에_넣지_않는다()
     {
         var o = TestHelpers.LoadOptions<AiReportOptions>(AiReportOptions.SectionName);
-        Assert.Equal(("claude-sonnet-5-5", 1000, "v7"), (o.Model, o.MaxTokens, o.PromptVersion));
+        Assert.Equal(("claude-sonnet-5-5", 1000, "v8"), (o.Model, o.MaxTokens, o.PromptVersion));
         Assert.Equal((5, 200, 3), (o.DailyLimitPerUser, o.DailyLimitTotal, o.MinMeasurements));
         Assert.Equal("", TestHelpers.LoadOptions<AnthropicOptions>(AnthropicOptions.SectionName).ApiKey);
     }
@@ -392,14 +392,24 @@ public class AiReportTests
     [Fact]
     public void 지시문을_바꾸면_버전도_올려야_한다()
     {
-        // 지시문 v7의 지문(SHA-256 앞 16자리). 지시문을 고치면 이 테스트가 실패한다 →
+        // 지시문 v8의 지문(SHA-256 앞 16자리). 지시문을 고치면 이 테스트가 실패한다 →
         // appsettings의 AiReport:PromptVersion을 올리고(옛 해설 재사용 방지) 재홍의 시험을 다시 돌린 뒤 이 값을 바꾼다
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AiReportRules.SystemPrompt.ReplaceLineEndings("\n"))))[..16];
-        Assert.Equal("v7", TestHelpers.LoadOptions<AiReportOptions>(AiReportOptions.SectionName).PromptVersion);
-        Assert.Equal(PromptV7Fingerprint, hash);
+        Assert.Equal("v8", TestHelpers.LoadOptions<AiReportOptions>(AiReportOptions.SectionName).PromptVersion);
+        Assert.Equal(PromptV8Fingerprint, hash);
     }
 
-    private const string PromptV7Fingerprint = "D08A309879823578";   // = ai_report_eval.py SYSTEM_PROMPT(v7, PR #54)의 지문(2026-11-23 확인)
+    private const string PromptV8Fingerprint = "7300A693E9AC179F";   // = ai_report_eval.py SYSTEM_PROMPT(v8, PR #70)의 지문(2026-11-24 확인)
+
+    [Fact]
+    public void 지시문은_재홍_파이썬_파일과_글자까지_같다()
+    {
+        // 백엔드는 지시문을 ai_report_eval.py의 SYSTEM_PROMPT에서 그대로 가져다 쓴다(복사본을 따로 고치지 않는다)
+        var py = TestHelpers.ReadBackendFile("../ai/report/ai_report_eval.py").ReplaceLineEndings("\n");
+        var start = py.IndexOf("SYSTEM_PROMPT = \"\"\"", StringComparison.Ordinal) + "SYSTEM_PROMPT = \"\"\"".Length;
+        var end = py.IndexOf("\"\"\"", start, StringComparison.Ordinal);
+        Assert.Equal(py[start..end], AiReportRules.SystemPrompt.ReplaceLineEndings("\n"));
+    }
 
     [Fact]
     public void AI_SUMMARY_동의는_선택이고_DB_제약과_같다()

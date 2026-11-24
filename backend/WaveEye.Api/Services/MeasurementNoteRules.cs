@@ -12,6 +12,21 @@ public static class MeasurementNoteRules
     /// <summary>상황 태그 코드(화면 순서). 앱 화면: 운동 후 · 커피 · 잠 부족 · 긴장 · 식사 후 · 편히 쉰 뒤</summary>
     public static readonly string[] Tags = ["EXERCISE", "CAFFEINE", "SLEEP_LACK", "TENSE", "AFTER_MEAL", "RESTED"];
 
+    /// <summary>
+    /// 태그 코드 → 앱 화면 이름(AI 리포트 해설 v8 상황별_평균에 이 이름으로 보낸다, 재홍 지시문 규칙 11의 이름과 같음).
+    /// 앱 shared/WaveEye.Analysis/MeasurementNote.cs의 이름과 같아야 한다(테스트가 비교).
+    /// </summary>
+    public static string Label(string code) => code switch
+    {
+        "EXERCISE" => "운동 후",
+        "CAFFEINE" => "커피",
+        "SLEEP_LACK" => "잠 부족",
+        "TENSE" => "긴장",
+        "AFTER_MEAL" => "식사 후",
+        "RESTED" => "편히 쉰 뒤",
+        _ => code,
+    };
+
     /// <summary>컨디션: 1 아주 나쁨 · 2 나쁨 · 3 보통 · 4 좋음 · 5 아주 좋음</summary>
     public const int ConditionMin = 1, ConditionMax = 5;
 
