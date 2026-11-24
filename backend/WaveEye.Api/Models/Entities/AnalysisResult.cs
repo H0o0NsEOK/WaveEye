@@ -10,6 +10,8 @@ public class MeasurementListRow
     public decimal? RrMean { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime MeasuredAt { get; set; }
+    public string[] ContextTags { get; set; } = [];   // 측정 메모(2026-11-24)
+    public short? ConditionScore { get; set; }
 }
 
 /// <summary>날짜별 요약 1행 (추세 그래프용)</summary>

@@ -82,6 +82,18 @@ public class MeasurementsController(MeasurementService measurementService) : Con
         return NoContent();
     }
 
+    // PUT /measurements/{id}/note → 측정 메모(상황 태그·컨디션) 덮어쓰기. 분석이 끝난 본인 측정만(2026-11-24)
+    // 400 INVALID_TAG / INVALID_CONDITION, 404 MEASUREMENT_NOT_FOUND, 409 MEASUREMENT_NOT_COMPLETED
+    [HttpPut("{id:guid}/note")]
+    [ProducesResponseType<MeasurementNoteResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<MeasurementNoteResponse>> SaveNote(Guid id, SaveNoteRequest request, CancellationToken ct)
+    {
+        return Ok(await measurementService.SaveNoteAsync(User.GetUserId(), id, request, ct));
+    }
+
     // GET /measurements/{id} → 측정 상태 조회 (본인 것이 아니면 404)
     [HttpGet("{id:guid}")]
     [ProducesResponseType<MeasurementResponse>(StatusCodes.Status200OK)]

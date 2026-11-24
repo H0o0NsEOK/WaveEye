@@ -71,13 +71,34 @@ public record MeasurementResponse(
     short? Width,
     short? Height,
     DateTime CreatedAt,
-    DateTime MeasuredAt)
+    DateTime MeasuredAt,
+    IReadOnlyList<string> Tags,   // 측정 메모: 상황 태그(없으면 빈 배열)
+    int? Condition)               // 측정 메모: 컨디션 1~5(없으면 null)
 {
     public static MeasurementResponse From(Measurement m) => new(
         m.MeasurementId, m.ClientRequestId, m.Status, m.VideoStatus,
         m.VideoPath is null ? null : MeasurementOptions.Bucket, m.VideoPath,
-        m.FileSizeBytes, m.DurationSec, m.Fps, m.Width, m.Height, m.CreatedAt, m.MeasuredAt);
+        m.FileSizeBytes, m.DurationSec, m.Fps, m.Width, m.Height, m.CreatedAt, m.MeasuredAt,
+        m.ContextTags ?? [], m.ConditionScore);
 }
+
+// ── PUT /measurements/{id}/note (측정 메모) ──────────────────
+
+/// <summary>
+/// 측정 메모 저장(2026-11-24). 결과 화면에서 고른 상황 태그와 컨디션. 보낼 때마다 통째로 바꾼다(덮어쓰기).
+/// 예: { "tags": ["CAFFEINE", "TENSE"], "condition": 3 } / 지우기: { "tags": [], "condition": null }
+/// </summary>
+public class SaveNoteRequest
+{
+    /// <summary>상황 태그 코드 목록(EXERCISE, CAFFEINE, SLEEP_LACK, TENSE, AFTER_MEAL, RESTED). 없거나 빈 배열이면 태그 없음</summary>
+    public List<string>? Tags { get; set; }
+
+    /// <summary>컨디션 1(아주 나쁨)~5(아주 좋음). null이면 고르지 않음</summary>
+    public int? Condition { get; set; }
+}
+
+/// <summary>저장된 측정 메모</summary>
+public record MeasurementNoteResponse(Guid MeasurementId, IReadOnlyList<string> Tags, int? Condition);
 
 // ── GET /measurements (목록) ───────────────────────────────
 
@@ -89,10 +110,13 @@ public record MeasurementListItemResponse(
     decimal? HrMean,
     decimal? RrMean,
     DateTime CreatedAt,
-    DateTime MeasuredAt)
+    DateTime MeasuredAt,
+    IReadOnlyList<string> Tags,   // 측정 메모: 상황 태그(없으면 빈 배열)
+    int? Condition)               // 측정 메모: 컨디션 1~5(없으면 null)
 {
     public static MeasurementListItemResponse From(MeasurementListRow r) =>
-        new(r.MeasurementId, r.Status, r.DurationSec, r.HrMean, r.RrMean, r.CreatedAt, r.MeasuredAt);
+        new(r.MeasurementId, r.Status, r.DurationSec, r.HrMean, r.RrMean, r.CreatedAt, r.MeasuredAt,
+            r.ContextTags ?? [], r.ConditionScore);
 }
 
 /// <summary>
@@ -121,6 +145,7 @@ public record DailySummaryResponse(string From, string To, string TimeZone, IRea
 /// 측정 결과. status가 COMPLETED일 때만 hr·rr이 채워진다.
 /// - CREATED / UPLOADED / ANALYZING: 아직 결과 없음(앱은 잠시 후 다시 조회)
 /// - FAILED: failureCode에 실패 이유(예: 작업자가 기록한 오류 코드)
+/// tags·condition은 측정 메모(2026-11-24): 상태와 관계없이 저장된 값을 준다(없으면 빈 배열·null).
 /// </summary>
 public record MeasurementResultResponse(
     Guid MeasurementId,
@@ -128,7 +153,9 @@ public record MeasurementResultResponse(
     string? FailureCode,
     DateTime? AnalyzedAt,
     SignalResultResponse? Hr,
-    SignalResultResponse? Rr);
+    SignalResultResponse? Rr,
+    IReadOnlyList<string> Tags,
+    int? Condition);
 
 /// <summary>신호(HR 또는 RR) 하나의 요약 + 구간별 결과</summary>
 public record SignalResultResponse(
