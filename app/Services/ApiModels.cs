@@ -11,14 +11,22 @@ public record ConsentStatus(bool RequiredSatisfied, List<ConsentItem> Active);
 public record Measurement(
     Guid MeasurementId, Guid ClientRequestId, string Status, string VideoStatus,
     string? UploadBucket, string? VideoPath, long? FileSizeBytes, decimal? DurationSec,
-    decimal? Fps, int? Width, int? Height, DateTime CreatedAt, DateTime? MeasuredAt = null);
+    decimal? Fps, int? Width, int? Height, DateTime CreatedAt, DateTime? MeasuredAt = null,
+    List<string>? Tags = null, int? Condition = null);
 
 public record Segment(int StartMs, int EndMs, decimal? Value, string Status, decimal? SignalQuality, string? HoldReason);
 public record SignalResult(decimal? MeanValue, int ValidCount, int TotalCount, decimal ValidRatio, List<Segment> Segments);
-public record MeasurementResult(Guid MeasurementId, string Status, string? FailureCode, DateTime? AnalyzedAt, SignalResult? Hr, SignalResult? Rr);
 
-/// <summary>목록 1건. MeasuredAt = 측정 시각(2026-11-23 서버부터, 예전 서버면 null → CreatedAt을 쓴다)</summary>
-public record MeasurementListItem(Guid MeasurementId, string Status, decimal? DurationSec, decimal? HrMean, decimal? RrMean, DateTime CreatedAt, DateTime? MeasuredAt = null);
+/// <summary>결과. Tags·Condition = 측정 메모(2026-11-24 서버부터, 예전 서버면 null)</summary>
+public record MeasurementResult(Guid MeasurementId, string Status, string? FailureCode, DateTime? AnalyzedAt, SignalResult? Hr, SignalResult? Rr,
+    List<string>? Tags = null, int? Condition = null);
+
+/// <summary>목록 1건. MeasuredAt = 측정 시각(2026-11-23 서버부터, 예전 서버면 null → CreatedAt을 쓴다). Tags·Condition = 측정 메모</summary>
+public record MeasurementListItem(Guid MeasurementId, string Status, decimal? DurationSec, decimal? HrMean, decimal? RrMean, DateTime CreatedAt, DateTime? MeasuredAt = null,
+    List<string>? Tags = null, int? Condition = null);
+
+/// <summary>PUT /measurements/{id}/note 응답: 서버에 저장된 측정 메모</summary>
+public record MeasurementNoteResult(Guid MeasurementId, List<string> Tags, int? Condition);
 public record MeasurementList(List<MeasurementListItem> Items, DateTime? NextBefore);
 
 public record DailySummaryItem(string Date, int MeasurementCount, decimal? HrMean, decimal? RrMean);

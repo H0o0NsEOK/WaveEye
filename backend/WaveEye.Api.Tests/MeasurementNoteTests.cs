@@ -87,6 +87,16 @@ public class MeasurementNoteTests
     }
 
     [Fact]
+    public void 앱_공용_라이브러리의_태그_코드와_같다()
+    {
+        // 앱은 shared/WaveEye.Analysis/MeasurementNote.cs의 코드를 보낸다 → 서버 허용 값과 순서까지 같아야 한다
+        var shared = TestHelpers.ReadBackendFile("../shared/WaveEye.Analysis/MeasurementNote.cs");
+        var codes = System.Text.RegularExpressions.Regex.Matches(shared, "new\\(\"([A-Z_]+)\", \"").Select(m => m.Groups[1].Value);
+        Assert.Equal(MeasurementNoteRules.Tags, codes);
+        Assert.Contains($"ConditionMin = {MeasurementNoteRules.ConditionMin}, ConditionMax = {MeasurementNoteRules.ConditionMax}", shared);
+    }
+
+    [Fact]
     public void 태그_코드는_DB_칸_길이_20자_안이다()
     {
         Assert.All(MeasurementNoteRules.Tags, t => Assert.True(t.Length <= 20, t));

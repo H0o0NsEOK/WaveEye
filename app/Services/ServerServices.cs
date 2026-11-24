@@ -92,6 +92,8 @@ public sealed class ServerRecordRepository : IRecordRepository
                     MeasuredAt = at,
                     HrBpm = ServerMapping.ToDouble(m.HrMean),
                     RrPerMin = ServerMapping.ToDouble(m.RrMean),
+                    Tags = m.Tags ?? new(),
+                    Condition = m.Condition,
                 });
             }
             if (res.NextBefore is null) break;
@@ -119,6 +121,22 @@ public sealed class ServerRecordRepository : IRecordRepository
     {
         await ApiClient.DeleteMeasurementAsync(record.SessionId);
         cache.RemoveAll(r => r.SessionId == record.SessionId);
+    }
+
+    /// <summary>
+    /// 측정 메모 저장(PUT /measurements/{id}/note). 서버가 정리해 저장한 값(태그 순서 등)으로 기록과 목록 캐시를 고친다.
+    /// 실패하면 예외(ApiException) → 화면이 알리고, 결과·기록은 그대로다(메모만 안 남음).
+    /// </summary>
+    public async Task SaveNoteAsync(string userEmail, MeasurementRecord record, IReadOnlyList<string> tags, int? condition)
+    {
+        var saved = await ApiClient.SaveNoteAsync(record.SessionId, tags, condition);
+        record.Tags = saved.Tags ?? new();
+        record.Condition = saved.Condition;
+        if (cache.FirstOrDefault(r => r.SessionId == record.SessionId) is { } cached && !ReferenceEquals(cached, record))
+        {
+            cached.Tags = record.Tags;
+            cached.Condition = record.Condition;
+        }
     }
 }
 
@@ -235,6 +253,9 @@ public static class ServerMapping
         record.RrValidCount = r.Rr?.ValidCount ?? 0;
         record.RrTotalCount = r.Rr?.TotalCount ?? 0;
         record.Guide = ToGuide(r);
+        // 측정 메모(예전 서버면 null → 기록에 있던 값을 그대로 둔다)
+        if (r.Tags is not null) record.Tags = r.Tags;
+        if (r.Tags is not null || r.Condition is not null) record.Condition = r.Condition;
     }
 
     /// <summary>서버 결과의 구간(심박·호흡 각 20초 구간) → "왜 이렇게 나왔는지" 안내. 규칙은 공유 라이브러리 MeasurementGuide</summary>

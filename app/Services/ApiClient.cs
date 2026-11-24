@@ -86,6 +86,14 @@ public static class ApiClient
     public static Task<MeasurementResult> SaveDeviceResultAsync(Guid measurementId, WaveEye.Analysis.DeviceReport report) =>
         Send<MeasurementResult>(HttpMethod.Post, $"/measurements/{measurementId}/device-result", report);
 
+    /// <summary>
+    /// 측정 메모 저장(2026-11-24): 결과 화면·기록 상세에서 고른 상황 태그와 컨디션. 보낼 때마다 통째로 덮어쓴다(빈 목록 + null = 지우기).
+    /// 분석이 끝난 측정에만 저장된다. 오류: INVALID_TAG·INVALID_CONDITION(400), MEASUREMENT_NOT_COMPLETED(409)
+    /// </summary>
+    public static Task<MeasurementNoteResult> SaveNoteAsync(Guid measurementId, IEnumerable<string> tags, int? condition) =>
+        Send<MeasurementNoteResult>(HttpMethod.Put, $"/measurements/{measurementId}/note",
+            new { tags = WaveEye.Analysis.MeasurementNote.Normalize(tags), condition });
+
     public static Task<Measurement> GetMeasurementAsync(Guid id) => Send<Measurement>(HttpMethod.Get, $"/measurements/{id}");
     public static Task<MeasurementResult> GetResultAsync(Guid id) => Send<MeasurementResult>(HttpMethod.Get, $"/measurements/{id}/result");
     public static Task DeleteMeasurementAsync(Guid id) => Send<object>(HttpMethod.Delete, $"/measurements/{id}");
