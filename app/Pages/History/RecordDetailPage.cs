@@ -65,7 +65,7 @@ public sealed class RecordDetailPage : WePage
         var notes = new VerticalStackLayout { Spacing = 0 };
         if (Widgets.GuideNote(record) is { } guide) { notes.Add(Ui.Gap(12)); notes.Add(guide); }
         if (record.HasSegmentCounts) { notes.Add(Ui.Gap(10)); notes.Add(Widgets.StabilityCaption()); }
-        // 나의 평소와 비교: 이 기록 시각 기준 앞선 14일과 비교(측정 직후 결과 화면과 같은 카드)
+        // 나의 평소와 비교: 이 기록 시각 기준 앞선 7일과 비교(측정 직후 결과 화면과 같은 카드)
         if (Widgets.ContextCard(record) is { } context) { notes.Add(Ui.Gap(12)); notes.Add(context); }
         stabilityNotes.Content = notes;
 

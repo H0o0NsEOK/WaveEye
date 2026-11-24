@@ -142,7 +142,7 @@ public static class Widgets
     // ───────── 나의 평소와 비교 + 일반 참고 범위 조언 (2026-11-24, RateContext) ─────────
 
     /// <summary>
-    /// 이번 기록을 앞선 14일 기록과 비교한 결과. 앱이 이미 받아 둔 기록 목록(최근 1년, 최대 500건)으로 휴대폰에서 계산한다(서버 변경 없음).
+    /// 이번 기록을 앞선 7일 기록과 비교한 결과. 앱이 이미 받아 둔 기록 목록(최근 1년, 최대 500건)으로 휴대폰에서 계산한다(서버 변경 없음).
     /// 결과 안내가 Ok가 아닌 신호(정확하지 않을 수 있음·보류)는 해석하지 않는다.
     /// </summary>
     public static WaveEye.Analysis.RateContextResult Context(MeasurementRecord r)

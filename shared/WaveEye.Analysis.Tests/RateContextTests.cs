@@ -44,21 +44,29 @@ public class RateContextTests
     }
 
     [Fact]
-    public void 기록이_5번_미만이면_평소와_비교하지_않는다()
+    public void 기록이_3번_미만이면_평소와_비교하지_않는다()
     {
-        var c = RateContext.Evaluate(Now, 72, true, 15, true, Usual.Take(4));
+        var c = RateContext.Evaluate(Now, 72, true, 15, true, Usual.Take(2));
         Assert.Equal(UsualCompare.NotEnough, c.Hr.Compare);
-        Assert.Equal(4, c.Hr.HistoryCount);
+        Assert.Equal(2, c.Hr.HistoryCount);
         Assert.Null(c.Hr.Usual);
         Assert.Equal(72, c.Hr.Value);   // 값과 참고 범위 판단은 그대로
+
+        Assert.Equal(UsualCompare.Similar, RateContext.Evaluate(Now, 72, true, 15, true, Usual.Take(3)).Hr.Compare);   // 3번이면 비교
     }
 
     [Fact]
-    public void 최근_14일_전_기록과_이번_측정_이후_기록은_쓰지_않는다()
+    public void 기준은_최근_7일_3번_이상()
+    {
+        Assert.Equal((7, 3), (RateContext.WindowDays, RateContext.MinHistory));   // 2026-11-24 사용자 결정
+    }
+
+    [Fact]
+    public void 최근_7일_전_기록과_이번_측정_이후_기록은_쓰지_않는다()
     {
         var history = new List<RateHistoryItem>(Usual)
         {
-            new(Now.AddDays(-15), 120, 25),   // 14일보다 오래됨
+            new(Now.AddDays(-8), 120, 25),    // 7일보다 오래됨
             new(Now, 120, 25),                // 이번 측정 자신
             new(Now.AddHours(1), 120, 25),    // 기록 상세에서 볼 때 그 뒤의 기록
         };

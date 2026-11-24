@@ -16,7 +16,7 @@ public sealed record RateHistoryItem(DateTime MeasuredAt, double? Hr, double? Rr
 public sealed record SignalContext(
     string Signal,
     int? Value,
-    int HistoryCount,              // 비교에 쓴 예전 기록 수(최근 14일, 값이 나온 것)
+    int HistoryCount,              // 비교에 쓴 예전 기록 수(최근 7일, 값이 나온 것)
     int? Usual, int? UsualLow, int? UsualHigh,
     UsualCompare Compare,
     TypicalCompare? Typical,
@@ -31,15 +31,15 @@ public sealed record RateContextResult(SignalContext Hr, SignalContext Rr, strin
 
 /// <summary>
 /// 측정 결과 뒤에 붙이는 "의미" (2026-11-24, 사용자 요청: 측정 후에 할 수 있는 게 없음).
-///  ① 나의 평소와 비교: 최근 14일 기록의 가운데 값(중앙값)과 가운데 절반 범위(25~75%). 기록이 5번 미만이면 비교하지 않는다.
+///  ① 나의 평소와 비교: 최근 7일 기록의 가운데 값(중앙값)과 가운데 절반 범위(25~75%). 기록이 3번 미만이면 비교하지 않는다(2026-11-24 사용자 결정, 처음 14일·5번).
 ///  ② 일반 참고 범위와 비교: 성인 안정 시 심박 분당 60~100회, 호흡 분당 12~20회. 밖이면 흔한 이유와 할 수 있는 일을 짧게.
 /// 웰니스 앱이라 상태(스트레스·질환)를 판단하지 않는다: 숫자가 "어디쯤인지"만 말하고, "정상·비정상·위험" 같은 말은 쓰지 않는다.
 /// 이번 값이 결과 안내(MeasurementGuide)에서 Ok가 아니면(정확하지 않을 수 있음·보류) 비교하지 않는다(믿기 어려운 값을 해석하면 오해를 산다).
 /// </summary>
 public static class RateContext
 {
-    public const int WindowDays = 14;
-    public const int MinHistory = 5;
+    public const int WindowDays = 7;
+    public const int MinHistory = 3;
 
     /// <summary>성인 안정 시 참고 범위(분당). 앱이 재는 범위(심박 40~180, 호흡 8~28)보다 좁다.</summary>
     public const int HrTypicalLow = 60, HrTypicalHigh = 100;
@@ -50,7 +50,7 @@ public static class RateContext
 
     public const string SafetyText = "어지러움이나 가슴 답답함 같은 불편함이 있거나 여러 번 계속 이렇게 나오면 의료진과 상담해 보세요.";
 
-    /// <param name="at">이번 측정 시각. 이보다 앞선 14일 기록만 쓴다(이번 측정 자신은 빠진다)</param>
+    /// <param name="at">이번 측정 시각. 이보다 앞선 7일 기록만 쓴다(이번 측정 자신은 빠진다)</param>
     /// <param name="hrReliable">결과 안내에서 심박이 Ok인지(안내를 모르면 true)</param>
     public static RateContextResult Evaluate(
         DateTime at, double? hr, bool hrReliable, double? rr, bool rrReliable, IEnumerable<RateHistoryItem> history)
