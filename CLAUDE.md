@@ -87,6 +87,7 @@ API를 직접 호출해 볼 때는 `WaveEye.Api/WaveEye.Api.http` 파일을 쓴�
 
 - `WaveEye_DB_v2_Supabase.sql` — 테이블·RLS·함수·Storage 정책 전체 DDL (스키마 변경 시 여기와 docx/xlsx 명세서를 함께 맞춘다)
 - `WaveEye_DB_요구사항정의서_v2_Supabase.docx` — 컬럼별 존재 이유, FR/NFR 추적, 설계 규칙
+- `WaveEye_ERD_v2_Supabase.png` — ERD 그림(2026-11-24 다시 그림: 9개 테이블·91개 컬럼, 11-05 이후 추가분은 연녹색 줄). 원본은 같은 폴더의 `WaveEye_ERD_v2_Supabase.html`(표 데이터는 html 안 JSON) → Edge 헤드리스 `--screenshot --force-device-scale-factor=1.56 --window-size=2580,1330`으로 PNG를 만들고, docx(`word/media`)·xlsx(`ERD` 시트) 안 그림도 같은 파일로 바꾼다. 스키마를 바꾸면 ERD도 함께 고칠 것
 - 공통 규칙: PK는 `uuid`(`gen_random_uuid()`), 시각은 `timestamptz`(UTC), 상태값은 `varchar` + CHECK 제약
 
 ### 데이터 흐름
