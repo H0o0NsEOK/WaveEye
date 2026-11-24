@@ -26,6 +26,9 @@ public sealed class PrepPage : WePage
     readonly Label subtitle = Ui.Body("");
     readonly ActionButton start = new("측정 시작");
     readonly Label foot = Ui.FootNote("웰니스용 추정치이며, 의료 진단에 사용할 수 없어요.");
+    readonly LiveCameraStage? live;   // 실시간 측정(메인)일 때만: 얼굴·조도를 계속 확인한다
+    CancellationTokenSource? watchCts;
+    WaveEye.Analysis.PrepState? shownState;
     bool checking;
 
     public PrepPage(bool useServer = false)
@@ -39,13 +42,16 @@ public sealed class PrepPage : WePage
         }
         else
         {
-            var live = new LiveCameraStage();
+            live = new LiveCameraStage();
             preview = live; previewView = live;
         }
         start.Clicked += async (_, _) =>
         {
             if (useServer) { await Nav.Push(new ServerMeasuringPage()); return; }
+            if (!IsLiveReady()) return;
             if (!await Dialog.ConfirmAsync(this, "정확하게 재려면", TipsText, "측정 시작", "다시 맞추기")) return;
+            // 팝업을 읽는 동안 자세가 바뀌었을 수 있다 → 한 번 더 확인하고, 벗어났으면 시작하지 않고 안내를 보여 준다
+            if (!IsLiveReady()) return;
             await Nav.Push(new MeasuringPage());
         };
         start.Enabled = false;
@@ -81,7 +87,82 @@ public sealed class PrepPage : WePage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        StopWatching();
         preview.Stop();
+    }
+
+    /// <summary>지금 준비 완료인지 다시 확인(아니면 화면 안내를 그 상태로 바꾼다)</summary>
+    bool IsLiveReady()
+    {
+        if (live is null) return true;
+        var state = live.EvaluateReadiness();
+        ShowLiveState(state);
+        return state == WaveEye.Analysis.PrepState.Ready;
+    }
+
+    /// <summary>
+    /// 실시간 측정 준비: 0.3초마다 조도·얼굴을 확인해 화면 안내와 [측정 시작]을 바꾼다(2026-11-24).
+    /// 예전에는 들어올 때 조도만 한 번 재고, 얼굴이 원 안에 있는지는 보지 않은 채 "준비됐어요"를 띄웠다.
+    /// </summary>
+    void StartWatching()
+    {
+        if (live is null) return;
+        StopWatching();
+        shownState = null;
+        live.StartReadiness();
+        var cts = watchCts = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    await Task.Delay(300, cts.Token);
+                    var state = live.EvaluateReadiness();
+                    MainThread.BeginInvokeOnMainThread(() => { if (!cts.IsCancellationRequested) ShowLiveState(state); });
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    void StopWatching()
+    {
+        watchCts?.Cancel();
+        watchCts = null;
+        live?.StopReadiness();
+    }
+
+    /// <summary>준비 상태 화면. 같은 상태면 다시 그리지 않는다(0.3초마다 불려도 깜빡이지 않게).</summary>
+    void ShowLiveState(WaveEye.Analysis.PrepState state)
+    {
+        if (shownState == state) return;
+        shownState = state;
+        var (head, body) = WaveEye.Analysis.PrepReadiness.Message(state);
+        bool ready = state == WaveEye.Analysis.PrepState.Ready;
+        preview.WarnGuide = state is not (WaveEye.Analysis.PrepState.Ready or WaveEye.Analysis.PrepState.Checking);
+        title.Text = ready || state == WaveEye.Analysis.PrepState.Checking ? "나의 리듬을 확인할 준비" : "자세와 환경을 맞춰 주세요";
+        subtitle.Text = ReadySubtitle;
+        if (ready)
+        {
+            status.Content = Ui.V(18,
+                Ui.StatusCard("check-circle", head, body),
+                Ui.Body("다음 측정 화면도 지금과 같은 원과 상자가 보여요. 지금 맞춘 자세 그대로 측정을 시작해 주세요."));
+            foot.Text = "웰니스용 추정치이며, 의료 진단에 사용할 수 없어요.";
+        }
+        else if (state == WaveEye.Analysis.PrepState.Checking)
+        {
+            status.Content = Ui.StatusCard("refresh", head, body);
+            foot.Text = "얼굴이 원 안에 있고 조명이 충분하면 측정을 시작할 수 있어요.";
+        }
+        else
+        {
+            var list = new VerticalStackLayout { Spacing = 12 };
+            Numbered(list);
+            status.Content = Ui.V(16, Ui.AmberCard(state is WaveEye.Analysis.PrepState.Dark or WaveEye.Analysis.PrepState.Bright ? "sun" : "scan", head, body), list);
+            foot.Text = "얼굴이 원 안에 있고 조명이 충분하면 측정을 시작할 수 있어요.";
+        }
+        start.Enabled = ready;
     }
 
     async Task CheckAsync()
@@ -96,6 +177,9 @@ public sealed class PrepPage : WePage
             visual.Content = previewView;
             ShowChecking();
             if (!preview.IsRunning && !await preview.StartAsync()) { ShowCameraError(preview.LastError); return; }
+
+            // 실시간 측정(메인): 조도·얼굴을 계속 확인한다(준비가 됐을 때만 [측정 시작])
+            if (live is not null) { StartWatching(); return; }
 
             await Task.Delay(700);   // 자동 노출이 안정될 때까지 잠시 대기
             var light = await preview.MeasureLightingAsync();

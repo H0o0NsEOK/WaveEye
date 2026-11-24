@@ -5,7 +5,28 @@ public sealed class ResultPage : WePage
 {
     readonly MeasurementRecord record;
     readonly ActionButton save = new("결과 저장하기");
-    bool saved;
+    readonly ContentView context = new();
+    bool saved, refreshed;
+
+    /// <summary>나의 평소와 비교 카드(간격까지 한 상자에 넣어 카드가 없으면 상자째 비운다)</summary>
+    void RenderContext()
+    {
+        var card = Widgets.ContextCard(record);
+        context.Content = card is null ? null : Ui.V(0, Ui.Gap(12), card);
+        context.IsVisible = card is not null;
+    }
+
+    /// <summary>
+    /// 기록 목록을 아직 한 번도 받지 않았으면(예: 측정 알림을 눌러 바로 측정) 평소 값을 계산할 수 없으므로 한 번 받아 와서 카드를 다시 그린다.
+    /// </summary>
+    protected override async void OnAppearing()
+    {
+        base.OnAppearing();
+        if (refreshed || !AppConfig.UseServer || AppServices.Records.All(AppServices.UserEmail).Count > 1) return;
+        refreshed = true;
+        try { await AppServices.Records.RefreshAsync(); RenderContext(); }
+        catch (Exception ex) { AppLog.Info($"history not loaded for context: {ex.Message}"); }
+    }
 
     public ResultPage(MeasurementRecord record)
     {
@@ -20,11 +41,12 @@ public sealed class ResultPage : WePage
         var stabilityNotes = new VerticalStackLayout { Spacing = 0 };
         if (Widgets.GuideNote(record) is { } guideNote) { stabilityNotes.Add(Ui.Gap(12)); stabilityNotes.Add(guideNote); }
         if (record.HasSegmentCounts) { stabilityNotes.Add(Ui.Gap(10)); stabilityNotes.Add(Widgets.StabilityCaption()); }
+        RenderContext();
 
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Eyebrow("03 / 측정 완료"), Ui.Gap(8), Ui.Title("오늘의 리듬을 확인해 보세요", 24), Ui.Gap(14),
             Ui.Text(Widgets.DateLong(record.MeasuredAt), 14, C.Body), Ui.Gap(14),
-            Widgets.MetricPair(record, true, "BPM", "품질 양호", showStability: true), stabilityNotes, Ui.Gap(16),
+            Widgets.MetricPair(record, true, "BPM", "품질 양호", showStability: true), stabilityNotes, context, Ui.Gap(16),
             signal, Ui.Gap(18),
             Ui.Body("이 결과는 카메라 기반 웰니스 추정값이에요. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 

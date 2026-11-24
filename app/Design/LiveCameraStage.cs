@@ -116,6 +116,64 @@ public sealed class LiveCameraStage : ContentView, ICameraPrepPreview
         return luma < 55 ? LightingLevel.Low : luma > 235 ? LightingLevel.High : LightingLevel.Ok;
     }
 
+    // ───────── 측정 준비: 실제로 준비가 됐는지(2026-11-24) ─────────
+    // 조도(얼굴 원 안 최근 0.5초 평균 밝기)와 얼굴 찾기 결과를 계속 받아 PrepReadiness로 판단한다.
+    // 카메라 분석 스레드에서 들어오므로 lock으로 지킨다.
+
+    readonly object readyGate = new();
+    readonly WaveEye.Analysis.PrepReadiness readiness = new();
+    readonly Queue<(long Ms, double Luma)> lumas = new();
+    readonly System.Diagnostics.Stopwatch readyClock = System.Diagnostics.Stopwatch.StartNew();
+    bool tracking;
+
+    /// <summary>준비 확인 시작: 얼굴 찾기를 켜고 밝기·얼굴 결과를 모은다(측정 준비 화면에 들어올 때)</summary>
+    public void StartReadiness()
+    {
+        lock (readyGate) { readiness.Reset(); lumas.Clear(); }
+        if (tracking) return;
+        tracking = true;
+        Camera.SampleReady += OnReadySample;
+        Camera.FaceChecked += OnFaceChecked;
+        Camera.DetectFaces = true;
+    }
+
+    /// <summary>준비 확인 끝(화면을 떠날 때). 측정 화면에서는 얼굴 찾기를 하지 않는다.</summary>
+    public void StopReadiness()
+    {
+        Camera.DetectFaces = false;
+        if (!tracking) return;
+        tracking = false;
+        Camera.SampleReady -= OnReadySample;
+        Camera.FaceChecked -= OnFaceChecked;
+    }
+
+    void OnReadySample(RgbSample s, byte[]? _)
+    {
+        long now = readyClock.ElapsedMilliseconds;
+        lock (readyGate)
+        {
+            lumas.Enqueue((now, 0.299 * s.R + 0.587 * s.G + 0.114 * s.B));
+            while (lumas.Count > 0 && now - lumas.Peek().Ms > 500) lumas.Dequeue();
+        }
+    }
+
+    void OnFaceChecked(WaveEye.Analysis.FaceObservation f)
+    {
+        lock (readyGate) readiness.Add(f);
+    }
+
+    /// <summary>지금 준비 상태(화면이 0.3초마다 묻는다)</summary>
+    public WaveEye.Analysis.PrepState EvaluateReadiness()
+    {
+        lock (readyGate)
+        {
+            long now = readyClock.ElapsedMilliseconds;
+            while (lumas.Count > 0 && now - lumas.Peek().Ms > 500) lumas.Dequeue();
+            double? luma = lumas.Count == 0 ? null : lumas.Average(x => x.Luma);
+            return readiness.Evaluate(luma, faceCheckAvailable: !Camera.FaceCheckBroken);
+        }
+    }
+
     static Task<bool> WaitForHandlerAsync(View view, TimeSpan timeout)
     {
         if (view.Handler != null) return Task.FromResult(true);
