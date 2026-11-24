@@ -114,6 +114,12 @@ public interface IRecordRepository
 
     /// <summary>결과가 없는 측정 삭제(실패 카드 지우기). 기기 내 구현은 할 일 없음.</summary>
     Task DeletePendingAsync(PendingMeasurement pending) => Task.CompletedTask;
+
+    /// <summary>
+    /// 측정 메모(상황 태그 코드 + 컨디션 1~5) 저장. 덮어쓰기이며, 성공하면 record.Tags·Condition이 저장된 값으로 바뀐다(2026-11-24).
+    /// 서버 구현은 PUT /measurements/{id}/note, 기기 내 구현은 기록에 바로 저장.
+    /// </summary>
+    Task SaveNoteAsync(string userEmail, MeasurementRecord record, IReadOnlyList<string> tags, int? condition);
 }
 
 public sealed class LocalRecordRepository : IRecordRepository
@@ -142,5 +148,14 @@ public sealed class LocalRecordRepository : IRecordRepository
         list.RemoveAll(r => r.SessionId == record.SessionId);
         store.Set($"records.{userEmail}", JsonSerializer.Serialize(list));
         return Task.CompletedTask;
+    }
+
+    public Task SaveNoteAsync(string userEmail, MeasurementRecord record, IReadOnlyList<string> tags, int? condition)
+    {
+        if (condition is < WaveEye.Analysis.MeasurementNote.ConditionMin or > WaveEye.Analysis.MeasurementNote.ConditionMax)
+            throw new ArgumentOutOfRangeException(nameof(condition));
+        record.Tags = WaveEye.Analysis.MeasurementNote.Normalize(tags);
+        record.Condition = condition;
+        return SaveAsync(userEmail, record);
     }
 }

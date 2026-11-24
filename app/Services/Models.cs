@@ -38,6 +38,12 @@ public sealed class MeasurementRecord
     /// </summary>
     public WaveEye.Analysis.MeasurementGuideResult? Guide { get; set; }
 
+    /// <summary>측정 메모: 고른 상황 태그 코드(WaveEye.Analysis.MeasurementNote.Tags, 화면 순서). 없으면 빈 목록. 2026-11-24</summary>
+    public List<string> Tags { get; set; } = new();
+    /// <summary>측정 메모: 컨디션 1(아주 나쁨)~5(아주 좋음). 고르지 않았으면 null</summary>
+    public int? Condition { get; set; }
+    public bool HasNote => Tags.Count > 0 || Condition is not null;
+
     public bool IsValid => HrBpm.HasValue || RrPerMin.HasValue;
     public bool QualityGood => HrBpm.HasValue && RrPerMin.HasValue;
 }
