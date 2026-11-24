@@ -198,6 +198,31 @@ public static class Widgets
         return Ui.Card(stack, C.Surface, C.Line, 24, new Thickness(18, 18));
     }
 
+    // ───────── 측정 메모 바로 피드백 (2026-11-24, NoteFeedback) ─────────
+
+    /// <summary>
+    /// 결과 화면에서 태그·컨디션을 고를 때마다 부른다: 같은 메모를 고른 예전 측정(최근 30일)의 평균 한 줄씩.
+    /// 앱이 받아 둔 기록 목록(태그·컨디션 포함)으로 휴대폰에서 계산한다. 평소 심박은 "나의 평소와 비교"와 같은 값(최근 7일).
+    /// </summary>
+    public static IReadOnlyList<WaveEye.Analysis.NoteFeedbackLine> NoteFeedback(MeasurementRecord r, IEnumerable<string>? tags, int? condition)
+    {
+        var history = AppServices.Records.All(AppServices.UserEmail)
+            .Where(x => x.SessionId != r.SessionId)
+            .Select(x => new WaveEye.Analysis.NoteHistoryItem(x.MeasuredAt, x.HrBpm, x.RrPerMin, x.Tags, x.Condition));
+        return WaveEye.Analysis.NoteFeedback.Evaluate(r.MeasuredAt, tags, condition, history, Context(r).Hr.Usual);
+    }
+
+    /// <summary>바로 피드백 표시(작은 글자 줄 목록). 고른 것이 없으면 null. 화면 배치는 결과 화면 담당이 정한다.</summary>
+    public static View? NoteFeedbackView(MeasurementRecord r, IEnumerable<string>? tags, int? condition)
+    {
+        var lines = NoteFeedback(r, tags, condition);
+        if (lines.Count == 0) return null;
+        var stack = new VerticalStackLayout { Spacing = 6 };
+        foreach (var line in lines)
+            stack.Add(Ui.Text(line.Text, 12, line.Ready ? C.Ink : C.Body, false, 1.45));
+        return stack;
+    }
+
     /// <summary>측정 안정도가 무엇인지 알려 주는 한 줄(정확도로 오해하지 않도록).</summary>
     public static Label StabilityCaption()
         => Ui.Caption($"{StabilityTitle}는 분석 구간 중 신호가 안정적이었던 구간의 수예요. 실제 값과 얼마나 가까운지(정확도)를 뜻하지는 않아요.");

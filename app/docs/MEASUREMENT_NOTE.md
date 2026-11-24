@@ -40,7 +40,29 @@ await AppServices.Records.SaveNoteAsync(AppServices.UserEmail, record, selectedC
 - 기록 상세가 결과를 다시 받을 때(`ServerMapping.ApplyCounts`)도 채워진다.
 - `record.HasNote`: 태그나 컨디션이 하나라도 있는지.
 
+## 바로 피드백 (결과 화면, 고를 때마다)
+
+태그나 컨디션을 고르면 메모 영역 아래에 같은 메모를 고른 예전 측정의 평균을 한 줄씩 보여 준다. 규칙은 `shared/WaveEye.Analysis/NoteFeedback.cs`(테스트 포함).
+
+```csharp
+// 칩을 누를 때마다 다시 그린다. 고른 것이 없으면 null(자리를 비운다)
+feedback.Content = Widgets.NoteFeedbackView(record, selectedCodes, condition);
+
+// 직접 꾸미고 싶으면 줄 데이터만 받는다: line.Text(그대로 보여 줄 문장), line.Ready(평균이 있는지), line.HrAvg 등
+var lines = Widgets.NoteFeedback(record, selectedCodes, condition);
+```
+
+| 상황 | 문장 예 |
+|---|---|
+| 같은 태그 기록 3번 이상 | 커피 기록(최근 30일 3번): 평균 심박 82 (평소 76) · 호흡 16 |
+| 3번 미만 | 긴장 기록이 3번 쌓이면 비교해 드려요 (지금 1번) |
+| 컨디션 | 컨디션 좋음(4~5) 기록(최근 30일 3번): 평균 심박 76 |
+
+- 기간은 이번 측정 앞 최근 30일(태그는 드물게 골라서 평소 비교의 7일보다 길게), 이번 측정은 빠진다.
+- 컨디션은 세 묶음(나쁨 1~2 · 보통 3 · 좋음 4~5)으로 본다.
+- 숫자만 말하고 "때문에" 같은 원인·건강 판단은 하지 않는다(테스트로 확인).
+- 계산은 앱이 받아 둔 기록 목록으로 해서 서버를 부르지 않는다(즉시 표시).
+
 ## 남은 일
 
-- 결과 화면 "바로 피드백"(태그를 고르면 같은 태그 기록의 평균을 한 줄로): 계산 규칙은 석훈 쪽에서 `shared`에 추가 예정.
 - AI 리포트 해설 v8(상황·컨디션별 패턴): 재홍 작업 후 서버 반영.
