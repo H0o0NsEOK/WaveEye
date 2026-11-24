@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>WaveEye ERD v2</title>
+<style>
+  :root { --navy:#1f3a5f; --green:#2f6b46; --gray:#6b7280; --note:#fdf3d6; --line:#3b4252; --ink:#1f2328; --sub:#8a8f98; --row:#f3f6fa; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:#fff; font-family:"Malgun Gothic","맑은 고딕","Noto Sans KR",sans-serif; color:var(--ink); }
+  #canvas { position:relative; width:2580px; height:1330px; }
+  h1 { position:absolute; left:0; right:0; top:22px; margin:0; text-align:center; font-size:40px; font-weight:800; letter-spacing:-0.5px; }
+  .subtitle { position:absolute; left:0; right:0; top:82px; text-align:center; font-size:18px; color:#6b7280; }
+  .tbl { position:absolute; width:540px; border:1.5px solid #9aa4b2; background:#fff; }
+  .tbl.auth { width:386px; border:1.5px dashed #8a93a0; }
+  .hd { height:48px; padding:0 14px; display:flex; align-items:center; gap:10px; color:#fff; background:var(--navy); }
+  .tbl.eval .hd { background:var(--green); }
+  .tbl.auth .hd { background:var(--gray); }
+  .hd b { font-size:22px; font-weight:800; }
+  .hd span { font-size:18px; opacity:.95; }
+  .note { height:29px; padding:0 14px; display:flex; align-items:center; background:var(--note); font-size:14.5px; color:#7a5a12; border-bottom:1px solid #eadfba; }
+  .r { height:27px; display:grid; grid-template-columns:42px 196px 134px 1fr 40px; align-items:center; padding:0 6px 0 8px; font-size:16px; }
+  .tbl.auth .r { grid-template-columns:44px 122px 98px 1fr 10px; }
+  .r:nth-child(even) { background:var(--row); }
+  .r .k { font-size:13px; font-weight:700; color:#a26d00; }
+  .r .ln { white-space:nowrap; }
+  .r.pk .ln { font-weight:700; }
+  .r .pn { font-size:13.5px; color:var(--sub); white-space:nowrap; }
+  .r .ty { font-size:15px; white-space:nowrap; }
+  .r .nu { font-size:11.5px; color:#9aa1ab; text-align:right; }
+  .r.new { background:#e8f4ea !important; }
+  .r.new .pn { color:#2f6b46; }
+  .legend { position:absolute; left:50px; bottom:22px; font-size:15px; color:#4b5563; }
+  svg { position:absolute; left:0; top:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="canvas">
+  <h1>WaveEye ERD v2 (Supabase · PostgreSQL)</h1>
+  <div class="subtitle">9개 테이블 · user_id → auth.users(id) FK · RLS 적용 · 기준: 요구사항 정의서(2026-11-04) · 작성 2026-11-05 · 개정 2026-11-23</div>
+  <svg id="lines" width="2580" height="1330"></svg>
+  <div class="legend">━ 1 : N (자식 쪽 까마귀발) &nbsp;·&nbsp; ○ 선택 관계(NULL 허용 FK) &nbsp;·&nbsp; ┅ ON DELETE SET NULL &nbsp;·&nbsp; 그 외 측정 흐름은 CASCADE, 모델·데이터셋 참조는 RESTRICT &nbsp;·&nbsp; 남색 = 서비스 테이블, 녹색 = 평가 테이블 &nbsp;·&nbsp; <span style="background:#e8f4ea;padding:0 4px">연녹색 줄</span> = 2026-11-05 이후 추가</div>
+</div>
+<script>
+const T = {
+ "consent_records": {
+  "ko": "동의 이력",
+  "cols": [
+   {
+    "logical": "동의 ID",
+    "name": "consent_id",
+    "type": "uuid",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "사용자 ID",
+    "name": "user_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "auth.users(id) ON DELETE CASCADE"
+   },
+   {
+    "logical": "동의 목적",
+    "name": "purpose",
+    "type": "varchar(20)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "동의 문구 버전",
+    "name": "text_version",
+    "type": "varchar(20)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "동의 일시",
+    "name": "consented_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "철회 일시",
+    "name": "withdrawn_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   }
+  ]
+ },
+ "model_versions": {
+  "ko": "모델 버전",
+  "cols": [
+   {
+    "logical": "모델 ID",
+    "name": "model_id",
+    "type": "uuid",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "신호 종류",
+    "name": "signal_type",
+    "type": "varchar(5)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "알고리즘",
+    "name": "algorithm",
+    "type": "varchar(50)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "코드 버전",
+    "name": "code_version",
+    "type": "varchar(50)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "가중치 버전",
+    "name": "weights_version",
+    "type": "varchar(100)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "설정",
+    "name": "config",
+    "type": "jsonb",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "이용 조건",
+    "name": "license_note",
+    "type": "text",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "서비스 기본 모델 여부",
+    "name": "is_active",
+    "type": "boolean",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "등록 일시",
+    "name": "created_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   }
+  ]
+ },
+ "measurements": {
+  "ko": "측정",
+  "cols": [
+   {
+    "logical": "측정 ID",
+    "name": "measurement_id",
+    "type": "uuid",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "사용자 ID",
+    "name": "user_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "auth.users(id) ON DELETE CASCADE"
+   },
+   {
+    "logical": "클라이언트 요청 ID",
+    "name": "client_request_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "측정 상태",
+    "name": "status",
+    "type": "varchar(12)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "촬영 환경",
+    "name": "capture_info",
+    "type": "jsonb",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "영상 저장 경로",
+    "name": "video_path",
+    "type": "varchar(500)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "영상 보관 상태",
+    "name": "video_status",
+    "type": "varchar(15)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "파일 크기(byte)",
+    "name": "file_size_bytes",
+    "type": "bigint",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "영상 길이(초)",
+    "name": "duration_sec",
+    "type": "numeric(6,2)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "프레임률",
+    "name": "fps",
+    "type": "numeric(5,2)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "가로 해상도",
+    "name": "width",
+    "type": "smallint",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "세로 해상도",
+    "name": "height",
+    "type": "smallint",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "개발용 보관 동의 ID",
+    "name": "consent_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "Y",
+    "fk": "consent_records(consent_id) ON DELETE SET NULL"
+   },
+   {
+    "logical": "삭제 요청 일시",
+    "name": "deleted_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "서버 접수 일시",
+    "name": "created_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "측정 시각",
+    "name": "measured_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   }
+  ]
+ },
+ "analysis_jobs": {
+  "ko": "분석 작업",
+  "cols": [
+   {
+    "logical": "작업 ID",
+    "name": "job_id",
+    "type": "uuid",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "측정 ID",
+    "name": "measurement_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "measurements(measurement_id) ON DELETE CASCADE"
+   },
+   {
+    "logical": "심박수 모델 ID",
+    "name": "hr_model_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "model_versions(model_id) ON DELETE RESTRICT"
+   },
+   {
+    "logical": "호흡수 모델 ID",
+    "name": "rr_model_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "model_versions(model_id) ON DELETE RESTRICT"
+   },
+   {
+    "logical": "작업 용도",
+    "name": "purpose",
+    "type": "varchar(10)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "작업 상태",
+    "name": "status",
+    "type": "varchar(10)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "시도 횟수",
+    "name": "attempt_count",
+    "type": "smallint",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "실행 유효기간 만료 일시",
+    "name": "lease_expires_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "오류 코드",
+    "name": "error_code",
+    "type": "varchar(50)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "분석 소요 시간(ms)",
+    "name": "processing_ms",
+    "type": "integer",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "접수 일시",
+    "name": "created_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "종료 일시",
+    "name": "finished_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   }
+  ]
+ },
+ "analysis_segments": {
+  "ko": "분석 구간 결과",
+  "cols": [
+   {
+    "logical": "구간 결과 ID",
+    "name": "segment_id",
+    "type": "bigint",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "작업 ID",
+    "name": "job_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "analysis_jobs(job_id) ON DELETE CASCADE"
+   },
+   {
+    "logical": "신호 종류",
+    "name": "signal_type",
+    "type": "varchar(2)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "구간 시작(ms)",
+    "name": "start_ms",
+    "type": "integer",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "구간 종료(ms)",
+    "name": "end_ms",
+    "type": "integer",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "측정값",
+    "name": "value",
+    "type": "numeric(5,2)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "구간 판정",
+    "name": "status",
+    "type": "varchar(5)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "신호 품질 지표",
+    "name": "signal_quality",
+    "type": "numeric(4,3)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "보류 사유",
+    "name": "hold_reason",
+    "type": "varchar(30)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   }
+  ]
+ },
+ "measurement_summaries": {
+  "ko": "측정 요약",
+  "cols": [
+   {
+    "logical": "작업 ID",
+    "name": "job_id",
+    "type": "uuid",
+    "pk": "PK(복합)",
+    "null": "N",
+    "fk": "analysis_jobs(job_id) ON DELETE CASCADE"
+   },
+   {
+    "logical": "신호 종류",
+    "name": "signal_type",
+    "type": "varchar(2)",
+    "pk": "PK(복합)",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "유효 구간 평균",
+    "name": "mean_value",
+    "type": "numeric(5,2)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "유효 구간 수",
+    "name": "valid_count",
+    "type": "smallint",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "평가 대상 구간 수",
+    "name": "total_count",
+    "type": "smallint",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "유효 측정 비율",
+    "name": "valid_ratio",
+    "type": "numeric(4,3)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   }
+  ]
+ },
+ "eval_datasets": {
+  "ko": "평가 데이터셋",
+  "cols": [
+   {
+    "logical": "데이터셋 ID",
+    "name": "dataset_id",
+    "type": "uuid",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "데이터셋 이름",
+    "name": "name",
+    "type": "varchar(100)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "출처 구분",
+    "name": "source_type",
+    "type": "varchar(10)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "HR 정답 보유",
+    "name": "has_hr_reference",
+    "type": "boolean",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "RR 정답 보유",
+    "name": "has_rr_reference",
+    "type": "boolean",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "이용 승인 상태",
+    "name": "approval_status",
+    "type": "varchar(10)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "이용 조건",
+    "name": "license_note",
+    "type": "text",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "피험자 수",
+    "name": "subject_count",
+    "type": "integer",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "등록 일시",
+    "name": "created_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   }
+  ]
+ },
+ "eval_results": {
+  "ko": "평가 결과",
+  "cols": [
+   {
+    "logical": "평가 ID",
+    "name": "eval_id",
+    "type": "uuid",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "모델 ID",
+    "name": "model_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "model_versions(model_id) ON DELETE RESTRICT"
+   },
+   {
+    "logical": "데이터셋 ID",
+    "name": "dataset_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "eval_datasets(dataset_id) ON DELETE RESTRICT"
+   },
+   {
+    "logical": "신호 종류",
+    "name": "signal_type",
+    "type": "varchar(2)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "조건",
+    "name": "condition_name",
+    "type": "varchar(50)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "MAE(평균 절대 오차)",
+    "name": "mae",
+    "type": "numeric(6,3)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "RMSE(평균 제곱근 오차)",
+    "name": "rmse",
+    "type": "numeric(6,3)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "유효 측정 비율",
+    "name": "valid_ratio",
+    "type": "numeric(4,3)",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "평가 구간 수",
+    "name": "segment_count",
+    "type": "integer",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "피험자 수",
+    "name": "subject_count",
+    "type": "integer",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "평균 분석 시간(ms)",
+    "name": "avg_processing_ms",
+    "type": "integer",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "실행 정보",
+    "name": "run_info",
+    "type": "jsonb",
+    "pk": "",
+    "null": "Y",
+    "fk": ""
+   },
+   {
+    "logical": "평가 일시",
+    "name": "evaluated_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   }
+  ]
+ },
+ "ai_report_summaries": {
+  "ko": "AI 리포트 해설",
+  "cols": [
+   {
+    "logical": "해설 ID",
+    "name": "summary_id",
+    "type": "uuid",
+    "pk": "PK",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "사용자 ID",
+    "name": "user_id",
+    "type": "uuid",
+    "pk": "",
+    "null": "N",
+    "fk": "auth.users(id) ON DELETE CASCADE"
+   },
+   {
+    "logical": "기간 시작일",
+    "name": "period_from",
+    "type": "date",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "기간 종료일",
+    "name": "period_to",
+    "type": "date",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "입력 해시",
+    "name": "input_hash",
+    "type": "varchar(64)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "입력 숫자",
+    "name": "input",
+    "type": "jsonb",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "해설",
+    "name": "summary",
+    "type": "text",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "출처",
+    "name": "source",
+    "type": "varchar(10)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "모델",
+    "name": "model",
+    "type": "varchar(50)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "지시문 버전",
+    "name": "prompt_version",
+    "type": "varchar(20)",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   },
+   {
+    "logical": "생성 일시",
+    "name": "created_at",
+    "type": "timestamptz",
+    "pk": "",
+    "null": "N",
+    "fk": ""
+   }
+  ]
+ }
+};
+// 화면 배치(옛 ERD와 같은 자리, AI 리포트 해설 표는 동의 이력 아래)
+const L = {
+  "auth.users":            { x: 40,   y: 193, ko: "Auth 사용자", note: "필요: Supabase가 관리 (DDL 대상 아님)", cls: "auth" },
+  consent_records:         { x: 40,   y: 560, note: "필요: 동의 사실 증빙" },
+  ai_report_summaries:     { x: 40,   y: 880, note: "필요: 해설 재사용·하루 호출 한도 (2026-11-20 추가)" },
+  measurements:            { x: 667,  y: 142, note: "필요: 측정 1회 + 영상 상태 + 측정 시각" },
+  model_versions:          { x: 667,  y: 850, note: "필요: 결과 재현성·모델 비교" },
+  analysis_jobs:           { x: 1347, y: 142, note: "필요: 비동기 분석·복구" },
+  eval_results:            { x: 1347, y: 760, cls: "eval", note: "필요: 모델 성능 비교" },
+  analysis_segments:       { x: 2013, y: 142, note: "필요: 구간별 VALID/HOLD" },
+  measurement_summaries:   { x: 2013, y: 540, note: "필요: 화면용 평균·유효 비율" },
+  eval_datasets:           { x: 2013, y: 900, cls: "eval", note: "필요: 이용 조건·승인 관리" },
+};
+// 2026-11-05 ERD 이후 생긴 칸(연녹색 표시)
+const NEW = { "measurements.measured_at": 1, "ai_report_summaries.*": 1 };
+T["auth.users"] = { ko: "Auth 사용자", cols: [
+  { logical: "사용자 ID", name: "id", type: "uuid", pk: "PK", null: "N", fk: "" },
+  { logical: "이메일", name: "email", type: "varchar", pk: "", null: "N", fk: "" } ] };
+
+const canvas = document.getElementById("canvas");
+const rowEl = {};
+for (const [name, pos] of Object.entries(L)) {
+  const t = T[name];
+  const div = document.createElement("div");
+  div.className = "tbl " + (pos.cls || "");
+  div.style.left = pos.x + "px"; div.style.top = pos.y + "px";
+  div.innerHTML = `<div class="hd"><b>${t.ko}</b><span>${name}</span></div><div class="note">${pos.note}</div>`;
+  const body = document.createElement("div");
+  for (const c of t.cols) {
+    const isFk = c.fk !== "";
+    const isPk = c.pk.startsWith("PK");
+    const key = isPk && isFk ? "PK,FK" : isPk ? "PK" : isFk ? "FK" : "";
+    const r = document.createElement("div");
+    const isNew = NEW[name + "." + c.name] || NEW[name + ".*"];
+    r.className = "r" + (isPk ? " pk" : "") + (isNew ? " new" : "");
+    r.innerHTML = `<span class="k">${key}</span><span class="ln">${c.logical}</span><span class="pn">${c.name}</span><span class="ty">${c.type}</span><span class="nu">${c.null === "Y" ? "NULL" : ""}</span>`;
+    body.appendChild(r);
+    rowEl[name + "." + c.name] = r;
+  }
+  div.appendChild(body);
+  canvas.appendChild(div);
+}
+
+// 관계: 부모 칸 → 자식 칸. lane = 세로 선이 지나는 x. side = 각 표의 어느 쪽 가장자리에 붙는지
+const R = [
+  { p: "auth.users.id", ps: "R", c: "measurements.user_id", cs: "L", lane: 527 },
+  { p: "auth.users.id", ps: "R", c: "consent_records.user_id", cs: "R", lane: 628 },
+  { p: "auth.users.id", ps: "R", c: "ai_report_summaries.user_id", cs: "R", lane: 628 },
+  { p: "consent_records.consent_id", ps: "R", c: "measurements.consent_id", cs: "L", lane: 606, dashed: true, optional: true },
+  { p: "measurements.measurement_id", ps: "R", c: "analysis_jobs.measurement_id", cs: "L", lane: 1258 },
+  { p: "model_versions.model_id", ps: "R", c: "analysis_jobs.hr_model_id", cs: "L", lane: 1278 },
+  { p: "model_versions.model_id", ps: "R", c: "analysis_jobs.rr_model_id", cs: "L", lane: 1296 },
+  { p: "model_versions.model_id", ps: "R", c: "eval_results.model_id", cs: "L", lane: 1314 },
+  { p: "analysis_jobs.job_id", ps: "R", c: "analysis_segments.job_id", cs: "L", lane: 1932 },
+  { p: "analysis_jobs.job_id", ps: "R", c: "measurement_summaries.job_id", cs: "L", lane: 1950 },
+  { p: "eval_datasets.dataset_id", ps: "L", c: "eval_results.dataset_id", cs: "R", lane: 1950 },
+];
+const svg = document.getElementById("lines");
+const cv = canvas.getBoundingClientRect();
+function anchor(key, side) {
+  const el = rowEl[key]; const tb = el.parentElement.parentElement.getBoundingClientRect(); const rb = el.getBoundingClientRect();
+  return { x: (side === "R" ? tb.right : tb.left) - cv.left, y: rb.top + rb.height / 2 - cv.top };
+}
+function add(tag, attrs) { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.appendChild(e); return e; }
+const S = { stroke: "#3b4252", "stroke-width": 2, fill: "none" };
+for (const rel of R) {
+  const a = anchor(rel.p, rel.ps), b = anchor(rel.c, rel.cs);
+  const d = `M${a.x},${a.y} H${rel.lane} V${b.y} H${b.x}`;
+  add("path", { ...S, d, ...(rel.dashed ? { "stroke-dasharray": "7 5" } : {}) });
+  // 부모 쪽 "하나"(||)
+  const pd = rel.ps === "R" ? 1 : -1;
+  for (const off of [8, 14]) add("line", { ...S, x1: a.x + pd * off, y1: a.y - 8, x2: a.x + pd * off, y2: a.y + 8 });
+  // 자식 쪽 "여럿"(까마귀발): 가장자리에서 펼쳐짐
+  const cd = rel.cs === "L" ? -1 : 1;   // 표 바깥 방향
+  const tip = b.x + cd * 16;
+  add("line", { ...S, x1: tip, y1: b.y, x2: b.x, y2: b.y - 9 });
+  add("line", { ...S, x1: tip, y1: b.y, x2: b.x, y2: b.y + 9 });
+  add("line", { ...S, x1: b.x + cd * 20, y1: b.y - 8, x2: b.x + cd * 20, y2: b.y + 8 });   // 선택이 아니면 "하나 이상"의 세로 막대
+  if (rel.optional) {
+    svg.lastChild.remove();
+    add("circle", { ...S, cx: b.x + cd * 24, cy: b.y, r: 6, fill: "#fff" });
+  }
+}
+</script>
+</body>
+</html>
