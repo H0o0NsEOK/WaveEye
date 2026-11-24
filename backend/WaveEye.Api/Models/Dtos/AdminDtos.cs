@@ -4,21 +4,33 @@ namespace WaveEye.Api.Models.Dtos;
 public record AdminConfigResponse(string SupabaseUrl, string SupabaseKey);
 
 /// <summary>
-/// GET /admin/overview 응답. 개수·비율만 담는다(이메일, 개별 측정값 같은 개인 정보는 넣지 않는다).
+/// GET /admin/overview 응답. 누가 측정했는지 알 수 있는 정보(이메일, 사용자 ID)와 AI 해설 글은 넣지 않는다.
+/// 개별 측정값은 최근 측정 목록(Recent)에만 있고, 사용자가 지운 측정은 값을 비운다.
 /// </summary>
 public record OpsOverviewResponse(
     int Days,
     DateTime Since,          // 조회 시작 시각(한국 시간 자정을 UTC로 바꾼 값)
     DateTime GeneratedAt,    // 이 숫자를 만든 시각(DB 시계)
+    OpsServerInfo Server,
     OpsSummary Summary,
     OpsAnalysisServer AnalysisServer,
     IReadOnlyList<OpsFailureReason> Failures,
     OpsSegments Segments,
     IReadOnlyList<OpsDevice> Devices,
     OpsVideos Videos,
-    IReadOnlyList<OpsAnalysisMode> Modes);   // 분석 방식별: 항상 [휴대폰 분석, 서버 분석] 2줄
+    IReadOnlyList<OpsAnalysisMode> Modes,    // 분석 방식별: 항상 [휴대폰 분석, 서버 분석] 2줄
+    OpsAiReport AiReport,
+    IReadOnlyList<OpsRecentMeasurement> Recent);
 
-/// <summary>기간 안의 측정 수. Total = 나머지 8개의 합.</summary>
+/// <summary>
+/// 지금 응답하고 있는 서버 프로그램. 병합했는데 배포가 안 된 것을 알아채려고 보여 준다.
+/// </summary>
+public record OpsServerInfo(
+    string? Commit,          // 배포된 커밋(40자리). Render가 넣어 주는 RENDER_GIT_COMMIT, 없으면 빌드에 새겨진 값, 둘 다 없으면 null
+    DateTime StartedAt,      // 서버 프로그램이 시작한 시각(배포·재시작하면 바뀐다)
+    string AiPromptVersion); // AI 리포트 해설 지시문 버전(appsettings AiReport:PromptVersion)
+
+/// <summary>기간 안의 측정 수. Total = Completed부터 RemovedEarly까지 8개의 합.</summary>
 public record OpsSummary(
     int Total,
     int Completed,           // 분석 완료
@@ -30,7 +42,40 @@ public record OpsSummary(
     int RemovedEarly,        // 분석이 끝나기 전에 사용자가 지움
     int HrMeasured,          // 분석 완료 중 심박수가 나온 측정
     int RrMeasured,          // 분석 완료 중 호흡수가 나온 측정
-    int? AvgProcessingSec);  // 서버 분석 영상 1개 평균 분석 시간(초). 완료된 서버 분석이 없으면 null
+    int? AvgProcessingSec,   // 서버 분석 영상 1개 평균 분석 시간(초). 완료된 서버 분석이 없으면 null
+    int Users);              // 기간 안에 측정한 사람 수
+
+/// <summary>AI 리포트 해설 개수. 저장된 해설을 다시 보는 것은 새로 만들지 않으므로 세지 않는다.</summary>
+public record OpsAiReport(
+    int TodayCreated,        // 오늘(한국 시간) 새로 만든 해설 = 서비스 전체 하루 한도와 비교하는 숫자
+    int DailyLimitTotal,     // 서비스 전체 하루 한도(AiReport:DailyLimitTotal)
+    int Total,               // 기간 안에 새로 만든 해설
+    int Ai,                  // 그중 검사를 통과한 Claude 해설
+    int Fallback,            // 그중 두 번 모두 검사에 걸려 서버 기본 문구로 대신한 것
+    int? AiPercent,          // Ai / Total (%)
+    int Users,               // 해설을 만든 사람 수
+    DateTime? LastCreatedAt,
+    IReadOnlyList<OpsPromptVersionCount> Versions);   // 지시문 버전별(최근에 쓴 버전부터)
+
+public record OpsPromptVersionCount(string Version, int Count);
+
+/// <summary>최근 측정 1건(최신순). 사용자 ID·이메일은 없다.</summary>
+public record OpsRecentMeasurement(
+    DateTime MeasuredAt,     // 측정 시작 시각
+    string Mode,             // DEVICE / SERVER
+    string ModeLabel,        // 휴대폰 분석 / 서버 분석
+    string Device,
+    string? AppVersion,
+    string State,            // COMPLETED / FAILED / ANALYZING / WAITING / NOT_UPLOADED / RESULT_NOT_SAVED / DELETED
+    string Level,            // 화면 색: good / warning / neutral
+    string StateLabel,       // 쉬운 말 (예: "완료", "사용자가 삭제")
+    string? Note,            // 실패 이유(쉬운 말). 실패가 아니면 null
+    double? Hr,              // 평균 심박수(소수 첫째 자리). 값이 없거나 사용자가 지웠으면 null
+    double? Rr,              // 평균 호흡수
+    int HrValid, int HrTotal,
+    int RrValid, int RrTotal,
+    int? Fps,
+    int? ProcessingMs);      // 계산 시간: 휴대폰 분석 = 휴대폰 계산, 서버 분석 = 분석 서버
 
 /// <summary>분석 방식별 집계. 휴대폰 분석은 분석 서버를 거치지 않는다.</summary>
 public record OpsAnalysisMode(

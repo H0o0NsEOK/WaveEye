@@ -24,6 +24,10 @@
   let timer = null;
   let loading = false;
   let refreshing = null; // 토큰을 새로 받는 중이면 그 Promise (동시에 두 번 받지 않으려고)
+  let newestSeen = null; // 직전 화면에 있던 가장 최근 측정 시각(ms). 이보다 새 측정을 "새로 들어옴"으로 칠한다. 기간을 바꾸면 비운다
+
+  // 서버 커밋 링크용 저장소 주소(비공개 저장소라 팀원만 열 수 있다)
+  const REPO_URL = 'https://github.com/H0o0NsEOK/WaveEye';
 
   const $ = (id) => document.getElementById(id);
   const views = { login: $('view-login'), forbidden: $('view-forbidden'), dashboard: $('view-dashboard') };
@@ -260,11 +264,83 @@
     return cell;
   }
 
+  // 상태 표시: 색만으로 알리지 않고 기호(●▲○)와 글자를 함께 쓴다(CSS가 data-level로 기호를 붙인다)
+  function stateCell(item) {
+    const cell = element('td');
+    const pill = element('span', 'pill', item.stateLabel);
+    pill.dataset.level = item.level;
+    cell.append(pill);
+    if (item.note) cell.append(element('span', 'note', item.note));
+    return cell;
+  }
+
+  const oneDecimal = (value) => (value === null || value === undefined ? '-' : value.toFixed(1));
+
+  function segmentText(item) {
+    if (item.hrTotal + item.rrTotal === 0) return '-';
+    return `심박 ${item.hrValid}/${item.hrTotal} · 호흡 ${item.rrValid}/${item.rrTotal}`;
+  }
+
+  // 지금 응답하는 서버 프로그램(커밋·시작 시각). 병합했는데 배포가 안 됐으면 여기 커밋이 GitHub main과 다르다
+  function renderServerInfo(info, nowIso) {
+    const line = $('server-info');
+    line.replaceChildren('서버 프로그램 ');
+    if (info.commit) {
+      const link = element('a', 'code', info.commit.slice(0, 7));
+      link.href = `${REPO_URL}/commit/${info.commit}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.title = info.commit;
+      line.append(link);
+    } else {
+      line.append(element('span', 'muted', '커밋 정보 없음'));
+    }
+    line.append(` · ${dateTime(info.startedAt)}에 시작 (${ago(info.startedAt, nowIso)}) · AI 해설 지시문 ${info.aiPromptVersion}`);
+  }
+
   function render(data) {
-    const { summary, analysisServer: server, segments, videos } = data;
+    const { summary, analysisServer: server, segments, videos, aiReport: ai } = data;
 
     $('period-text').textContent = `${dateTime(data.since)} ~ ${dateTime(data.generatedAt)} (한국 시간)`;
     $('updated-text').textContent = `${clock(data.generatedAt)} 기준 · 30초마다 자동으로 새로 고침`;
+    renderServerInfo(data.server, data.generatedAt);
+
+    // 최근 측정 (최신순). 직전 화면보다 새 측정은 잠시 색으로 표시한다(처음 열었을 때는 표시하지 않음)
+    const times = data.recent.map((item) => Date.parse(item.measuredAt));
+    fillRows('recent-rows', data.recent.map((item, index) => {
+      const row = element('tr');
+      if (newestSeen !== null && times[index] > newestSeen) row.className = 'fresh';
+      row.append(
+        element('td', '', dateTime(item.measuredAt)),
+        stateCell(item),
+        element('td', '', item.modeLabel),
+        element('td', '', item.device),
+        element('td', '', item.appVersion || '-'),
+        element('td', 'num', oneDecimal(item.hr)),
+        element('td', 'num', oneDecimal(item.rr)),
+        element('td', 'num', segmentText(item)),
+        element('td', 'num', seconds(item.processingMs)),
+      );
+      return row;
+    }), 9, '이 기간에 측정이 없습니다');
+    newestSeen = Math.max(newestSeen ?? 0, 0, ...times);
+
+    // AI 리포트 해설
+    const today = $('ai-today');
+    today.replaceChildren();
+    const todayText = `${ai.todayCreated}회 (하루 한도 ${ai.dailyLimitTotal}회)`;
+    // 하루 한도의 80%를 넘으면 표시(넘으면 그날은 새 해설을 만들 수 없다)
+    if (ai.dailyLimitTotal > 0 && ai.todayCreated >= ai.dailyLimitTotal * 0.8) today.append(element('span', 'flag', todayText));
+    else today.textContent = todayText;
+    $('ai-total').textContent = `${ai.total}회`;
+    $('ai-split').textContent = ai.total > 0 ? `${ai.ai}회 / ${ai.fallback}회 (Claude ${ai.aiPercent}%)` : '-';
+    $('ai-users').textContent = `${ai.users}명`;
+    $('ai-last').textContent = ai.lastCreatedAt
+      ? `${dateTime(ai.lastCreatedAt)} (${ago(ai.lastCreatedAt, data.generatedAt)})`
+      : '기록 없음';
+    $('ai-versions').textContent = ai.versions.length > 0
+      ? `지시문 버전별: ${ai.versions.map((v) => `${v.version} ${v.count}회`).join(' · ')} (지금 서버: ${data.server.aiPromptVersion})`
+      : `이 기간에 새로 만든 해설이 없습니다. (지금 서버 지시문: ${data.server.aiPromptVersion})`;
 
     // 분석 서버
     $('server-status').dataset.level = server.level;
@@ -279,14 +355,14 @@
     $('server-last').textContent = server.lastFinishedAt
       ? `${dateTime(server.lastFinishedAt)} (${ago(server.lastFinishedAt, data.generatedAt)})`
       : '기록 없음';
+    $('server-time').textContent = summary.avgProcessingSec === null ? '-' : `${summary.avgProcessingSec}초`;
 
     // 측정 요약
     setTile('t-total', summary.total, '건');
     setTile('t-completed', summary.completed, '건');
     setTile('t-failed', summary.failed, '건');
     setTile('t-progress', summary.analyzing + summary.waiting, '건');
-    if (summary.avgProcessingSec === null) setTile('t-time', '-');
-    else setTile('t-time', summary.avgProcessingSec, '초');
+    setTile('t-users', summary.users, '명');
     $('summary-extra').textContent =
       `영상 올리기 전(서버 분석) ${summary.notUploaded}건 · 결과 저장 전(휴대폰 분석) ${summary.resultNotSaved}건 · ` +
       `분석이 끝나기 전에 사용자가 지운 측정 ${summary.removedEarly}건 (실패로 세지 않습니다)`;
@@ -379,6 +455,7 @@
   for (const button of document.querySelectorAll('.segmented button')) {
     button.addEventListener('click', () => {
       days = Number(button.dataset.days);
+      newestSeen = null; // 기간이 바뀌면 목록이 통째로 바뀌므로 "새로 들어옴" 표시를 처음부터
       for (const other of document.querySelectorAll('.segmented button')) {
         other.setAttribute('aria-pressed', String(other === button));
       }

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using WaveEye.Api.Errors;
 using WaveEye.Api.Models;
+using WaveEye.Api.Models.Dtos;
 using WaveEye.Api.Options;
 using WaveEye.Api.Repositories;
 using WaveEye.Api.Services;
@@ -24,7 +25,24 @@ public class AdminTests
             Url = "https://example.supabase.co/",
             PublishableKey = publishableKey,
         }),
+        aiReportOptions: Microsoft.Extensions.Options.Options.Create(new AiReportOptions()),
         logger: NullLogger<AdminService>.Instance);
+
+    private static readonly OpsServerInfo TestServer = new("3f2a9c1", DateTime.UnixEpoch, "v7");
+
+    /// <summary>테스트용 묶음: 앞의 7개만 주면 AI 해설·최근 측정은 비어 있는 것으로 채운다</summary>
+    private static OpsOverviewRepository.Snapshot Snap(
+        OpsOverviewRepository.SummaryRow summary,
+        IReadOnlyList<OpsOverviewRepository.FailureRow>? failures = null,
+        IReadOnlyList<OpsOverviewRepository.HoldRow>? holds = null,
+        IReadOnlyList<OpsOverviewRepository.DeviceRow>? devices = null,
+        OpsOverviewRepository.VideoRow? videos = null,
+        IReadOnlyList<OpsOverviewRepository.ModeRow>? modes = null,
+        OpsOverviewRepository.AiRow? ai = null,
+        IReadOnlyList<OpsOverviewRepository.AiVersionRow>? aiVersions = null,
+        IReadOnlyList<OpsOverviewRepository.RecentRow>? recent = null) => new(
+            summary, new(), failures ?? [], holds ?? [], devices ?? [], videos ?? new(), modes ?? [],
+            ai ?? new(), aiVersions ?? [], recent ?? []);
 
     // ── 관리자 목록 ──────────────────────────────────────────
 
@@ -180,17 +198,15 @@ public class AdminTests
     [Fact]
     public void 응답에_쉬운_말과_비율이_붙는다()
     {
-        var snapshot = new OpsOverviewRepository.Snapshot(
+        var snapshot = Snap(
             new() { Total = 4, Completed = 3, Failed = 1, HrMeasured = 3, RrMeasured = 2, HrValid = 7, HrTotal = 9, RrValid = 4, RrTotal = 9, AvgProcessingSec = 95 },
-            new(),
-            [new() { Code = "ANALYSIS_ERROR", Count = 1 }],
-            [new() { Code = "ROI_LOST", Hr = 2, Rr = 3 }, new() { Code = "NEW_CODE", Hr = 0, Rr = 2 }],
-            [new() { Device = "SM-F711N", Total = 2, Completed = 1, Failed = 1, HrValid = 1, HrTotal = 3, RrValid = 0, RrTotal = 0, AvgFps = 30.0 },
+            failures: [new() { Code = "ANALYSIS_ERROR", Count = 1 }],
+            holds: [new() { Code = "ROI_LOST", Hr = 2, Rr = 3 }, new() { Code = "NEW_CODE", Hr = 0, Rr = 2 }],
+            devices: [new() { Device = "SM-F711N", Total = 2, Completed = 1, Failed = 1, HrValid = 1, HrTotal = 3, RrValid = 0, RrTotal = 0, AvgFps = 30.0 },
              new() { Device = "SM-S948N", Total = 2, Completed = 2, HrValid = 6, HrTotal = 6, RrValid = 4, RrTotal = 6, AvgFps = 59.94 }],
-            new() { Stored = 1, DeleteFailed = 0 },
-            []);
+            videos: new() { Stored = 1, DeleteFailed = 0 });
 
-        var response = AdminService.ToResponse(7, snapshot);
+        var response = AdminService.ToResponse(7, snapshot, TestServer, 200);
 
         Assert.Equal(7, response.Days);
         Assert.Equal("분석 프로그램 오류", response.Failures[0].Label);
@@ -242,12 +258,11 @@ public class AdminTests
     [Fact]
     public void 응답에는_방식별_두_줄과_결과_저장_전_건수가_들어간다()
     {
-        var snapshot = new OpsOverviewRepository.Snapshot(
+        var snapshot = Snap(
             new() { Total = 3, Completed = 1, NotUploaded = 1, ResultNotSaved = 1 },
-            new(), [], [], [], new(),
-            [new() { OnDevice = true, Total = 2, Completed = 1 }]);
+            modes: [new() { OnDevice = true, Total = 2, Completed = 1 }]);
 
-        var response = AdminService.ToResponse(1, snapshot);
+        var response = AdminService.ToResponse(1, snapshot, TestServer, 200);
 
         Assert.Equal(["DEVICE", "SERVER"], response.Modes.Select(m => m.Mode));
         Assert.Equal(0, response.Modes[1].Total);
@@ -264,6 +279,137 @@ public class AdminTests
         Assert.Contains("(ms.video_status = '{VideoStatuses.None}') AS on_device", TestHelpers.ReadBackendFile("WaveEye.Api/Repositories/OpsOverviewRepository.cs"));
         Assert.Contains($"(ms.video_status = '{VideoStatuses.None}') AS on_device", TestHelpers.ReadBackendFile("sql/ops_overview.sql"));
         Assert.Equal(AnalysisModes.Device, AdminService.DescribeMode([], onDevice: true).Mode);
+    }
+
+    // ── 서버 버전 ────────────────────────────────────────────
+
+    private const string Sha = "c2998ac0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6";
+
+    [Fact]
+    public void 커밋은_Render_환경_변수를_먼저_쓴다()
+    {
+        Assert.Equal(Sha, AdminService.FindCommit(Sha, "1.0.0+1111111"));
+    }
+
+    [Fact]
+    public void Render가_아니면_빌드_버전_정보의_더하기_뒤를_쓴다()
+    {
+        Assert.Equal(Sha, AdminService.FindCommit(null, $"1.0.0+{Sha}"));
+        Assert.Equal(Sha, AdminService.FindCommit("  ", $"1.0.0+{Sha}"));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "1.0.0")]                  // Docker 빌드: .git이 없어 커밋이 붙지 않음
+    [InlineData("<script>", null)]               // 커밋 모양이 아니면 화면에 내보내지 않는다
+    [InlineData(null, "1.0.0+abc")]              // 7자리 미만
+    [InlineData(null, "1.0.0+C2998AC0D1")]       // git은 소문자 16진수만 쓴다
+    public void 커밋을_알_수_없으면_null(string? render, string? info)
+    {
+        Assert.Null(AdminService.FindCommit(render, info));
+    }
+
+    [Fact]
+    public void 응답에_서버_버전과_측정한_사람_수가_들어간다()
+    {
+        var response = AdminService.ToResponse(1, Snap(new() { Total = 5, Users = 2 }), TestServer, 200);
+        Assert.Same(TestServer, response.Server);
+        Assert.Equal(2, response.Summary.Users);
+    }
+
+    // ── AI 리포트 해설 ───────────────────────────────────────
+
+    [Fact]
+    public void AI_해설은_하루_한도와_Claude_해설_비율을_함께_준다()
+    {
+        var response = AdminService.ToResponse(7,
+            Snap(new(),
+                ai: new() { TodayCreated = 3, Total = 8, Ai = 7, Fallback = 1, Users = 3 },
+                aiVersions: [new() { Version = "v7", Count = 5 }, new() { Version = "v6", Count = 3 }]),
+            TestServer, 200);
+
+        var ai = response.AiReport;
+        Assert.Equal((3, 200, 8, 7, 1, 88, 3), (ai.TodayCreated, ai.DailyLimitTotal, ai.Total, ai.Ai, ai.Fallback, ai.AiPercent, ai.Users));
+        Assert.Equal(["v7", "v6"], ai.Versions.Select(v => v.Version));
+    }
+
+    [Fact]
+    public void AI_해설이_없으면_비율도_없음()
+    {
+        var ai = AdminService.ToResponse(1, Snap(new()), TestServer, 200).AiReport;
+        Assert.Equal(0, ai.Total);
+        Assert.Null(ai.AiPercent);
+        Assert.Empty(ai.Versions);
+    }
+
+    [Fact]
+    public void 서버는_설정의_하루_전체_한도를_보여_준다()
+    {
+        // 화면의 "오늘 N / 200"이 실제 한도 검사(AiReportService)와 같은 설정값이어야 한다
+        var options = TestHelpers.LoadOptions<AiReportOptions>(AiReportOptions.SectionName);
+        Assert.Equal(200, options.DailyLimitTotal);
+        Assert.Contains("_aiReport.DailyLimitTotal", TestHelpers.ReadBackendFile("WaveEye.Api/Services/AdminService.cs"));
+    }
+
+    // ── 최근 측정 ────────────────────────────────────────────
+
+    private static OpsOverviewRepository.RecentRow Recent(string status, bool onDevice = true, bool deleted = false) => new()
+    {
+        MeasuredAt = DateTime.UnixEpoch, OnDevice = onDevice, Device = "SM-S948N", AppVersion = "0.4.0",
+        Status = status, Deleted = deleted,
+    };
+
+    [Theory]
+    [InlineData(MeasurementStatuses.Completed, true, "COMPLETED", "good", "완료")]
+    [InlineData(MeasurementStatuses.Failed, true, "FAILED", "warning", "실패")]
+    [InlineData(MeasurementStatuses.Analyzing, false, "ANALYZING", "neutral", "분석 중")]
+    [InlineData(MeasurementStatuses.Uploaded, false, "WAITING", "neutral", "분석 대기")]
+    [InlineData(MeasurementStatuses.Created, true, "RESULT_NOT_SAVED", "neutral", "결과 저장 전")]
+    [InlineData(MeasurementStatuses.Created, false, "NOT_UPLOADED", "neutral", "영상 올리기 전")]
+    public void 측정_상태를_쉬운_말로_바꾼다(string status, bool onDevice, string state, string level, string label)
+    {
+        Assert.Equal((state, level, label), AdminService.DescribeState(Recent(status, onDevice)));
+    }
+
+    [Theory]
+    [InlineData(MeasurementStatuses.Completed)]
+    [InlineData(MeasurementStatuses.Created)]
+    public void 사용자가_지운_측정은_상태와_상관없이_삭제로_보인다(string status)
+    {
+        Assert.Equal("DELETED", AdminService.DescribeState(Recent(status, deleted: true)).State);
+    }
+
+    [Fact]
+    public void 최근_측정은_값을_소수_첫째_자리로_실패_이유는_쉬운_말로()
+    {
+        var done = Recent(MeasurementStatuses.Completed);
+        done.HrValue = 76.45; done.RrValue = 17.25; done.HrValid = 3; done.HrTotal = 3; done.Fps = 59.94; done.ProcessingMs = 38;
+        var item = AdminService.DescribeRecent(done);
+        Assert.Equal(("DEVICE", "휴대폰 분석", 76.5, 17.3, 60, (string?)null), (item.Mode, item.ModeLabel, item.Hr, item.Rr, item.Fps, item.Note));
+
+        var failed = Recent(MeasurementStatuses.Failed, onDevice: false);
+        failed.FailureCode = "NO_FACE";
+        var failedItem = AdminService.DescribeRecent(failed);
+        Assert.Equal("SERVER", failedItem.Mode);
+        Assert.Equal(OpsLabels.ForFailure("NO_FACE").Name, failedItem.Note);
+    }
+
+    [Fact]
+    public void 지운_측정의_값은_DB에서_읽을_때부터_비운다()
+    {
+        var sql = TestHelpers.ReadBackendFile("WaveEye.Api/Repositories/OpsOverviewRepository.cs");
+        Assert.Contains("CASE WHEN m.deleted THEN NULL ELSE s.hr_value::float8 END AS hr_value", sql);
+        Assert.Contains("CASE WHEN m.deleted THEN NULL ELSE s.rr_value::float8 END AS rr_value", sql);
+    }
+
+    [Fact]
+    public void 최근_측정에는_누구인지_알_수_있는_항목이_없다()
+    {
+        string[] banned = ["UserId", "Email", "MeasurementId", "Memo"];
+        foreach (var type in new[] { typeof(OpsRecentMeasurement), typeof(OpsOverviewRepository.RecentRow) })
+        {
+            Assert.DoesNotContain(type.GetProperties(), p => banned.Contains(p.Name));
+        }
     }
 
     // ── 시험 측정 제외 ───────────────────────────────────────

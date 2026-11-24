@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using WaveEye.Api.Errors;
 using WaveEye.Api.Models;
@@ -14,6 +17,7 @@ public class AdminService(
     OpsOverviewRepository repository,
     IOptions<AdminOptions> adminOptions,
     IOptions<SupabaseOptions> supabaseOptions,
+    IOptions<AiReportOptions> aiReportOptions,
     ILogger<AdminService> logger)
 {
     public const int MinDays = 1;
@@ -28,6 +32,19 @@ public class AdminService(
     // 설정은 서버가 켜질 때 한 번 읽는다(바꾸려면 환경 변수를 고치고 재시작 → Render는 저장하면 자동 재시작)
     private readonly IReadOnlySet<Guid> _adminIds = adminOptions.Value.GetUserIdSet();
     private readonly SupabaseOptions _supabase = supabaseOptions.Value;
+    private readonly AiReportOptions _aiReport = aiReportOptions.Value;
+
+    /// <summary>
+    /// 지금 돌고 있는 서버 프로그램의 커밋. 서버가 켜져 있는 동안 바뀌지 않으므로 한 번만 구한다.
+    /// Render는 배포한 커밋을 환경 변수 RENDER_GIT_COMMIT으로 넣어 준다. 내 PC에서는 .NET이 빌드할 때
+    /// 버전 정보 끝에 "+커밋"을 붙여 두므로 그것을 쓴다(Docker 빌드에는 .git이 없어 붙지 않는다).
+    /// </summary>
+    private static readonly string? RunningCommit = FindCommit(
+        Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT"),
+        typeof(AdminService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+    /// <summary>서버 프로그램이 시작한 시각(배포하거나 재시작하면 바뀐다)</summary>
+    private static readonly DateTime StartedAt = Process.GetCurrentProcess().StartTime.ToUniversalTime();
 
     /// <summary>
     /// 관리자 목록에 없는 사용자면 403. 목록이 비어 있으면 모두 막힌다.
@@ -72,11 +89,28 @@ public class AdminService(
         }
 
         var snapshot = await repository.GetAsync(days, ct);
-        return ToResponse(days, snapshot);
+        var server = new OpsServerInfo(RunningCommit, StartedAt, _aiReport.PromptVersion);
+        return ToResponse(days, snapshot, server, _aiReport.DailyLimitTotal);
+    }
+
+    /// <summary>
+    /// 커밋 번호 찾기: Render 환경 변수가 있으면 그것, 없으면 버전 정보의 "+" 뒤(예: 1.0.0+3f2a...).
+    /// 16진수 7~40자리가 아니면 커밋이 아닌 것으로 보고 버린다(화면에 엉뚱한 글자가 나가지 않게).
+    /// </summary>
+    internal static string? FindCommit(string? renderCommit, string? informationalVersion)
+    {
+        var candidate = renderCommit?.Trim();
+        if (string.IsNullOrEmpty(candidate) && informationalVersion is not null)
+        {
+            var plus = informationalVersion.IndexOf('+');
+            candidate = plus >= 0 ? informationalVersion[(plus + 1)..].Trim() : null;
+        }
+        return candidate is not null && Regex.IsMatch(candidate, "^[0-9a-f]{7,40}$") ? candidate : null;
     }
 
     /// <summary>DB에서 읽은 숫자를 화면용 응답으로 바꾼다(쉬운 말 붙이기, 비율 계산). DB 없이 테스트할 수 있다.</summary>
-    internal static OpsOverviewResponse ToResponse(int days, OpsOverviewRepository.Snapshot snapshot)
+    internal static OpsOverviewResponse ToResponse(
+        int days, OpsOverviewRepository.Snapshot snapshot, OpsServerInfo server, int aiDailyLimitTotal)
     {
         var s = snapshot.Summary;
 
@@ -104,10 +138,16 @@ public class AdminService(
                 LowFps: d.AvgFps < LowFpsBelow))
             .ToList();
 
+        var ai = snapshot.Ai;
+        var aiReport = new OpsAiReport(
+            ai.TodayCreated, aiDailyLimitTotal, ai.Total, ai.Ai, ai.Fallback, Percent(ai.Ai, ai.Total), ai.Users, ai.LastCreatedAt,
+            snapshot.AiVersions.Select(v => new OpsPromptVersionCount(v.Version, v.Count)).ToList());
+
         return new OpsOverviewResponse(
             days, s.Since, s.GeneratedAt,
+            server,
             new OpsSummary(s.Total, s.Completed, s.Failed, s.Analyzing, s.Waiting, s.NotUploaded, s.ResultNotSaved, s.RemovedEarly,
-                s.HrMeasured, s.RrMeasured, s.AvgProcessingSec),
+                s.HrMeasured, s.RrMeasured, s.AvgProcessingSec, s.Users),
             DescribeServer(snapshot.Server),
             failures,
             new OpsSegments(
@@ -116,8 +156,46 @@ public class AdminService(
                 holds),
             devices,
             new OpsVideos(snapshot.Videos.Stored, snapshot.Videos.DeleteFailed),
-            [DescribeMode(snapshot.Modes, onDevice: true), DescribeMode(snapshot.Modes, onDevice: false)]);
+            [DescribeMode(snapshot.Modes, onDevice: true), DescribeMode(snapshot.Modes, onDevice: false)],
+            aiReport,
+            snapshot.Recent.Select(DescribeRecent).ToList());
     }
+
+    /// <summary>최근 측정 1건을 화면용으로: 상태를 쉬운 말로, 실패 이유는 대응표로, 값은 소수 첫째 자리로.</summary>
+    internal static OpsRecentMeasurement DescribeRecent(OpsOverviewRepository.RecentRow row)
+    {
+        var (state, level, label) = DescribeState(row);
+        return new OpsRecentMeasurement(
+            row.MeasuredAt,
+            row.OnDevice ? AnalysisModes.Device : AnalysisModes.Server,
+            row.OnDevice ? "휴대폰 분석" : "서버 분석",
+            row.Device, row.AppVersion,
+            state, level, label,
+            row.FailureCode is { } code && !row.Deleted ? OpsLabels.ForFailure(code).Name : null,
+            Round1(row.HrValue), Round1(row.RrValue),
+            row.HrValid, row.HrTotal, row.RrValid, row.RrTotal,
+            row.Fps is { } fps ? (int)Math.Round(fps) : null,
+            row.ProcessingMs);
+    }
+
+    /// <summary>
+    /// 측정 상태 → (코드, 화면 색, 쉬운 말). 사용자가 지운 측정은 분석 상태와 상관없이 "사용자가 삭제"로 보여 준다.
+    /// 결과를 기다리는 상태(CREATED)는 분석 방식에 따라 기다리는 것이 다르다: 휴대폰 = 결과, 서버 = 영상.
+    /// </summary>
+    internal static (string State, string Level, string Label) DescribeState(OpsOverviewRepository.RecentRow row) => row switch
+    {
+        { Deleted: true } => ("DELETED", "neutral", "사용자가 삭제"),
+        { Status: MeasurementStatuses.Completed } => ("COMPLETED", "good", "완료"),
+        { Status: MeasurementStatuses.Failed } => ("FAILED", "warning", "실패"),
+        { Status: MeasurementStatuses.Analyzing } => ("ANALYZING", "neutral", "분석 중"),
+        { Status: MeasurementStatuses.Uploaded } => ("WAITING", "neutral", "분석 대기"),
+        { Status: MeasurementStatuses.Created, OnDevice: true } => ("RESULT_NOT_SAVED", "neutral", "결과 저장 전"),
+        { Status: MeasurementStatuses.Created } => ("NOT_UPLOADED", "neutral", "영상 올리기 전"),
+        _ => (row.Status, "neutral", row.Status),
+    };
+
+    private static double? Round1(double? value) =>
+        value is { } v ? Math.Round(v, 1, MidpointRounding.AwayFromZero) : null;
 
     /// <summary>
     /// 분석 방식 한 줄. 그 방식의 측정이 기간 안에 없으면 DB가 행을 주지 않으므로 0건으로 채운다

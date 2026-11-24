@@ -18,6 +18,7 @@
   --warning: #fab219;       /* 상태색: 주의 */
   --critical: #d03b3b;      /* 상태색: 오류 */
   --focus: #2a78d6;
+  --fresh: #fff3c4;         /* 방금 들어온 측정 줄 */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -35,6 +36,7 @@
     --meter: #3987e5;
     --meter-track: #0d366b;
     --focus: #6da7ec;
+    --fresh: #4a3b0a;
   }
 }
 
@@ -52,6 +54,7 @@ body {
 
 h1 { font-size: 20px; margin: 0; }
 h2 { font-size: 16px; margin: 0 0 8px; }
+h3 { font-size: 15px; margin: 0 0 8px; }
 p { margin: 0; }
 .muted { color: var(--muted); font-weight: 400; }
 .small { font-size: 13px; }
@@ -99,6 +102,10 @@ input {
 .segmented button + button { border-left: 1px solid var(--border); }
 .segmented button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
 
+/* 서버 프로그램 버전 줄 */
+.server-info { max-width: 1100px; margin: 0 auto; padding: 0 16px 4px; color: var(--muted); }
+.server-info a { font: 13px/1.4 ui-monospace, Consolas, monospace; color: var(--ink-2); }
+
 .notice {
   max-width: 1068px; margin: 8px auto 0; padding: 8px 12px;
   border: 1px solid var(--border); border-left: 4px solid var(--warning); border-radius: 6px;
@@ -109,6 +116,7 @@ input {
 /* 격자 칸은 기본적으로 내용보다 좁아지지 않는다 → 넓은 표가 화면 밖으로 밀어내지 않게 0까지 줄어들 수 있게 한다 */
 .page > *, .two > * { min-width: 0; }
 .two { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.two + p { margin-top: 8px; }
 .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; }
 
 /* 분석 서버 상태: 색만으로 알리지 않고 기호(●▲○)와 글자를 함께 쓴다 */
@@ -169,6 +177,18 @@ td.empty { color: var(--muted); text-align: center; padding: 16px 0; }
 .swatch.rr { background: var(--rr); }
 .flag { color: var(--ink); }
 .flag::before { content: "▲ "; color: var(--warning); }
+
+/* 최근 측정의 상태: 분석 서버 상태와 같은 기호 규칙(● 정상 ▲ 주의 ○ 그 밖) */
+.pill { white-space: nowrap; }
+.pill::before { content: "○ "; color: var(--muted); }
+.pill[data-level="good"]::before { content: "● "; color: var(--good); }
+.pill[data-level="warning"]::before { content: "▲ "; color: var(--warning); }
+table.recent td .note { white-space: normal; }
+
+/* 방금 들어온 측정: 잠시 노랗게 칠했다가 서서히 원래 색으로 */
+tr.fresh td { animation: fresh 10s ease-out; }
+@keyframes fresh { from { background: var(--fresh); } 60% { background: var(--fresh); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { tr.fresh td { animation: none; background: var(--fresh); } }
 
 footer { padding: 0 2px; }
 
