@@ -201,41 +201,6 @@
         <p class="muted small">같은 기록의 해설을 다시 보는 것은 Claude를 다시 부르지 않으므로 세지 않습니다. 기본 문구는 Claude 해설이 두 번 모두 검사에 걸려 서버 문장으로 대신한 것입니다. 해설 내용은 이 화면에 나오지 않습니다.</p>
       </section>
 
-      <!-- 서버 분석(예비) -->
-      <section aria-labelledby="h-backup">
-        <h2 id="h-backup">서버 분석 <span class="muted">(예비 · 로고 7번 숨은 화면)</span></h2>
-        <div class="two">
-          <!-- 분석 서버 -->
-          <section class="card" aria-labelledby="h-server">
-            <h3 id="h-server">분석 서버 <span class="muted">(지금)</span></h3>
-            <div id="server-status" class="status" data-level="neutral">
-              <span class="status-mark" aria-hidden="true"></span>
-              <div>
-                <p id="server-label" class="status-label"></p>
-                <p id="server-message" class="muted"></p>
-              </div>
-            </div>
-            <dl class="facts">
-              <div><dt>기다리는 측정</dt><dd id="server-waiting"></dd></div>
-              <div><dt>분석 중인 측정</dt><dd id="server-running"></dd></div>
-              <div><dt>마지막으로 분석을 끝낸 때</dt><dd id="server-last"></dd></div>
-              <div><dt>평균 분석 시간 <span class="muted">(이 기간)</span></dt><dd id="server-time"></dd></div>
-            </dl>
-          </section>
-
-          <!-- 영상 정리 -->
-          <section class="card" aria-labelledby="h-video">
-            <h3 id="h-video">영상 정리 <span class="muted">(지금)</span></h3>
-            <dl class="facts">
-              <div><dt>저장소에 남아 있는 영상</dt><dd id="video-stored"></dd></div>
-              <div><dt>삭제에 실패한 영상</dt><dd id="video-failed"></dd></div>
-            </dl>
-            <p class="muted small">분석이 끝나면 서버가 영상을 자동으로 지웁니다(개발용 보관에 동의한 영상만 남습니다). 삭제 실패는 1분마다 다시 시도합니다.</p>
-          </section>
-        </div>
-        <p class="muted small">메인 측정인 휴대폰 분석은 영상을 올리지 않으므로 분석 서버와 영상 정리를 거치지 않습니다. 분석 서버가 꺼져 있어도 휴대폰 분석에는 영향이 없습니다.</p>
-      </section>
-
       <footer class="muted small">
         누가 측정했는지 알 수 있는 정보(이메일, 사용자 ID)는 이 화면에 나오지 않습니다. 개별 측정값은 최근 측정 목록에만 보이며, 사용자가 지운 측정은 값을 숨깁니다. 날짜는 한국 시간 기준이며, 실제 앱에서 온 측정만 셉니다(데모 데이터와 점검 스크립트 같은 시험 측정은 뺍니다).
       </footer>

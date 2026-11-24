@@ -299,7 +299,8 @@
   }
 
   function render(data) {
-    const { summary, analysisServer: server, segments, videos, aiReport: ai } = data;
+    // 서버 분석(예비 기능)의 분석 서버·영상 정리 상태는 응답에 있지만 화면에는 보여 주지 않는다(2026-11-24 결정)
+    const { summary, segments, aiReport: ai } = data;
 
     $('period-text').textContent = `${dateTime(data.since)} ~ ${dateTime(data.generatedAt)} (한국 시간)`;
     $('updated-text').textContent = `${clock(data.generatedAt)} 기준 · 30초마다 자동으로 새로 고침`;
@@ -342,21 +343,6 @@
       ? `지시문 버전별: ${ai.versions.map((v) => `${v.version} ${v.count}회`).join(' · ')} (지금 서버: ${data.server.aiPromptVersion})`
       : `이 기간에 새로 만든 해설이 없습니다. (지금 서버 지시문: ${data.server.aiPromptVersion})`;
 
-    // 분석 서버
-    $('server-status').dataset.level = server.level;
-    $('server-label').textContent = server.label;
-    $('server-message').textContent = server.message;
-    $('server-waiting').textContent = server.waiting > 0 && server.oldestWaitingMinutes !== null
-      ? `${server.waiting}건 (가장 오래 기다린 것: ${server.oldestWaitingMinutes}분째)`
-      : `${server.waiting}건`;
-    $('server-running').textContent = server.stuck > 0
-      ? `${server.running}건 + 멈춘 것 ${server.stuck}건`
-      : `${server.running}건`;
-    $('server-last').textContent = server.lastFinishedAt
-      ? `${dateTime(server.lastFinishedAt)} (${ago(server.lastFinishedAt, data.generatedAt)})`
-      : '기록 없음';
-    $('server-time').textContent = summary.avgProcessingSec === null ? '-' : `${summary.avgProcessingSec}초`;
-
     // 측정 요약
     setTile('t-total', summary.total, '건');
     setTile('t-completed', summary.completed, '건');
@@ -364,7 +350,7 @@
     setTile('t-progress', summary.analyzing + summary.waiting, '건');
     setTile('t-users', summary.users, '명');
     $('summary-extra').textContent =
-      `영상 올리기 전(서버 분석) ${summary.notUploaded}건 · 결과 저장 전(휴대폰 분석) ${summary.resultNotSaved}건 · ` +
+      `결과 저장 전 ${summary.resultNotSaved}건 · ` +
       `분석이 끝나기 전에 사용자가 지운 측정 ${summary.removedEarly}건 (실패로 세지 않습니다)`;
 
     // 분석 방식별 (항상 휴대폰 분석, 서버 분석 두 줄)
@@ -421,10 +407,6 @@
       return row;
     }), 7, '이 기간에 측정이 없습니다');
     $('device-note').hidden = !data.devices.some((item) => item.lowFps);
-
-    // 영상 정리
-    $('video-stored').textContent = `${videos.stored}개`;
-    $('video-failed').textContent = `${videos.deleteFailed}건`;
   }
 
   // ── 버튼 연결 ──────────────────────────────────────────────
