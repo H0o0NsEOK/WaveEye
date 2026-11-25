@@ -217,7 +217,10 @@ CREATE POLICY model_select_all ON public.model_versions
 -- eval_datasets, eval_results: 정책 없음 = authenticated·anon 접근 불가
 
 -- 사용자 테이블 권한: 조회만
-REVOKE INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+-- (2026-11-25) TRUNCATE·TRIGGER·REFERENCES도 회수하고, 앞으로 만들 표에도 같은 기본값을 둔다
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES ON TABLES FROM anon, authenticated;
 
 -- ------------------------------------------------------------------
 -- 분석 작업 확보 함수 (작업자 전용, FOR UPDATE SKIP LOCKED)
@@ -560,4 +563,4 @@ CREATE INDEX ix_ai_report_summaries_1 ON public.ai_report_summaries (created_at)
 ALTER TABLE public.ai_report_summaries ENABLE ROW LEVEL SECURITY;
 CREATE POLICY ai_summary_select_own ON public.ai_report_summaries
   FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
-REVOKE INSERT, UPDATE, DELETE ON public.ai_report_summaries FROM anon, authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES ON public.ai_report_summaries FROM anon, authenticated;
