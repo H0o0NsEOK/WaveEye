@@ -160,6 +160,13 @@ public sealed class SavedPage : WePage
             Ui.Text("측정 기록 저장이 완료됐어요. 기록에서 오늘의 결과를 다시 확인해 보세요.", 13, C.Body, false, 1.5, TextAlignment.Center),
             Ui.Gap(28), Ui.Text(Widgets.DateLong(record.MeasuredAt), 14, C.Body), Ui.Gap(14),
             Widgets.MetricPair(record, true, "BPM", "품질 양호"), Ui.Gap(16), info);
+        // 결과 화면에서 저장한 측정 메모(상황·컨디션)를 보기만(고치기는 기록 상세). 없으면 자리 없음(2026-11-25)
+        if (NoteEditor.Summary(record) is { } noteCard)
+        {
+            int at = content.Children.IndexOf(info);
+            content.Children.Insert(at, noteCard);
+            content.Children.Insert(at + 1, Ui.Gap(12));
+        }
 
         // [상세 보기] [결과지 공유하기] 나란히 + [홈으로 이동] (2026-11-24 결과지 공유)
         var bottom = Ui.V(10,
@@ -194,12 +201,15 @@ public sealed class SavedPage : WePage
 
     void ShowShareSheet(string path)
     {
+        // 결과지는 내용에 따라 세로 길이가 달라지므로(2026-11-25) 높이 340에 맞춰 가로를 정한다
+        var (pw, ph) = ResultShareCard.PixelSize(record);
+        double previewH = 340, previewW = Math.Round(previewH * pw / ph);
         var preview = new Image
         {
             Source = ImageSource.FromFile(path),
             Aspect = Aspect.AspectFit,
-            WidthRequest = 216,
-            HeightRequest = 270,   // 결과지와 같은 4:5
+            WidthRequest = previewW,
+            HeightRequest = previewH,
         };
         var frame = new Border
         {
