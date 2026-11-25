@@ -82,8 +82,9 @@ public class HrHighPeakTests
     }
 
     [Fact]
-    public void 실시간_엔진은_기본으로_켜져_있다()
+    public void 높은_봉우리_고르기는_기본으로_꺼져_있다()
     {
-        Assert.Equal(0.7, StreamOptions.Default.HrPickFrac);
+        // 재홍 PR #73(2026-11-25, stream.py hr_pick = None): 4TU에서 나빠져 끔. 켜면 0.7
+        Assert.Null(StreamOptions.Default.HrPickFrac);
     }
 }
