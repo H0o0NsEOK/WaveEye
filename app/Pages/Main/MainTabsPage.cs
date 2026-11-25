@@ -67,6 +67,9 @@ public sealed class MainTabsPage : WePage
     {
         // 기록 탭을 떠나면 "기간 별 AI리포트" 날짜 고르기를 끝낸다 → 다시 기록 탭에 오면 원래 기록 탭(2026-11-20)
         if (current == TabHistory && index != TabHistory) history.ExitPickMode();
+        // 기록 탭에 있는 채로 다시 고르면(기록 상세의 [기록 목록으로 돌아가기]·삭제 뒤 등) 보던 날짜를 그대로 둔다.
+        // 다른 탭에서 기록 탭으로 오면 예전처럼 오늘(또는 가장 최근 기록 날)부터 보여 준다
+        bool keepDay = current == TabHistory && index == TabHistory;
         current = index;
         body.Content = index switch { TabMap => map, TabHistory => history, TabMy => my, _ => home };
         for (int i = 0; i < tabItems.Count; i++)
@@ -76,12 +79,13 @@ public sealed class MainTabsPage : WePage
             tabItems[i].label.TextColor = on ? C.Teal : C.Body;
             tabItems[i].label.FontAttributes = on ? FontAttributes.Bold : FontAttributes.None;
         }
-        RefreshCurrent();
+        RefreshCurrent(keepDay);
     }
 
-    void RefreshCurrent()
+    /// <param name="keepDay">기록 탭이 보고 있던 날짜를 유지할지(다른 화면에서 돌아왔을 때 등)</param>
+    void RefreshCurrent(bool keepDay = false)
     {
-        if (current == TabHistory) history.Bind();
+        if (current == TabHistory) history.Bind(keepDay);
         else if (current == TabMap) map.Bind();
         else if (current == TabMy) my.Bind();
         else home.Bind();
@@ -94,11 +98,13 @@ public sealed class MainTabsPage : WePage
         Instance = this;
         onScreen = true;
         HandleReminderTap();   // 측정 알림을 눌러 앱이 열렸으면 바로 측정 준비로
-        RefreshCurrent();   // 가지고 있는 목록으로 먼저 그리고
+        // 기록 상세 등에서 뒤로 돌아왔을 때 달력이 오늘로 튀지 않고 고른 날짜를 그대로 보여 준다(2026-11-25).
+        // 처음 열 때는 고른 날짜가 없으므로 예전처럼 오늘(또는 가장 최근 기록 날)
+        RefreshCurrent(keepDay: true);   // 가지고 있는 목록으로 먼저 그리고
         try
         {
             await AppServices.Records.RefreshAsync();   // 서버에서 새 목록을 받아 다시 그린다
-            RefreshCurrent();
+            RefreshCurrent(keepDay: true);
         }
         catch (Exception ex)
         {

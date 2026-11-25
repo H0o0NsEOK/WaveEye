@@ -139,10 +139,7 @@ public sealed class ResultPage : WePage
 public sealed class SavedPage : WePage
 {
     readonly MeasurementRecord record;
-    readonly Grid root;
-    View? sheetOverlay;
-    string? imagePath;   // 만든 결과지 이미지(시트를 다시 열면 그대로 쓴다)
-    bool busy;
+    readonly ShareSheet share;   // 결과지 공유 시트(기록 상세와 같이 씀, Pages/Measure/ShareSheet.cs)
 
     public SavedPage(MeasurementRecord record)
     {
@@ -172,146 +169,11 @@ public sealed class SavedPage : WePage
         var bottom = Ui.V(10,
             Ui.Columns(10,
                 new ActionButton("상세 보기").OnClick(() => _ = OpenDetailAsync(record)),
-                new ActionButton("결과지 공유하기", true, "share").OnClick(() => _ = OpenShareSheetAsync())),
+                new ActionButton("결과지 공유하기", true, "share").OnClick(() => _ = share!.OpenAsync())),
             new ActionButton("홈으로 이동", false).OnClick(() => _ = MainTabsPage.GoHomeAsync()));
-        root = Ui.Screen(Ui.TopBar("저장 완료", () => { if (!CloseShareSheet()) _ = MainTabsPage.GoHomeAsync(); }), content, bottom);
+        var root = Ui.Screen(Ui.TopBar("저장 완료", () => { if (!share!.Close()) _ = MainTabsPage.GoHomeAsync(); }), content, bottom);
+        share = new ShareSheet(root, record, Notify);
         Content = root;
-    }
-
-    // ───────── 결과지 공유 ─────────
-
-    /// <summary>결과지 이미지를 만들고(처음 한 번), 미리 보기와 [이미지 저장] [공유하기]가 있는 시트를 띄운다.</summary>
-    async Task OpenShareSheetAsync()
-    {
-        if (busy || sheetOverlay is not null) return;
-        busy = true;
-        try
-        {
-            // 그리기는 수십 ms라 화면이 멈추지 않도록 작업 스레드에서 한다
-            imagePath ??= await Task.Run(() => ResultShareCard.Create(record));
-            ShowShareSheet(imagePath);
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"share image failed: {ex}");
-            await Notify("결과지를 만들지 못했어요", "잠시 후 다시 시도해 주세요.");
-        }
-        finally { busy = false; }
-    }
-
-    void ShowShareSheet(string path)
-    {
-        // 결과지는 내용에 따라 세로 길이가 달라지므로(2026-11-25) 높이 340에 맞춰 가로를 정한다
-        var (pw, ph) = ResultShareCard.PixelSize(record);
-        double previewH = 340, previewW = Math.Round(previewH * pw / ph);
-        var preview = new Image
-        {
-            Source = ImageSource.FromFile(path),
-            Aspect = Aspect.AspectFit,
-            WidthRequest = previewW,
-            HeightRequest = previewH,
-        };
-        var frame = new Border
-        {
-            Content = preview,
-            StrokeThickness = 1,
-            Stroke = C.Line,
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 },
-            HorizontalOptions = LayoutOptions.Center,
-            Shadow = new Shadow { Brush = Colors.Black, Opacity = 0.15f, Radius = 14, Offset = new Point(0, 4) },
-        };
-        SemanticProperties.SetDescription(frame, "결과지 미리 보기");
-
-        var actions = Ui.Columns(10,
-            new ActionButton("이미지 저장", false, "download", 50).OnClick(() => _ = SaveImageAsync()),
-            new ActionButton("공유하기", true, "share", 50).OnClick(() => _ = ShareImageAsync()));
-
-        var sheet = new Border
-        {
-            BackgroundColor = C.Surface,
-            StrokeThickness = 0,
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = new CornerRadius(28, 28, 0, 0) },
-            Padding = new Thickness(Space.Side, 12, Space.Side, 24),
-            VerticalOptions = LayoutOptions.End,
-            Content = Ui.V(0,
-                new BoxView { WidthRequest = 36, HeightRequest = 4, CornerRadius = 2, Color = C.Line, HorizontalOptions = LayoutOptions.Center },
-                Ui.Gap(14),
-                Ui.Text("결과지 공유", 17, C.Ink, true),
-                Ui.Gap(14), frame, Ui.Gap(12),
-                Ui.Caption("오늘의 측정 결과를 이미지 한 장으로 저장하거나 공유해요. 이메일 등 개인 정보는 들어가지 않아요.", TextAlignment.Center),
-                Ui.Gap(18), actions),
-        };
-        sheet.GestureRecognizers.Add(new TapGestureRecognizer());   // 시트 안을 눌러도 바깥(닫기)으로 전달되지 않게
-
-        var overlay = new Grid { BackgroundColor = C.Scrim, ZIndex = 1000, Children = { sheet } };
-        Ui.OnTap(overlay, () => CloseShareSheet());   // 어두운 곳을 누르면 닫기
-        Grid.SetRowSpan(overlay, Math.Max(1, root.RowDefinitions.Count));
-        root.Add(overlay);
-        sheetOverlay = overlay;
-    }
-
-    bool CloseShareSheet()
-    {
-        if (sheetOverlay is null) return false;
-        root.Remove(sheetOverlay);
-        sheetOverlay = null;
-        return true;
-    }
-
-    /// <summary>휴대폰 공유 창(메시지·메신저·이메일 등)으로 이미지 보내기</summary>
-    async Task ShareImageAsync()
-    {
-        if (imagePath is null || busy) return;
-        busy = true;
-        try
-        {
-            await Share.Default.RequestAsync(new ShareFileRequest
-            {
-                Title = "WaveEye 결과지 공유",
-                File = new ShareFile(imagePath, "image/png"),
-            });
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"share failed: {ex.Message}");
-            await Notify("공유하지 못했어요", "잠시 후 다시 시도해 주세요.");
-        }
-        finally { busy = false; }
-    }
-
-    /// <summary>사진첩(Pictures/WaveEye)에 저장</summary>
-    async Task SaveImageAsync()
-    {
-        if (imagePath is null || busy) return;
-        busy = true;
-        try
-        {
-#if ANDROID
-            // 안드로이드 9 이하만 저장 권한이 필요하다(10 이상은 앱이 만든 사진이라 권한 없이 저장)
-            if (!OperatingSystem.IsAndroidVersionAtLeast(29))
-            {
-                var status = await Permissions.CheckStatusAsync<Permissions.StorageWrite>();
-                if (status != PermissionStatus.Granted) status = await Permissions.RequestAsync<Permissions.StorageWrite>();
-                if (status != PermissionStatus.Granted)
-                {
-                    await Notify("저장 권한이 필요해요", "휴대폰 설정에서 WaveEye의 저장 공간 권한을 허용한 뒤 다시 시도해 주세요.");
-                    return;
-                }
-            }
-            var path = imagePath;
-            await Task.Run(() => WaveEye.Platforms.Android.ImageGallery.SavePng(path, ResultShareCard.FileName(record)));
-            CloseShareSheet();
-            await Notify("사진첩에 저장했어요", "사진첩의 WaveEye 앨범에서 확인할 수 있어요.");
-#else
-            await Task.CompletedTask;
-#endif
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn($"save image failed: {ex.Message}");
-            await Notify("저장하지 못했어요", "휴대폰 저장 공간을 확인한 뒤 다시 시도해 주세요.");
-        }
-        finally { busy = false; }
     }
 
     static async Task OpenDetailAsync(MeasurementRecord record)
@@ -322,7 +184,7 @@ public sealed class SavedPage : WePage
 
     protected override bool OnBackButtonPressed()
     {
-        if (Dialog.TryDismiss(this) || CloseShareSheet()) return true;
+        if (Dialog.TryDismiss(this) || share.Close()) return true;
         _ = MainTabsPage.GoHomeAsync();
         return true;
     }
