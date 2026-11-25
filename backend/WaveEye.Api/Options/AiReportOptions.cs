@@ -2,7 +2,7 @@ namespace WaveEye.Api.Options;
 
 /// <summary>
 /// "AiReport" 설정 섹션: AI 리포트 해설(POST /reports/ai-summary).
-/// 모델·출력 길이·지시문 버전은 재홍의 ai/report/ai_report_eval.py(지시문 v7, 2026-11-23)와 같다. 한도는 팀 결정(2026-11-20).
+/// 모델·출력 길이·지시문 버전은 재홍의 ai/report/ai_report_eval.py(지시문 v8, 2026-11-24)와 같다. 한도는 팀 결정(2026-11-20).
 /// </summary>
 public class AiReportOptions
 {
@@ -15,7 +15,7 @@ public class AiReportOptions
     public int MaxTokens { get; set; } = 1000;
 
     /// 지시문 버전. 지시문(AiReportRules.SystemPrompt)을 바꾸면 올린다 → 옛 해설을 재사용하지 않는다
-    public string PromptVersion { get; set; } = "v7";
+    public string PromptVersion { get; set; } = "v8";
 
     /// 사용자 1명이 하루(한국 시간)에 새로 만들 수 있는 해설 수. 저장된 해설을 다시 보는 것은 세지 않는다
     public int DailyLimitPerUser { get; set; } = 5;

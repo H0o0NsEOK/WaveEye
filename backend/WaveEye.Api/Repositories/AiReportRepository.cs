@@ -23,7 +23,8 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
                (m.measured_at AT TIME ZONE @TimeZone)::date::timestamp AS local_day,
                extract(hour FROM m.measured_at AT TIME ZONE @TimeZone)::int AS local_hour,
                COALESCE(hr.total_count > 0 AND hr.valid_count = hr.total_count
-                        AND rr.total_count > 0 AND rr.valid_count = rr.total_count, false) AS good
+                        AND rr.total_count > 0 AND rr.valid_count = rr.total_count, false) AS good,
+               m.context_tags, m.condition_score
         """;
 
     /// <summary>
@@ -87,8 +88,10 @@ public class AiReportRepository(NpgsqlDataSource dataSource)
         public DateTime LocalDay { get; set; }
         public int LocalHour { get; set; }
         public bool Good { get; set; }
+        public string[] ContextTags { get; set; } = [];   // 측정 메모(지시문 v8 상황별 평균용)
+        public short? ConditionScore { get; set; }
 
-        public MeasurementMeans ToMeans() => new(HrMean, RrMean, DateOnly.FromDateTime(LocalDay), LocalHour, Good);
+        public MeasurementMeans ToMeans() => new(HrMean, RrMean, DateOnly.FromDateTime(LocalDay), LocalHour, Good, ContextTags ?? [], ConditionScore);
     }
 
     /// <summary>같은 기록(입력 해시)·같은 지시문 버전으로 만든 해설이 있으면 돌려준다</summary>

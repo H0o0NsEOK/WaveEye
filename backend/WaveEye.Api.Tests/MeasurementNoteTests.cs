@@ -94,6 +94,10 @@ public class MeasurementNoteTests
         var codes = System.Text.RegularExpressions.Regex.Matches(shared, "new\\(\"([A-Z_]+)\", \"").Select(m => m.Groups[1].Value);
         Assert.Equal(MeasurementNoteRules.Tags, codes);
         Assert.Contains($"ConditionMin = {MeasurementNoteRules.ConditionMin}, ConditionMax = {MeasurementNoteRules.ConditionMax}", shared);
+
+        // 화면 이름도 같아야 한다(AI 해설 v8에 이 이름으로 보낸다)
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(shared, "new\\(\"([A-Z_]+)\", \"([^\"]+)\"\\)"))
+            Assert.Equal(m.Groups[2].Value, MeasurementNoteRules.Label(m.Groups[1].Value));
     }
 
     [Fact]
