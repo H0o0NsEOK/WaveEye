@@ -46,7 +46,9 @@ public static class MeasureReminderAndroid
         editor.PutInt("days", settings.DaysMask);
         editor.PutInt("alert", (int)settings.Alert);
         editor.Apply();
-        return Reschedule(context);
+        var next = Reschedule(context);
+        InactivityReminderAndroid.Reschedule(context);   // 측정 알림을 켜면 잊지 않게 알림은 쉬고, 끄면 다시 예약한다
+        return next;
     }
 
     /// <summary>예전 예약을 지우고, 켜져 있으면 다음 1회를 예약한다.</summary>
@@ -178,5 +180,7 @@ public class ReminderBootReceiver : BroadcastReceiver
         if (context is null) return;
         try { MeasureReminderAndroid.Reschedule(context); }
         catch (Exception ex) { AppLog.Warn($"reminder reschedule failed: {ex.Message}"); }
+        try { InactivityReminderAndroid.Reschedule(context); }   // 잊지 않게 알림도 같은 이유로 다시 예약
+        catch (Exception ex) { AppLog.Warn($"inactivity reschedule failed: {ex.Message}"); }
     }
 }

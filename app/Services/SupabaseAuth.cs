@@ -86,6 +86,7 @@ public static class SupabaseAuth
         Preferences.Default.Remove(UserIdKey);
         Preferences.Default.Remove(EmailKey);
         Preferences.Default.Remove(NicknameKey);
+        InactivityReminder.MarkUsed(false);   // 로그아웃·탈퇴하면 잊지 않게 알림 예약도 지운다
     }
 
     /// <summary>

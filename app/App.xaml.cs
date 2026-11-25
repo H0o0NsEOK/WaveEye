@@ -19,6 +19,11 @@ public partial class App : Application
             BarTextColor = C.Ink,
             BackgroundColor = C.Bg,
         };
-        return new Window(nav);
+        var window = new Window(nav);
+        // 잊지 않게 알림: 앱을 열거나(시작·돌아옴) 닫을 때(백그라운드로 감) 마지막 사용 시각을 적고 3일 뒤 알림을 다시 예약한다
+        window.Created += (_, _) => InactivityReminder.MarkUsed(SupabaseAuth.IsSignedIn);
+        window.Resumed += (_, _) => InactivityReminder.MarkUsed(SupabaseAuth.IsSignedIn);
+        window.Stopped += (_, _) => InactivityReminder.MarkUsed(SupabaseAuth.IsSignedIn);
+        return window;
     }
 }
