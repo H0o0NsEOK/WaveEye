@@ -357,7 +357,7 @@ public sealed class MapView : ContentView
         var label = PlaceTypes.Labels[typeTabs.Index];
         if (result.Items.Count == 0)
         {
-            list.Add(EmptyCard($"5km 안에서 {label}을 찾지 못했어요", "다른 종류를 고르거나, 위치를 옮긴 뒤 '내 위치 다시 찾기'를 눌러 주세요."));
+            list.Add(EmptyCard($"근처에서 {label}을 찾지 못했어요", "다른 종류를 고르거나, 위치를 옮긴 뒤 '내 위치 다시 찾기'를 눌러 주세요."));
         }
         else if (items.Count == 0)
         {

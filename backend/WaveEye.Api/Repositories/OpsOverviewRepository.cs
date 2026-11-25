@@ -129,6 +129,22 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         public int RrTotal { get; set; }
         public double? Fps { get; set; }
         public int? ProcessingMs { get; set; }
+        public string[] ContextTags { get; set; } = [];   // 측정 메모(지운 측정은 비움)
+        public short? ConditionScore { get; set; }
+    }
+
+    /// <summary>측정 메모 사용량(기간 안 분석이 끝난 측정, 지운 측정 제외)</summary>
+    public class NoteRow
+    {
+        public int Completed { get; set; }
+        public int WithNote { get; set; }
+    }
+
+    /// <summary>태그 코드 또는 컨디션 값별 개수</summary>
+    public class NoteCountRow
+    {
+        public string Key { get; set; } = string.Empty;
+        public int Count { get; set; }
     }
 
     public record Snapshot(
@@ -137,7 +153,8 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         IReadOnlyList<DeviceRow> Devices, VideoRow Videos,
         IReadOnlyList<ModeRow> Modes,
         AiRow Ai, IReadOnlyList<AiVersionRow> AiVersions,
-        IReadOnlyList<RecentRow> Recent);
+        IReadOnlyList<RecentRow> Recent,
+        NoteRow Note, IReadOnlyList<NoteCountRow> NoteTags, IReadOnlyList<NoteCountRow> NoteConditions);
 
     /// <summary>
     /// "실제 앱에서 온 측정"을 가리는 규칙(PostgreSQL 정규식). 앱은 capture_info.appVersion에 버전 번호(예: 0.3.1)를
@@ -169,6 +186,7 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         WITH {Period},
         m AS (
           SELECT ms.measurement_id, ms.user_id, ms.status, ms.fps, ms.created_at, ms.measured_at,
+                 ms.context_tags, ms.condition_score,
                  (ms.deleted_at IS NOT NULL) AS deleted,
                  nullif(ms.capture_info->>'appVersion', '') AS app_version,
                  (ms.video_status = '{VideoStatuses.None}') AS on_device,
@@ -326,16 +344,39 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
                coalesce(s.hr_valid, 0)::int AS hr_valid, coalesce(s.hr_total, 0)::int AS hr_total,
                coalesce(s.rr_valid, 0)::int AS rr_valid, coalesce(s.rr_total, 0)::int AS rr_total,
                m.fps::float8 AS fps,
-               CASE WHEN m.job_status = '{JobStatuses.Succeeded}' THEN m.processing_ms::int END AS processing_ms
+               CASE WHEN m.job_status = '{JobStatuses.Succeeded}' THEN m.processing_ms::int END AS processing_ms,
+               CASE WHEN m.deleted THEN ARRAY[]::varchar[] ELSE m.context_tags END AS context_tags,
+               CASE WHEN m.deleted THEN NULL ELSE m.condition_score END AS condition_score
           FROM m
           LEFT JOIN s ON s.measurement_id = m.measurement_id
          ORDER BY m.created_at DESC
          LIMIT {MaxRecent};
+
+        -- 11) 측정 메모 사용량(2026-11-25): 기간 안 분석이 끝난 측정 중 태그나 컨디션을 남긴 측정(지운 측정 제외)
+        {Scope}
+        SELECT (count(*))::int AS completed,
+               (count(*) FILTER (WHERE cardinality(context_tags) > 0 OR condition_score IS NOT NULL))::int AS with_note
+          FROM m
+         WHERE status = '{MeasurementStatuses.Completed}' AND NOT deleted;
+
+        -- 12) 측정 메모: 태그별 개수
+        {Scope}
+        SELECT t.tag::text AS key, count(*)::int AS count
+          FROM m, unnest(m.context_tags) AS t(tag)
+         WHERE m.status = '{MeasurementStatuses.Completed}' AND NOT m.deleted
+         GROUP BY t.tag;
+
+        -- 13) 측정 메모: 컨디션별 개수
+        {Scope}
+        SELECT condition_score::text AS key, count(*)::int AS count
+          FROM m
+         WHERE status = '{MeasurementStatuses.Completed}' AND NOT deleted AND condition_score IS NOT NULL
+         GROUP BY condition_score;
         """;
 
     /// <summary>
     /// 최근 days일(오늘 포함, 한국 시간)의 운영 현황을 읽는다.
-    /// 조회 10개를 한 번에 보내고(QueryMultiple), 트랜잭션으로 묶어 "같은 순간"의 숫자를 읽는다
+    /// 조회 13개를 한 번에 보내고(QueryMultiple), 트랜잭션으로 묶어 "같은 순간"의 숫자를 읽는다
     /// (RepeatableRead: 조회 도중 새 측정이 들어와도 앞뒤 숫자의 합계가 어긋나지 않는다).
     /// 데이터를 바꾸지 않으므로 끝나면 그냥 닫는다(커밋할 것이 없다).
     /// </summary>
@@ -357,7 +398,10 @@ public class OpsOverviewRepository(NpgsqlDataSource dataSource)
         var ai = await multi.ReadSingleAsync<AiRow>();
         var aiVersions = (await multi.ReadAsync<AiVersionRow>()).AsList();
         var recent = (await multi.ReadAsync<RecentRow>()).AsList();
+        var note = await multi.ReadSingleAsync<NoteRow>();
+        var noteTags = (await multi.ReadAsync<NoteCountRow>()).AsList();
+        var noteConditions = (await multi.ReadAsync<NoteCountRow>()).AsList();
 
-        return new Snapshot(summary, server, failures, holds, devices, videos, modes, ai, aiVersions, recent);
+        return new Snapshot(summary, server, failures, holds, devices, videos, modes, ai, aiVersions, recent, note, noteTags, noteConditions);
     }
 }

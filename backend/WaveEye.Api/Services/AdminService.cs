@@ -158,7 +158,21 @@ public class AdminService(
             new OpsVideos(snapshot.Videos.Stored, snapshot.Videos.DeleteFailed),
             [DescribeMode(snapshot.Modes, onDevice: true), DescribeMode(snapshot.Modes, onDevice: false)],
             aiReport,
-            snapshot.Recent.Select(DescribeRecent).ToList());
+            snapshot.Recent.Select(DescribeRecent).ToList(),
+            DescribeNotes(snapshot.Note, snapshot.NoteTags, snapshot.NoteConditions));
+    }
+
+    /// <summary>측정 메모 사용량: 태그 6개·컨디션 5단계를 항상 다 보여 준다(DB에 없으면 0건)</summary>
+    internal static OpsNoteUsage DescribeNotes(
+        OpsOverviewRepository.NoteRow note, IReadOnlyList<OpsOverviewRepository.NoteCountRow> tags, IReadOnlyList<OpsOverviewRepository.NoteCountRow> conditions)
+    {
+        int Count(IReadOnlyList<OpsOverviewRepository.NoteCountRow> rows, string key) => rows.FirstOrDefault(r => r.Key == key)?.Count ?? 0;
+        return new OpsNoteUsage(note.Completed, note.WithNote, Percent(note.WithNote, note.Completed),
+            MeasurementNoteRules.Tags.Select(code => new OpsNoteCount(code, MeasurementNoteRules.Label(code), Count(tags, code))).ToList(),
+            Enumerable.Range(MeasurementNoteRules.ConditionMin, MeasurementNoteRules.ConditionMax - MeasurementNoteRules.ConditionMin + 1)
+                .Select(v => new OpsNoteCount(v.ToString(System.Globalization.CultureInfo.InvariantCulture), MeasurementNoteRules.ConditionLabel(v),
+                    Count(conditions, v.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+                .ToList());
     }
 
     /// <summary>최근 측정 1건을 화면용으로: 상태를 쉬운 말로, 실패 이유는 대응표로, 값은 소수 첫째 자리로.</summary>
@@ -175,7 +189,9 @@ public class AdminService(
             Round1(row.HrValue), Round1(row.RrValue),
             row.HrValid, row.HrTotal, row.RrValid, row.RrTotal,
             row.Fps is { } fps ? (int)Math.Round(fps) : null,
-            row.ProcessingMs);
+            row.ProcessingMs,
+            row.Deleted ? [] : MeasurementNoteRules.Tags.Where(c => row.ContextTags?.Contains(c) == true).Select(MeasurementNoteRules.Label).ToList(),
+            !row.Deleted && row.ConditionScore is { } cond ? MeasurementNoteRules.ConditionLabel(cond) : null);
     }
 
     /// <summary>
