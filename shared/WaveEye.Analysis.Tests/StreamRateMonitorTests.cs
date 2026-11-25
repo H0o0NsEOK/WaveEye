@@ -114,12 +114,15 @@ public class StreamRateMonitorTests(ITestOutputHelper output)
             var r = monitor.Update(Upto(face, chest, sec), sec);
             windows.Add((sec, r.RrWindowSec));
         }
-        // 13초(창 13) → 15초(창 15) → 20·25초(창 20) → 29초부터 창 30(측정 전체)
+        // 13초(창 13) → 15초(창 15) → 20초(창 20) → 25초(창 25) → 29초부터 창 30(측정 전체)
+        // stream.py test_rr_win25.py와 같은 기대값(20초 → 20, 25초 → 25, 30초 → 30)
         Assert.Equal(13, windows.Single(w => w.Sec == 14).Win);
         Assert.Equal(15, windows.Single(w => w.Sec == 15).Win);
         Assert.Equal(15, windows.Single(w => w.Sec == 19).Win);
         Assert.Equal(20, windows.Single(w => w.Sec == 20).Win);
-        Assert.Equal(20, windows.Single(w => w.Sec == 28).Win);
+        Assert.Equal(20, windows.Single(w => w.Sec == 24).Win);
+        Assert.Equal(25, windows.Single(w => w.Sec == 25).Win);
+        Assert.Equal(25, windows.Single(w => w.Sec == 28).Win);
         Assert.Equal(30, windows.Single(w => w.Sec == 29).Win);
         Assert.Equal(30, windows.Single(w => w.Sec == 30).Win);
     }
