@@ -201,12 +201,15 @@ public sealed class SavedPage : WePage
 
     void ShowShareSheet(string path)
     {
+        // 결과지는 내용에 따라 세로 길이가 달라지므로(2026-11-25) 높이 340에 맞춰 가로를 정한다
+        var (pw, ph) = ResultShareCard.PixelSize(record);
+        double previewH = 340, previewW = Math.Round(previewH * pw / ph);
         var preview = new Image
         {
             Source = ImageSource.FromFile(path),
             Aspect = Aspect.AspectFit,
-            WidthRequest = 216,
-            HeightRequest = 270,   // 결과지와 같은 4:5
+            WidthRequest = previewW,
+            HeightRequest = previewH,
         };
         var frame = new Border
         {
