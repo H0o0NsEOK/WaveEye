@@ -40,9 +40,54 @@ public class AdminTests
         IReadOnlyList<OpsOverviewRepository.ModeRow>? modes = null,
         OpsOverviewRepository.AiRow? ai = null,
         IReadOnlyList<OpsOverviewRepository.AiVersionRow>? aiVersions = null,
-        IReadOnlyList<OpsOverviewRepository.RecentRow>? recent = null) => new(
+        IReadOnlyList<OpsOverviewRepository.RecentRow>? recent = null,
+        OpsOverviewRepository.NoteRow? note = null,
+        IReadOnlyList<OpsOverviewRepository.NoteCountRow>? noteTags = null,
+        IReadOnlyList<OpsOverviewRepository.NoteCountRow>? noteConditions = null) => new(
             summary, new(), failures ?? [], holds ?? [], devices ?? [], videos ?? new(), modes ?? [],
-            ai ?? new(), aiVersions ?? [], recent ?? []);
+            ai ?? new(), aiVersions ?? [], recent ?? [], note ?? new(), noteTags ?? [], noteConditions ?? []);
+
+    // ── 측정 메모 사용량 (2026-11-25) ────────────────────────
+
+    [Fact]
+    public void 메모_사용량은_태그_6개와_컨디션_5단계를_0건까지_모두_준다()
+    {
+        var usage = AdminService.ToResponse(7, Snap(new(),
+            note: new() { Completed = 20, WithNote = 5 },
+            noteTags: [new() { Key = "CAFFEINE", Count = 3 }, new() { Key = "RESTED", Count = 2 }],
+            noteConditions: [new() { Key = "4", Count = 2 }]), TestServer, 200).NoteUsage;
+
+        Assert.Equal((20, 5, 25), (usage.Completed, usage.WithNote, usage.Percent));
+        Assert.Equal(["운동 후", "커피", "잠 부족", "긴장", "식사 후", "편히 쉰 뒤"], usage.Tags.Select(t => t.Label));
+        Assert.Equal([0, 3, 0, 0, 0, 2], usage.Tags.Select(t => t.Count));
+        Assert.Equal(["아주 나쁨", "나쁨", "보통", "좋음", "아주 좋음"], usage.Conditions.Select(c => c.Label));
+        Assert.Equal([0, 0, 0, 2, 0], usage.Conditions.Select(c => c.Count));
+    }
+
+    [Fact]
+    public void 분석_완료가_없으면_메모_비율은_없음()
+    {
+        Assert.Null(AdminService.ToResponse(1, Snap(new()), TestServer, 200).NoteUsage.Percent);
+    }
+
+    [Fact]
+    public void 최근_측정에_메모를_화면_이름으로_보여_주고_지운_측정은_숨긴다()
+    {
+        var row = Recent(MeasurementStatuses.Completed);
+        row.ContextTags = ["TENSE", "CAFFEINE"]; row.ConditionScore = 2;
+        var item = AdminService.DescribeRecent(row);
+        Assert.Equal(["커피", "긴장"], item.NoteTags);   // 화면 순서
+        Assert.Equal("나쁨", item.NoteCondition);
+
+        var deleted = Recent(MeasurementStatuses.Completed, deleted: true);
+        deleted.ContextTags = ["CAFFEINE"]; deleted.ConditionScore = 4;
+        var hidden = AdminService.DescribeRecent(deleted);
+        Assert.Empty(hidden.NoteTags);
+        Assert.Null(hidden.NoteCondition);
+        // DB에서 읽을 때부터 비운다
+        Assert.Contains("CASE WHEN m.deleted THEN ARRAY[]::varchar[] ELSE m.context_tags END AS context_tags",
+            TestHelpers.ReadBackendFile("WaveEye.Api/Repositories/OpsOverviewRepository.cs"));
+    }
 
     // ── 관리자 목록 ──────────────────────────────────────────
 

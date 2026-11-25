@@ -20,7 +20,19 @@ public record OpsOverviewResponse(
     OpsVideos Videos,
     IReadOnlyList<OpsAnalysisMode> Modes,    // 분석 방식별: 항상 [휴대폰 분석, 서버 분석] 2줄
     OpsAiReport AiReport,
-    IReadOnlyList<OpsRecentMeasurement> Recent);
+    IReadOnlyList<OpsRecentMeasurement> Recent,
+    OpsNoteUsage NoteUsage);
+
+/// <summary>
+/// 측정 메모 사용량(2026-11-25): 팀이 태그·컨디션을 잘 남기고 있는지(AI 해설 패턴용 기록이 쌓이는지) 보는 칸.
+/// 기간 안 분석이 끝난 측정(지운 측정 제외) 기준. 태그·컨디션은 항상 전체 목록(0건 포함)을 화면 순서로 준다.
+/// </summary>
+public record OpsNoteUsage(
+    int Completed, int WithNote, int? Percent,
+    IReadOnlyList<OpsNoteCount> Tags,         // 6개 태그(운동 후 → 편히 쉰 뒤)
+    IReadOnlyList<OpsNoteCount> Conditions);  // 컨디션 5단계(1 아주 나쁨 → 5 아주 좋음)
+
+public record OpsNoteCount(string Key, string Label, int Count);
 
 /// <summary>
 /// 지금 응답하고 있는 서버 프로그램. 병합했는데 배포가 안 된 것을 알아채려고 보여 준다.
@@ -75,7 +87,9 @@ public record OpsRecentMeasurement(
     int HrValid, int HrTotal,
     int RrValid, int RrTotal,
     int? Fps,
-    int? ProcessingMs);      // 계산 시간: 휴대폰 분석 = 휴대폰 계산, 서버 분석 = 분석 서버
+    int? ProcessingMs,       // 계산 시간: 휴대폰 분석 = 휴대폰 계산, 서버 분석 = 분석 서버
+    IReadOnlyList<string> NoteTags,   // 측정 메모 태그(화면 이름). 없거나 지운 측정이면 빈 목록
+    string? NoteCondition);           // 측정 메모 컨디션(화면 이름). 없으면 null
 
 /// <summary>분석 방식별 집계. 휴대폰 분석은 분석 서버를 거치지 않는다.</summary>
 public record OpsAnalysisMode(
