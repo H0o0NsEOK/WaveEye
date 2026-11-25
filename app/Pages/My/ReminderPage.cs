@@ -19,6 +19,10 @@ public sealed class ReminderPage : WePage
     readonly ActionButton save = new("저장하기");
     readonly Grid root;
     readonly ReminderSettings saved;   // 이 화면을 열 때의 저장값(바뀌었는지 비교용)
+    // 잊지 않게 알림(2026-11-25): 측정 알림을 꺼 둔 동안 3일 넘게 앱을 쓰지 않으면 알려 준다. 측정 알림과 함께 [저장하기]로 저장
+    readonly Switch nudge = new() { OnColor = C.Teal, ThumbColor = Colors.White, VerticalOptions = LayoutOptions.Center };
+    readonly Label nudgeNote = Ui.Text("", 12, C.Body, false, 1.45);
+    readonly bool nudgeSaved;
     View? sheetOverlay;
     int hour, minute, days;
     ReminderAlert alert;
@@ -73,10 +77,21 @@ public sealed class ReminderPage : WePage
             Ui.Text("알림 방식", 13, C.Body, true), Ui.Gap(10), alertGrid, Ui.Gap(10), alertDescription,
             Ui.Gap(12), Ui.ArrowLink("이 방식으로 알림 미리 받아 보기", () => _ = PreviewAsync()));
 
+        // ── 잊지 않게 알림
+        nudgeSaved = InactivityReminder.IsEnabled;
+        nudge.IsToggled = nudgeSaved;
+        nudge.Toggled += (_, _) => Refresh();
+        var nudgeRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 14 };
+        var nudgeText = Ui.V(3, Ui.Text("잊지 않게 알림", 16, C.Ink, true), nudgeNote);
+        nudgeText.VerticalOptions = LayoutOptions.Center;
+        nudgeRow.Add(nudgeText, 0, 0);
+        nudgeRow.Add(nudge, 1, 0);
+
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Card(toggleRow, C.Surface, C.Line, 20, new Thickness(18, 16)),
             Ui.Gap(14), Ui.Card(detail, C.Surface, C.Line, 20, new Thickness(18, 16)),
             Ui.Gap(14), Ui.Card(Ui.H(8, Icons.Get("calendar", 18, C.Teal), nextLabel), C.Mint, Colors.Transparent, 16, new Thickness(16, 12)),
+            Ui.Gap(14), Ui.Card(nudgeRow, C.Surface, C.Line, 20, new Thickness(18, 16)),
             Ui.Gap(14),
             Ui.Caption("알림은 이 휴대폰에만 예약돼요. 휴대폰이 무음·진동 모드이면 그 설정이 먼저 적용돼요. 알림을 누르면 바로 측정 준비 화면으로 가요."));
 
@@ -117,7 +132,13 @@ public sealed class ReminderPage : WePage
         else if (s.NextTrigger(DateTime.Now) is { } next)
             nextLabel.Text = $"다음 알림 · {next:M월 d일}({ReminderSettings.DayName(next.DayOfWeek)}) {ReminderSettings.FormatTime(next.Hour, next.Minute)}";
         else nextLabel.Text = "알림 받을 요일을 하나 이상 골라 주세요";
+
+        nudgeNote.Text = !nudge.IsToggled ? "꺼져 있어요"
+            : s.Enabled ? "측정 알림이 켜져 있는 동안은 보내지 않아요"
+            : "3일 넘게 앱을 쓰지 않으면 저녁 8시에 한 번, 7일째 한 번 더 알려 드려요";
     }
+
+    bool Changed => Current != saved || nudge.IsToggled != nudgeSaved;
 
     View DayChip(DayOfWeek day, bool on)
     {
@@ -179,7 +200,7 @@ public sealed class ReminderPage : WePage
         leaving = true;
         try
         {
-            if (Current == saved) { await Nav.Pop(); return; }
+            if (!Changed) { await Nav.Pop(); return; }
             const string Save = "변경 사항 저장", Discard = "저장하지 않고 나가기";
             var choice = await Dialog.ChooseOrDismissAsync(this, "변경 사항이 저장되지 않았어요",
                 "바꾼 알림 설정을 저장할까요?\n저장하지 않고 나가면 이전 설정이 그대로 유지돼요.", Save, Discard);
@@ -221,12 +242,16 @@ public sealed class ReminderPage : WePage
         try
         {
             // 켤 때만 알림 권한을 묻는다(안드로이드 13 이상). 거절해도 설정은 저장하고, 설정 화면으로 안내한다.
-            if (s.Enabled && !await MeasureReminder.EnsurePermissionAsync()) await AskOpenSettingsAsync();
+            bool nudgeTurnedOn = nudge.IsToggled && !nudgeSaved && !s.Enabled;
+            if ((s.Enabled || nudgeTurnedOn) && !await MeasureReminder.EnsurePermissionAsync()) await AskOpenSettingsAsync();
+            InactivityReminder.SetEnabled(nudge.IsToggled);   // 측정 알림 저장(Save)이 잊지 않게 알림도 다시 예약하므로 먼저 적는다
             var next = MeasureReminder.Save(s);
-            await Notify(s.Enabled ? "측정 알림을 저장했어요" : "측정 알림을 껐어요",
+            string nudgeLine = !s.Enabled && nudge.IsToggled ? "\n3일 넘게 앱을 쓰지 않으면 잊지 않게 알려 드릴게요." : "";
+            string title = s.Enabled ? "측정 알림을 저장했어요" : saved.Enabled ? "측정 알림을 껐어요" : "알림 설정을 저장했어요";
+            await Notify(title,
                 next is { } n
                     ? $"{s.DaysText} {s.TimeText}에 {ReminderSettings.AlertName(s.Alert)}(으)로 알려 드릴게요.\n다음 알림은 {n:M월 d일}({ReminderSettings.DayName(n.DayOfWeek)}) {ReminderSettings.FormatTime(n.Hour, n.Minute)}이에요."
-                    : "언제든 다시 켤 수 있어요.");
+                    : "측정 알림은 언제든 다시 켤 수 있어요." + nudgeLine);
             await Nav.Pop();
         }
         catch (Exception ex)

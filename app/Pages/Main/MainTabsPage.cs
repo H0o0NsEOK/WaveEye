@@ -98,6 +98,7 @@ public sealed class MainTabsPage : WePage
         Instance = this;
         onScreen = true;
         HandleReminderTap();   // 측정 알림을 눌러 앱이 열렸으면 바로 측정 준비로
+        InactivityReminder.MarkUsed(AppServices.Auth.IsSignedIn);   // 로그인 직후에도 잊지 않게 알림을 바로 예약(앱을 다시 열 때까지 기다리지 않게)
         // 기록 상세 등에서 뒤로 돌아왔을 때 달력이 오늘로 튀지 않고 고른 날짜를 그대로 보여 준다(2026-11-25).
         // 처음 열 때는 고른 날짜가 없으므로 예전처럼 오늘(또는 가장 최근 기록 날)
         RefreshCurrent(keepDay: true);   // 가지고 있는 목록으로 먼저 그리고
