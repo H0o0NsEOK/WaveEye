@@ -99,6 +99,55 @@ public sealed class NoteEditor : ContentView
         RenderFeedback();
     }
 
+    /// <summary>
+    /// 저장된 측정 메모를 보기만 하는 카드(저장 완료 화면, 2026-11-25). 고칠 수 없고, 메모가 없으면 null.
+    /// 고른 상황은 배지로, 컨디션은 오른쪽 위 배지로 보여 준다.
+    /// </summary>
+    public static View? Summary(MeasurementRecord r)
+    {
+        if (!r.HasNote) return null;
+        var head = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 8 };
+        head.Add(Ui.H(8, Icons.Get("bookmark-check", 20, C.Teal), Ui.Text("오늘의 상태", 15, C.Ink, true)), 0, 0);
+        if (r.Condition is { } cond and >= MeasurementNote.ConditionMin and <= MeasurementNote.ConditionMax)
+        {
+            var badge = Ui.Badge($"컨디션 {MeasurementNote.ConditionLabel(cond)}", C.Teal, C.Mint);
+            badge.VerticalOptions = LayoutOptions.Center;
+            head.Add(badge, 1, 0);
+        }
+
+        var stack = Ui.V(0, head);
+        var tags = MeasurementNote.Normalize(r.Tags);
+        if (tags.Count > 0)
+        {
+            var flow = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, Direction = Microsoft.Maui.Layouts.FlexDirection.Row };
+            foreach (var code in tags)
+            {
+                var chip = new Border
+                {
+                    BackgroundColor = C.Bg, Stroke = C.Line, StrokeThickness = 1, Padding = new Thickness(12, 6),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
+                    Content = Ui.Text(MeasurementNote.TagLabel(code), 13, C.Ink),
+                };
+                flow.Children.Add(chip);
+            }
+            stack.Add(Ui.Gap(12));
+            stack.Add(flow);
+        }
+        else
+        {
+            stack.Add(Ui.Gap(8));
+            stack.Add(Ui.Text("고른 상황은 없어요", 12, C.Body));
+        }
+        stack.Add(Ui.Gap(4));
+        stack.Add(Ui.Caption("측정 결과 화면에서 고른 내용이에요. 기록 상세에서 고칠 수 있어요."));
+        var card = Ui.Card(stack, C.Surface, C.Line, 20, new Thickness(18, 16, 18, 14));
+        SemanticProperties.SetDescription(card, "오늘의 상태: "
+            + string.Join(", ", tags.Select(MeasurementNote.TagLabel))
+            + (r.Condition is { } c2 and >= 1 and <= 5 ? $", 컨디션 {MeasurementNote.ConditionLabel(c2)}" : ""));
+        return card;
+    }
+
     /// <summary>처음 값과 다른지(기록 상세: 바꾼 게 있을 때만 [메모 저장]을 켠다)</summary>
     public bool DiffersFrom(MeasurementRecord r) =>
         !SelectedTags.SequenceEqual(MeasurementNote.Normalize(r.Tags)) || condition != r.Condition;
