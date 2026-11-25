@@ -59,6 +59,11 @@ CFG = {
     # 4TU 움직임 영상 3개 평균 21.2 -> 12.3 (P1M1 8.9->4.1, P1M3 21.4->4.2), 나머지 10개 영상은 변화 없음(얼굴이 안 움직이면 박스를 안 건드림).
     # 한계: P1M2(고개 돌림 등)는 33 -> 28 로 거의 그대로. 가슴 박스(호흡)는 처음 박스를 그대로 쓴다.
     "retrack": {"every_frames": 30, "dead": 0.15},
+    # 심박 신호: POS 신호와 초록 채널 신호를 각각 대역통과·표준화해 더한다 (표시 심박 계산에만 사용, 파형·박동 카운터는 POS 그대로).
+    # 어두운 피부에서 POS 는 빨강·파랑의 잡음을 키우고, 초록 채널만 쓰면 움직임·조명 변화에 약하다. 둘을 더하면 양쪽 장점을 가져온다.
+    # 4TU 21개 영상 평균 10.52 -> 5.96 (P1 7.34->4.26, P2 11.36->6.03, P3 16.68->9.61), 선택에 쓰지 않은 8개 영상 10.85 -> 7.83,
+    # UBFC 6명 3.67 -> 3.74 (사실상 같음). 한계: 아주 어두운 조명(P3LC1 5.2럭스+어두운 피부 18.9 -> 25.2), 큰 움직임(P1M3). False 면 기존 POS.
+    "hr_fuse_green": True,
     "hr": {"band": [0.7, 3.0], "bpm_range": [40, 180], "peak_width": 0.15, "peak_ratio_min": 0.25},
     # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래 기본값은 앱 C# 설정과 같은 값: 대역 0.12~0.5Hz, 8~28, peak_weight 1.0)
     "rr": {"band": [0.12, 0.5], "bpm_range": [8, 28], "peak_width": 0.05, "peak_ratio_min": 0.25, "peak_weight": 1.0},
@@ -428,6 +433,18 @@ class StreamEngine:
         fps = (n - 1) / max(T[-1] - T[i0], 1e-6)
         return i0, fps
 
+    def _fuse_green(self, bvp, face, fps):
+        """POS 신호(bvp)와 얼굴 평균 초록 채널을 각각 대역통과·표준화해 더한다."""
+        lo, hi = self.cfg["hr"]["band"]
+        n = face.shape[0]
+        g = face.reshape(n, -1, 3).mean(axis=1)[:, 1]
+        g = g / max(float(g.mean()), 1e-9) - 1.0
+        b, a = butter(3, [lo / (fps / 2), hi / (fps / 2)], btype="band")
+        def z(x):
+            x = filtfilt(b, a, np.asarray(x, dtype=np.float64))
+            return (x - x.mean()) / max(float(x.std()), 1e-9)
+        return z(bvp) + z(g)
+
     def _estimate_hr(self):
         w = self._window(self.cfg["hr_win_sec"])
         if w is None:
@@ -435,6 +452,8 @@ class StreamEngine:
         i0, fps = w
         face = np.asarray(list(self.FACE)[i0:], dtype=np.float32)
         bvp = self._pos(face, fps)
+        if self.cfg.get("hr_fuse_green"):
+            bvp = self._fuse_green(bvp, face, fps)
         bpm, ratio = self._est(bvp, fps, self.cfg["hr"])
         pick = self.cfg.get("hr_pick")
         if pick and bpm is not None and np.isfinite(bpm):
