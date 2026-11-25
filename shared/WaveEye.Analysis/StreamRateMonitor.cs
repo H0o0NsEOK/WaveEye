@@ -41,8 +41,11 @@ public sealed record StreamOptions(
 {
     public static StreamOptions Default { get; } = new();
 
-    /// <summary>호흡 창(초): 첫 값 13초(팀 결정 2026-11-19) → 15 → 20 → 30. 그때까지 찍은 시간 안에서 가장 긴 창을 쓴다</summary>
-    public double[] RrWinsSec { get; init; } = [13.0, 15.0, 20.0, 30.0];
+    /// <summary>
+    /// 호흡 창(초): 첫 값 13초(팀 결정 2026-11-19) → 15 → 20 → 25 → 30. 그때까지 찍은 시간 안에서 가장 긴 창을 쓴다.
+    /// 25초 창은 재홍 2026-11-25 stream.py 09088ee: 25초 시점에 20초 창을 5초 밀어 쓰는 것보다 오차가 작음(VRWi 7명 1.46 → 0.93회/분).
+    /// </summary>
+    public double[] RrWinsSec { get; init; } = [13.0, 15.0, 20.0, 25.0, 30.0];
 
     public double RrFirstSec => RrWinsSec[0];
 
