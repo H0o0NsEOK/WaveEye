@@ -75,8 +75,8 @@
           <div class="tile"><p class="tile-label">측정 전체</p><p id="t-total" class="tile-value"></p></div>
           <div class="tile"><p class="tile-label">분석 완료</p><p id="t-completed" class="tile-value"></p></div>
           <div class="tile"><p class="tile-label">분석 실패</p><p id="t-failed" class="tile-value"></p></div>
-          <div class="tile"><p class="tile-label">분석 중 · 대기</p><p id="t-progress" class="tile-value"></p></div>
           <div class="tile"><p class="tile-label">측정한 사람</p><p id="t-users" class="tile-value"></p></div>
+          <div class="tile"><p class="tile-label">메모를 남긴 측정</p><p id="t-note" class="tile-value"></p></div>
         </div>
         <p id="summary-extra" class="muted small"></p>
       </section>
@@ -90,30 +90,38 @@
         <div class="table-wrap">
           <table class="wide recent">
             <thead><tr>
-              <th>측정 시각</th><th>상태</th><th>방식</th><th>기기</th><th>앱</th>
+              <th>측정 시각</th><th>상태</th><th>기기</th><th>앱</th>
               <th class="num"><span class="swatch hr" aria-hidden="true"></span>심박</th>
               <th class="num"><span class="swatch rr" aria-hidden="true"></span>호흡</th>
-              <th class="num">유효 구간</th><th class="num">계산 시간</th>
+              <th class="num">유효 구간</th><th>측정 메모</th><th class="num">계산 시간</th>
             </tr></thead>
             <tbody id="recent-rows"></tbody>
           </table>
         </div>
-        <p class="muted small">유효 구간은 심박·호흡 각각 구간 3개 중 값이 나온 개수입니다. 사용자가 지운 측정은 값을 숨깁니다.</p>
+        <p class="muted small">유효 구간은 심박·호흡 각각 구간 3개 중 값이 나온 개수입니다. 사용자가 지운 측정은 값과 메모를 숨깁니다.</p>
       </section>
 
-      <!-- 분석 방식별 -->
-      <section class="card" aria-labelledby="h-mode">
-        <h2 id="h-mode">분석 방식별</h2>
-        <div class="table-wrap">
-          <table class="wide">
-            <thead><tr>
-              <th>방식</th><th class="num">측정</th><th class="num">완료</th><th class="num">실패</th>
-              <th class="num">심박 유효</th><th class="num">호흡 유효</th><th class="num">평균 처리 시간</th>
-            </tr></thead>
-            <tbody id="mode-rows"></tbody>
-          </table>
+      <!-- 측정 메모 사용량 -->
+      <section class="card" aria-labelledby="h-note">
+        <h2 id="h-note">측정 메모</h2>
+        <p class="muted small">기록에 남아 있는(지우지 않은) 분석 완료 측정 중 상황·컨디션을 남긴 측정입니다. AI 해설의 상황·컨디션 패턴은 같은 태그 측정이 3번 이상 쌓여야 나옵니다.</p>
+        <div class="meters">
+          <div class="meter-row">
+            <p class="meter-name">메모를 남긴 측정</p>
+            <div class="meter"><span id="m-note"></span></div>
+            <p id="v-note" class="meter-value"></p>
+          </div>
         </div>
-        <p class="muted small">휴대폰 분석(메인)은 휴대폰이 직접 계산하고 결과만 보냅니다(영상 없음). 처리 시간은 휴대폰 분석이면 휴대폰이 계산한 시간, 서버 분석이면 분석 서버가 영상을 분석한 시간입니다.</p>
+        <div class="two note-counts">
+          <div>
+            <h3>상황 태그</h3>
+            <div id="note-tags" class="count-list"></div>
+          </div>
+          <div>
+            <h3>컨디션</h3>
+            <div id="note-conditions" class="count-list"></div>
+          </div>
+        </div>
       </section>
 
       <!-- 값이 나온 비율 -->

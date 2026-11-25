@@ -27,6 +27,17 @@ public static class MeasurementNoteRules
         _ => code,
     };
 
+    /// <summary>컨디션 값 → 앱 화면 이름(운영 현황 표시용, 앱 MeasurementNote.ConditionLabel과 같음)</summary>
+    public static string ConditionLabel(int condition) => condition switch
+    {
+        1 => "아주 나쁨",
+        2 => "나쁨",
+        3 => "보통",
+        4 => "좋음",
+        5 => "아주 좋음",
+        _ => condition.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
+
     /// <summary>컨디션: 1 아주 나쁨 · 2 나쁨 · 3 보통 · 4 좋음 · 5 아주 좋음</summary>
     public const int ConditionMin = 1, ConditionMax = 5;
 

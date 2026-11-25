@@ -276,6 +276,30 @@
 
   const oneDecimal = (value) => (value === null || value === undefined ? '-' : value.toFixed(1));
 
+  // 최근 측정의 메모 칸: "커피 · 긴장 / 좋음", 없으면 "-"
+  function noteText(item) {
+    const parts = [];
+    if (item.noteTags && item.noteTags.length > 0) parts.push(item.noteTags.join(' · '));
+    if (item.noteCondition) parts.push(`컨디션 ${item.noteCondition}`);
+    return parts.length > 0 ? parts.join(' / ') : '-';
+  }
+
+  // 태그·컨디션별 개수: 이름 + 가는 막대 + 건수(가장 많은 것을 100%로)
+  function renderCounts(id, rows) {
+    const host = $(id);
+    host.replaceChildren();
+    const max = Math.max(1, ...rows.map((r) => r.count));
+    for (const r of rows) {
+      const line = element('div', 'count-row');
+      const bar = element('div', 'meter');
+      const fill = element('span');
+      fill.style.width = `${Math.round((100 * r.count) / max)}%`;
+      bar.append(fill);
+      line.append(element('span', 'count-name', r.label), bar, element('span', 'count-value', `${r.count}건`));
+      host.append(line);
+    }
+  }
+
   function segmentText(item) {
     if (item.hrTotal + item.rrTotal === 0) return '-';
     return `심박 ${item.hrValid}/${item.hrTotal} · 호흡 ${item.rrValid}/${item.rrTotal}`;
@@ -314,16 +338,24 @@
       row.append(
         element('td', '', dateTime(item.measuredAt)),
         stateCell(item),
-        element('td', '', item.modeLabel),
         element('td', '', item.device),
         element('td', '', item.appVersion || '-'),
         element('td', 'num', oneDecimal(item.hr)),
         element('td', 'num', oneDecimal(item.rr)),
         element('td', 'num', segmentText(item)),
+        element('td', 'memo', noteText(item)),
         element('td', 'num', seconds(item.processingMs)),
       );
       return row;
     }), 9, '이 기간에 측정이 없습니다');
+
+    // 측정 메모 사용량
+    const note = data.noteUsage;
+    setTile('t-note', note.withNote, '건');
+    if (note.percent !== null) $('t-note').append(element('span', 'unit', ` (${note.percent}%)`));
+    setMeter('note', note.withNote, note.completed, '건', '기록에 남은 측정 ');   // 사용자가 지운 측정은 빼고 센다(위 '분석 완료' 타일과 다를 수 있음)
+    renderCounts('note-tags', note.tags);
+    renderCounts('note-conditions', note.conditions);
     newestSeen = Math.max(newestSeen ?? 0, 0, ...times);
 
     // AI 리포트 해설
@@ -347,26 +379,11 @@
     setTile('t-total', summary.total, '건');
     setTile('t-completed', summary.completed, '건');
     setTile('t-failed', summary.failed, '건');
-    setTile('t-progress', summary.analyzing + summary.waiting, '건');
     setTile('t-users', summary.users, '명');
     $('summary-extra').textContent =
       `결과 저장 전 ${summary.resultNotSaved}건 · ` +
       `분석이 끝나기 전에 사용자가 지운 측정 ${summary.removedEarly}건 (실패로 세지 않습니다)`;
-
-    // 분석 방식별 (항상 휴대폰 분석, 서버 분석 두 줄)
-    fillRows('mode-rows', data.modes.map((item) => {
-      const row = element('tr');
-      row.append(
-        element('td', '', item.label),
-        element('td', 'num', `${item.total}건`),
-        element('td', 'num', `${item.completed}건`),
-        element('td', 'num', `${item.failed}건`),
-        element('td', 'num', percent(item.hrValidPercent)),
-        element('td', 'num', percent(item.rrValidPercent)),
-        element('td', 'num', seconds(item.avgProcessingMs)),
-      );
-      return row;
-    }), 7, '이 기간에 측정이 없습니다');
+    // 서버 분석(예비)의 분석 방식별·분석 중·대기는 화면에서 뺐다(2026-11-25 사용자 결정, API 응답에는 남아 있음)
 
     // 값이 나온 비율
     setMeter('hr-measured', summary.hrMeasured, summary.completed, '건', '분석 완료 ');

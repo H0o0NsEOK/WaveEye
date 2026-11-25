@@ -187,6 +187,66 @@ public static class ResultShareCard
         // 안내 + 출처(작게)
         Text(c, "카메라로 측정한 웰니스용 추정값이며, 의료 진단이나 치료 판단에 사용할 수 없어요.", Pad, p.FootY, Inner, 34, FontFoot, C.Body, false);
         Text(c, "WaveEye · 카메라로 만나는 나의 리듬", Pad, p.FootY + 36, Inner, 18, 12, C.Teal, true);
+        y = 122;
+        float gap = 10, cw = (W - Pad * 2 - gap) / 2, ch = 138;
+        Metric(c, Pad, y, cw, ch, true, r);
+        Metric(c, Pad + cw + gap, y, cw, ch, false, r);
+
+        // 나의 평소와 비교. 측정 메모(상황·컨디션)가 있으면 비교 칸을 조금 줄이고 그 아래에 "오늘의 상태" 칸을 넣는다(2026-11-25)
+        if (r.HasNote)
+        {
+            Compare(c, Pad, 268, W - Pad * 2, 60, r);
+            Note(c, Pad, 336, W - Pad * 2, 52, r);
+        }
+        else
+        {
+            Compare(c, Pad, 272, W - Pad * 2, 68, r);
+            Wave(c, 352);
+        }
+
+        // 안내 + 출처
+        y = 396;
+        Text(c, "카메라로 측정한 웰니스용 추정값이며, 의료 진단이나 치료 판단에 사용할 수 없어요.", Pad, y, W - Pad * 2, 30, 10, C.Body, false);
+        Text(c, "WaveEye · 카메라로 만나는 나의 리듬", Pad, y + 30, W - Pad * 2, 16, 10, C.Teal, true);
+    }
+
+    /// <summary>신호 장식(측정 화면의 파형 느낌, 실제 신호는 아님). 메모가 없을 때 빈자리를 채운다</summary>
+    static void Wave(ICanvas c, float y)
+    {
+        var wave = new PathF();
+        for (int i = 0; i <= 80; i++)
+        {
+            float x = Pad + i * (W - Pad * 2) / 80f;
+            float amp = i % 9 == 0 ? 11f : 8.5f;
+            float wy = y + 16 - amp * MathF.Sin(i * 0.6f);
+            if (i == 0) wave.MoveTo(x, wy); else wave.LineTo(x, wy);
+        }
+        c.StrokeColor = C.HrLine;
+        c.StrokeSize = 2.2f;
+        c.StrokeLineCap = LineCap.Round;
+        c.StrokeLineJoin = LineJoin.Round;
+        c.DrawPath(wave);
+    }
+
+    /// <summary>"오늘의 상태": 왼쪽 위 제목, 오른쪽 위 컨디션 배지, 아래 줄에 고른 상황(저장된 측정 메모 그대로)</summary>
+    static void Note(ICanvas c, float x, float y, float w, float h, MeasurementRecord r)
+    {
+        Card(c, x, y, w, h, 16, Colors.White, C.Line);
+        Icon(c, "bookmark-check", x + 14, y + 10, 16, C.Teal);
+        Text(c, "오늘의 상태", x + 36, y + 7, 120, 22, 12, C.Ink, true, va: VerticalAlignment.Center);
+
+        if (r.Condition is { } cond and >= WaveEye.Analysis.MeasurementNote.ConditionMin and <= WaveEye.Analysis.MeasurementNote.ConditionMax)
+        {
+            string badge = $"컨디션 {WaveEye.Analysis.MeasurementNote.ConditionLabel(cond)}";
+            float bw = badge.Length * 9.6f + 16;
+            c.FillColor = C.Mint;
+            c.FillRoundedRectangle(x + w - 12 - bw, y + 8, bw, 20, 10);
+            Text(c, badge, x + w - 12 - bw, y + 8, bw, 20, 10, C.Teal, true, HorizontalAlignment.Center, VerticalAlignment.Center);
+        }
+
+        var tags = WaveEye.Analysis.MeasurementNote.Normalize(r.Tags).Select(WaveEye.Analysis.MeasurementNote.TagLabel).ToList();
+        Text(c, tags.Count > 0 ? "상황 · " + string.Join(" · ", tags) : "상황 · 고르지 않음",
+             x + 14, y + 31, w - 28, 16, 10.5f, tags.Count > 0 ? C.Ink : C.Body, false);
     }
 
     static void Metric(ICanvas c, float x, float y, float w, float h, bool heart, MeasurementRecord r)
