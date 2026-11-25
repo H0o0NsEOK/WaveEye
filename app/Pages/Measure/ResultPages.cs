@@ -6,6 +6,7 @@ public sealed class ResultPage : WePage
     readonly MeasurementRecord record;
     readonly ActionButton save = new("결과 저장하기");
     readonly ContentView context = new();
+    readonly NoteEditor note;   // 지금 상황·컨디션(선택, 2026-11-25)
     bool saved, refreshed;
 
     /// <summary>나의 평소와 비교 카드(간격까지 한 상자에 넣어 카드가 없으면 상자째 비운다)</summary>
@@ -43,10 +44,15 @@ public sealed class ResultPage : WePage
         if (record.HasSegmentCounts) { stabilityNotes.Add(Ui.Gap(10)); stabilityNotes.Add(Widgets.StabilityCaption()); }
         RenderContext();
 
+        // 심박·호흡 바로 아래에 측정 메모(상황·컨디션). [결과 저장하기]를 누를 때 함께 저장한다
+        note = new NoteEditor(record, "지금 상태를 남겨 보세요");
+
+        // 제목 부분 간격을 줄여(8·8·14·14 → 4·4·6·10) 메모 칸이 첫 화면에 더 보이게(2026-11-25)
         var content = Ui.V(0,
-            Ui.Gap(8), Ui.Eyebrow("03 / 측정 완료"), Ui.Gap(8), Ui.Title("오늘의 리듬을 확인해 보세요", 24), Ui.Gap(14),
-            Ui.Text(Widgets.DateLong(record.MeasuredAt), 14, C.Body), Ui.Gap(14),
-            Widgets.MetricPair(record, true, "BPM", "품질 양호", showStability: true), stabilityNotes, context, Ui.Gap(16),
+            Ui.Gap(4), Ui.Eyebrow("03 / 측정 완료"), Ui.Gap(4), Ui.Title("오늘의 리듬을 확인해 보세요", 22), Ui.Gap(6),
+            Ui.Text(Widgets.DateLong(record.MeasuredAt), 13, C.Body), Ui.Gap(10),
+            Widgets.MetricPair(record, true, "BPM", "품질 양호", showStability: true), Ui.Gap(12), note,
+            stabilityNotes, context, Ui.Gap(16),
             signal, Ui.Gap(18),
             Ui.Body("이 결과는 카메라 기반 웰니스 추정값이에요. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
@@ -62,6 +68,7 @@ public sealed class ResultPage : WePage
         {
             await AppServices.Records.SaveAsync(AppServices.UserEmail, record);
             saved = true;
+            await SaveNoteAsync();
             await Nav.Replace(new SavedPage(record));
         }
         catch (Exception ex)
@@ -70,6 +77,24 @@ public sealed class ResultPage : WePage
             save.Enabled = true;
             // 핵심 측정 플로우: 저장 실패 시 결과를 유지하고 재시도
             await Notify("저장하지 못했어요", "측정 결과는 그대로 있어요. 잠시 후 다시 저장해 주세요.");
+        }
+    }
+
+    /// <summary>
+    /// 고른 메모가 있으면 저장(PUT /measurements/{id}/note). 측정 결과는 이미 저장돼 있으므로 메모 저장에 실패해도
+    /// 저장 흐름은 막지 않고 알려만 준다(기록 상세에서 다시 남길 수 있음).
+    /// </summary>
+    async Task SaveNoteAsync()
+    {
+        if (!note.HasSelection) return;
+        try
+        {
+            await AppServices.Records.SaveNoteAsync(AppServices.UserEmail, record, note.SelectedTags, note.Condition);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"note save failed: {(ex as ApiException)?.Code ?? ex.GetType().Name}");
+            await Notify("메모를 저장하지 못했어요", "측정 결과는 저장됐어요. 상황·컨디션은 기록 상세에서 다시 남길 수 있어요.");
         }
     }
 
