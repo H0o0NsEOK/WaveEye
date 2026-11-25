@@ -7,7 +7,10 @@ public sealed class RecordDetailPage : WePage
     readonly ContentView metrics = new();
     readonly ContentView stabilityNotes = new();
     readonly ContentView quality = new();
-    bool countsRequested;
+    readonly NoteEditor note;                                   // 측정 메모(상황·컨디션) 고치기, 2026-11-25
+    readonly ActionButton saveNote = new("메모 저장", true, null, 40);
+    readonly Label noteStatus = Ui.Text("", 12, C.Body, false, 1.35);
+    bool countsRequested, savingNote;
 
     public RecordDetailPage(MeasurementRecord record)
     {
@@ -19,9 +22,22 @@ public sealed class RecordDetailPage : WePage
         var signal = Ui.Card(Ui.V(14, Ui.Text("측정 구간 신호", 15, C.Ink, true), signalRow), C.Surface, C.Line, 24, new Thickness(20, 18));
 
         RenderMetrics();
+
+        // 측정 메모: 지난 기록에서도 상황·컨디션을 고르고 [메모 저장]으로 덮어쓴다(바꾼 게 있을 때만 버튼이 켜짐)
+        var noteFooter = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
+        noteStatus.VerticalOptions = LayoutOptions.Center;
+        saveNote.WidthRequest = 120;
+        saveNote.Enabled = false;
+        saveNote.OnClick(() => _ = SaveNoteAsync());
+        noteFooter.Add(noteStatus, 0, 0);
+        noteFooter.Add(saveNote, 1, 0);
+        note = new NoteEditor(record, "측정 메모", noteFooter);
+        note.Changed += UpdateNoteState;
+        UpdateNoteState();
+
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Text($"{record.MeasuredAt:yyyy.MM.dd} · {record.MeasuredAt:HH:mm}", 16, C.Ink, true), Ui.Gap(14),
-            metrics, stabilityNotes,
+            metrics, Ui.Gap(12), note, stabilityNotes,
             quality, Ui.Gap(12), signal, Ui.Gap(16),
             Ui.Body("의료 진단이 아닌 카메라 기반 추정 기록입니다. 의료적 진단이나 치료 판단에 사용할 수 없어요."));
 
@@ -30,8 +46,75 @@ public sealed class RecordDetailPage : WePage
             Ui.Columns(10,
                 new ActionButton("삭제").AsDanger().OnClick(() => _ = DeleteAsync()),
                 new ActionButton("추이 분석 보기").OnClick(() => _ = Nav.Push(new TrendPage()))),
-            new ActionButton("기록 목록으로 돌아가기", false).OnClick(() => _ = MainTabsPage.GoHomeAsync(MainTabsPage.TabHistory)));
-        Content = Ui.Screen(Ui.TopBar("측정 기록 상세", () => _ = Nav.Pop()), content, bottom);
+            new ActionButton("기록 목록으로 돌아가기", false).OnClick(() => _ = LeaveAsync(toHistoryTab: true)));
+        Content = Ui.Screen(Ui.TopBar("측정 기록 상세", () => _ = LeaveAsync(toHistoryTab: false)), content, bottom);
+    }
+
+    // ───────── 측정 메모 ─────────
+
+    bool NoteDirty => note.DiffersFrom(record);
+
+    void UpdateNoteState()
+    {
+        saveNote.Enabled = NoteDirty && !savingNote;
+        noteStatus.Text = NoteDirty ? "바꾼 내용이 아직 저장되지 않았어요"
+            : record.HasNote ? "저장된 메모예요" : "아직 남긴 메모가 없어요";
+        noteStatus.TextColor = NoteDirty ? C.Amber : C.Body;
+    }
+
+    /// <summary>메모 덮어쓰기(PUT /measurements/{id}/note). 모두 해제하고 저장하면 메모를 지운다.</summary>
+    async Task<bool> SaveNoteAsync()
+    {
+        if (savingNote) return false;
+        savingNote = true;
+        UpdateNoteState();
+        try
+        {
+            await AppServices.Records.SaveNoteAsync(AppServices.UserEmail, record, note.SelectedTags, note.Condition);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"note save failed: {(ex as ApiException)?.Code ?? ex.GetType().Name}");
+            await Notify("메모를 저장하지 못했어요", "인터넷 연결을 확인한 뒤 다시 시도해 주세요.");
+            return false;
+        }
+        finally
+        {
+            savingNote = false;
+            UpdateNoteState();
+            if (!NoteDirty) noteStatus.Text = record.HasNote ? "메모를 저장했어요" : "메모를 지웠어요";
+        }
+    }
+
+    bool leaving;
+
+    /// <summary>나가기 전에 저장하지 않은 메모가 있으면 [변경 사항 저장] / [저장하지 않고 나가기]를 묻는다(팝업을 뒤로 가기로 닫으면 머묾).</summary>
+    async Task LeaveAsync(bool toHistoryTab)
+    {
+        if (leaving || deleting) return;
+        leaving = true;
+        try
+        {
+            if (NoteDirty)
+            {
+                const string Save = "변경 사항 저장", Discard = "저장하지 않고 나가기";
+                var choice = await Dialog.ChooseOrDismissAsync(this, "메모가 저장되지 않았어요",
+                    "바꾼 상황·컨디션을 저장할까요?\n저장하지 않고 나가면 이전 메모가 그대로 남아요.", Save, Discard);
+                if (choice is null) return;
+                if (choice == Save && !await SaveNoteAsync()) return;
+            }
+            if (toHistoryTab) await MainTabsPage.GoHomeAsync(MainTabsPage.TabHistory);
+            else await Nav.Pop();
+        }
+        finally { leaving = false; }
+    }
+
+    protected override bool OnBackButtonPressed()
+    {
+        if (Dialog.TryDismiss(this)) return true;
+        _ = LeaveAsync(toHistoryTab: false);
+        return true;
     }
 
     bool deleting;
