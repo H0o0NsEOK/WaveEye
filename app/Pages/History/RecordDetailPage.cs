@@ -10,7 +10,9 @@ public sealed class RecordDetailPage : WePage
     readonly NoteEditor note;                                   // 측정 메모(상황·컨디션) 고치기, 2026-11-25
     readonly ActionButton saveNote = new("메모 저장", true, null, 40);
     readonly Label noteStatus = Ui.Text("", 12, C.Body, false, 1.35);
-    bool countsRequested, savingNote;
+    readonly ShareSheet share;                                   // 결과지 공유(저장 완료 화면과 같은 시트), 2026-11-25
+    Task? countsTask;                                            // 구간 결과 받아 오기(결과지 안정도 칸에 필요)
+    bool countsRequested, savingNote, sharing;
 
     public RecordDetailPage(MeasurementRecord record)
     {
@@ -47,7 +49,52 @@ public sealed class RecordDetailPage : WePage
                 new ActionButton("삭제").AsDanger().OnClick(() => _ = DeleteAsync()),
                 new ActionButton("추이 분석 보기").OnClick(() => _ = Nav.Push(new TrendPage()))),
             new ActionButton("기록 목록으로 돌아가기", false).OnClick(() => _ = LeaveAsync(toHistoryTab: true)));
-        Content = Ui.Screen(Ui.TopBar("측정 기록 상세", () => _ = LeaveAsync(toHistoryTab: false)), content, bottom);
+        // 지난 기록도 결과지 이미지를 저장·공유할 수 있게 제목줄 오른쪽에 [공유] (2026-11-25, 사용자 결정 B안)
+        var root = Ui.Screen(Ui.TopBar("측정 기록 상세", () => { if (!share!.Close()) _ = LeaveAsync(toHistoryTab: false); }, ShareButton()), content, bottom);
+        share = new ShareSheet(root, record, Notify);
+        Content = root;
+    }
+
+    // ───────── 결과지 공유 ─────────
+
+    /// <summary>제목줄 오른쪽 공유 버튼(아이콘 + "공유" 글자, 누르기 쉬운 크기)</summary>
+    View ShareButton()
+    {
+        var label = Ui.Text("공유", 14, C.Teal, true);
+        label.VerticalOptions = LayoutOptions.Center;
+        var row = Ui.H(4, Icons.Get("share", 20, C.Teal), label);
+        row.VerticalOptions = LayoutOptions.Center;
+        var button = new ContentView { HeightRequest = 44, MinimumWidthRequest = 64, Padding = new Thickness(8, 0, 4, 0), Content = row };
+        SemanticProperties.SetDescription(button, "결과지 공유");
+        Ui.OnTap(button, () => _ = OpenShareAsync());
+        return button;
+    }
+
+    /// <summary>
+    /// 결과지 시트 열기. 고친 메모가 저장 전이면 먼저 물어보고(결과지에 들어갈 "오늘의 상태"가 화면과 달라지지 않게),
+    /// 구간 결과를 아직 받는 중이면 끝날 때까지 기다린다(안정도 칸이 비지 않게).
+    /// </summary>
+    async Task OpenShareAsync()
+    {
+        if (sharing || leaving || deleting || share.IsOpen) return;
+        sharing = true;
+        try
+        {
+            if (NoteDirty)
+            {
+                const string Save = "저장하고 공유하기", Saved = "저장된 메모로 공유하기";
+                var choice = await Dialog.ChooseOrDismissAsync(this, "메모가 저장되지 않았어요",
+                    "결과지에는 저장된 메모가 들어가요.\n바꾼 상황·컨디션을 먼저 저장할까요?", Save, Saved);
+                if (choice is null) return;
+                if (choice == Save && !await SaveNoteAsync()) return;
+            }
+            if (countsTask is { IsCompleted: false })
+            {
+                try { await countsTask; } catch { /* 못 받아도 안정도 없이 그린다 */ }
+            }
+            await share.OpenAsync();
+        }
+        finally { sharing = false; }
     }
 
     // ───────── 측정 메모 ─────────
@@ -71,6 +118,7 @@ public sealed class RecordDetailPage : WePage
         try
         {
             await AppServices.Records.SaveNoteAsync(AppServices.UserEmail, record, note.SelectedTags, note.Condition);
+            share.Invalidate();   // 결과지의 "오늘의 상태"가 바뀌었으니 다음 공유 때 새로 만든다
             return true;
         }
         catch (Exception ex)
@@ -112,7 +160,7 @@ public sealed class RecordDetailPage : WePage
 
     protected override bool OnBackButtonPressed()
     {
-        if (Dialog.TryDismiss(this)) return true;
+        if (Dialog.TryDismiss(this) || share.Close()) return true;
         _ = LeaveAsync(toHistoryTab: false);
         return true;
     }
@@ -172,11 +220,18 @@ public sealed class RecordDetailPage : WePage
         // 구간 개수나 결과 안내를 아직 모르면(기록 목록에서 온 기록) 결과를 한 번 받아온다
         if (countsRequested || (record.HasSegmentCounts && record.Guide is not null) || !AppConfig.UseServer) return;
         countsRequested = true;
+        countsTask = LoadCountsAsync();
+        await countsTask;
+    }
+
+    async Task LoadCountsAsync()
+    {
         try
         {
             var result = await ApiClient.GetResultAsync(record.SessionId);
             ServerMapping.ApplyCounts(record, result);
             RenderMetrics();
+            share.Invalidate();   // 받기 전에 만든 결과지가 있으면 안정도를 넣어 새로 만든다
         }
         catch (Exception ex)
         {
