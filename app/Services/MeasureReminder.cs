@@ -134,4 +134,64 @@ public static class MeasureReminder
         status = await Permissions.RequestAsync<Permissions.PostNotifications>();
         return status == PermissionStatus.Granted;
     }
+
+    /// <summary>알림 권한이 이미 있는지(묻지 않고 확인만)</summary>
+    public static async Task<bool> HasPermissionAsync()
+    {
+        if (DeviceInfo.Platform != DevicePlatform.Android || !OperatingSystem.IsAndroidVersionAtLeast(33)) return true;
+        return await Permissions.CheckStatusAsync<Permissions.PostNotifications>() == PermissionStatus.Granted;
+    }
+}
+
+/// <summary>
+/// 잊지 않게 알림(미접속 알림, 2026-11-25): 측정 알림을 켜지 않은 사람이 3일 동안 앱을 쓰지 않으면 저녁 8시에 한 번,
+/// 7일째 한 번 더 알려 준다(회차·문구는 shared InactivityPlan, 예약은 Platforms/Android/InactivityReminderAndroid).
+/// 처음 값은 켜짐이고 마이페이지 → 측정 알림 화면에서 끌 수 있다. 서버는 쓰지 않는다.
+/// </summary>
+public static class InactivityReminder
+{
+    /// <summary>첫 결과 저장 때 "잊지 않게 알려 드릴까요?"를 이미 물었는지(한 번만 묻는다)</summary>
+    const string AskedKey = "inactivity.asked";
+
+    public static bool IsEnabled
+    {
+        get
+        {
+#if ANDROID
+            return WaveEye.Platforms.Android.InactivityReminderAndroid.IsEnabled(global::Android.App.Application.Context);
+#else
+            return false;
+#endif
+        }
+    }
+
+    public static void SetEnabled(bool enabled)
+    {
+#if ANDROID
+        WaveEye.Platforms.Android.InactivityReminderAndroid.SetEnabled(global::Android.App.Application.Context, enabled);
+#endif
+    }
+
+    /// <summary>앱을 열거나 닫을 때 부른다: 마지막 사용 시각을 적고 다음 알림을 다시 예약(로그아웃 상태면 취소).</summary>
+    public static void MarkUsed(bool signedIn)
+    {
+#if ANDROID
+        try { WaveEye.Platforms.Android.InactivityReminderAndroid.MarkUsed(global::Android.App.Application.Context, signedIn); }
+        catch (Exception ex) { AppLog.Warn($"inactivity mark failed: {ex.Message}"); }
+#endif
+    }
+
+    /// <summary>
+    /// 첫 측정 결과를 저장했을 때 한 번만 물어볼지: 안드로이드 13 이상이고, 이 알림이 켜져 있고, 측정 알림은 꺼져 있고,
+    /// 알림 권한이 아직 없을 때. (권한이 없으면 예약해도 알림이 뜨지 않는다)
+    /// </summary>
+    public static async Task<bool> ShouldAskAsync()
+    {
+        if (Preferences.Default.Get(AskedKey, false)) return false;
+        if (!IsEnabled || MeasureReminder.Load().Enabled) return false;
+        return !await MeasureReminder.HasPermissionAsync();
+    }
+
+    /// <summary>물어본 것으로 적어 둔다(다시 묻지 않음)</summary>
+    public static void MarkAsked() => Preferences.Default.Set(AskedKey, true);
 }

@@ -16,6 +16,12 @@ namespace WaveEye.Analysis;
 /// 리듬 뚜렷함(peak ratio)은 가장 센 봉우리 기준 그대로. null = 예전 방식. 재홍 UBFC 6명 평균 오차 5.32 → 4.42, 낮게 나오는 창 17% → 13%
 /// 2026-11-25 재홍 PR #73으로 기본 꺼짐(null): 조정에 쓰지 않은 4TU 13개 영상에서 오히려 나빠짐(앱 표시 기준 영상 평균 9.69 → 끄면 8.11). 켜려면 0.7
 /// </param>
+/// <param name="HrFuseGreen">
+/// 심박 신호 융합(재홍 PR #87, 2026-11-25 stream.py hr_fuse_green): POS 신호와 얼굴 평균 초록 채널을 각각 대역 필터(3차, 앞뒤로)·표준화해 더한 신호로
+/// 표시 심박을 계산한다(파형·박동 카운터는 POS 그대로). 어두운 피부에서 POS는 빨강·파랑 잡음을 키우고, 초록만 쓰면 움직임·조명에 약해서 둘을 더한다.
+/// 재홍 4TU 21개 영상 평균 오차 10.52 → 5.96, 조정에 안 쓴 8개 10.85 → 7.83, UBFC 6명 3.67 → 3.74(거의 같음). 한계: 아주 어두운 조명, 큰 움직임.
+/// false = 예전처럼 POS만. 30초 최종 결과와는 무관.
+/// </param>
 /// <param name="HrJumpBpm">심박 점프 제한(PR #38): 새 중앙값이 화면 값과 이만큼(회/분) 넘게 다르면 바로 바꾸지 않는다. null = 끔</param>
 /// <param name="HrHoldSec">점프가 같은 방향으로 이 시간(초) 계속될 때만 화면 값을 바꾼다</param>
 /// <param name="HrRatioMin">리듬 뚜렷함이 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다. null = 끔(stream.py 기본값)</param>
@@ -37,12 +43,16 @@ public sealed record StreamOptions(
     double? RrLivePeakWeight = 0.0,
     double BeatF = 0.7, double BeatDistMinSec = 0.3, double BeatDistMaxSec = 1.2, double BeatProm = 0.05, double BeatLowHz = 0.7, double BeatHighHz = 3.0,
     double BreathDistSec = 1.5, double BreathProm = 0.3, double BreathLowHz = 0.1, double BreathHighHz = 0.7,
-    double HrWaveSec = 6.0, double RrWaveSec = 15.0, double WaveStdSec = 10.0)
+    double HrWaveSec = 6.0, double RrWaveSec = 15.0, double WaveStdSec = 10.0,
+    bool HrFuseGreen = true)
 {
     public static StreamOptions Default { get; } = new();
 
-    /// <summary>호흡 창(초): 첫 값 13초(팀 결정 2026-11-19) → 15 → 20 → 30. 그때까지 찍은 시간 안에서 가장 긴 창을 쓴다</summary>
-    public double[] RrWinsSec { get; init; } = [13.0, 15.0, 20.0, 30.0];
+    /// <summary>
+    /// 호흡 창(초): 첫 값 13초(팀 결정 2026-11-19) → 15 → 20 → 25 → 30. 그때까지 찍은 시간 안에서 가장 긴 창을 쓴다.
+    /// 25초 창은 재홍 2026-11-25 stream.py 09088ee: 25초 시점에 20초 창을 5초 밀어 쓰는 것보다 오차가 작음(VRWi 7명 1.46 → 0.93회/분).
+    /// </summary>
+    public double[] RrWinsSec { get; init; } = [13.0, 15.0, 20.0, 25.0, 30.0];
 
     public double RrFirstSec => RrWinsSec[0];
 
@@ -284,7 +294,9 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         try
         {
             var rgb = Resampler.ToUniform(new ArraySegment<double>(times, i0, count), new ArraySegment<Rgb>(data.Rgb, i0, count), fps);
-            var est = RateEstimator.Run(Pos.Compute(rgb, fps), fps, _cfg.Hr);
+            var bvp = Pos.Compute(rgb, fps);
+            if (_opt.HrFuseGreen) bvp = FuseGreen(bvp, rgb, fps, _cfg.Hr.BandLowHz, _cfg.Hr.BandHighHz);
+            var est = RateEstimator.Run(bvp, fps, _cfg.Hr);
             // stream.py와 같음: 값은 센 봉우리 중 가장 빠른 것으로 바꾸고, 뚜렷함은 그대로(판정은 바꾼 값으로)
             if (_opt.HrPickFrac is { } frac && est.Rate is { } r && double.IsFinite(r) && RateEstimator.HighPeakRate(est, frac) is { } high)
                 est = est with { Rate = high, PeakFreqHz = high / 60.0 };
@@ -294,6 +306,32 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// stream.py _fuse_green: POS 신호(bvp)와 얼굴 평균 초록 채널(평균으로 나누고 1을 뺌)을 각각 3차 대역 필터(앞뒤로 걸기)·표준화해 더한다.
+    /// rgb는 POS에 넣은 것과 같은 일정 간격 값이라 길이가 같다.
+    /// </summary>
+    internal static double[] FuseGreen(double[] bvp, Rgb[] rgb, double fps, double lowHz, double highHz)
+    {
+        var g = new double[rgb.Length];
+        for (int i = 0; i < g.Length; i++) g[i] = rgb[i].G;
+        double gMean = Math.Max(NumPyMath.Mean(g), 1e-9);
+        for (int i = 0; i < g.Length; i++) g[i] = g[i] / gMean - 1.0;
+        var (b, a) = Butterworth.Bandpass(3, lowHz / (fps / 2), highHz / (fps / 2));
+        var zb = ZScore(Filters.FiltFilt(b, a, bvp));
+        var zg = ZScore(Filters.FiltFilt(b, a, g));
+        var fused = new double[zb.Length];
+        for (int i = 0; i < fused.Length; i++) fused[i] = zb[i] + zg[i];
+        return fused;
+    }
+
+    private static double[] ZScore(double[] x)
+    {
+        double mean = NumPyMath.Mean(x), sd = Math.Max(NumPyMath.Std(x), 1e-9);
+        var z = new double[x.Length];
+        for (int i = 0; i < x.Length; i++) z[i] = (x[i] - mean) / sd;
+        return z;
     }
 
     /// <summary>호흡: 최근 win초의 가슴 움직임 → 누적(가슴 위치) → 주파수 분석. 가슴을 쓸 수 있던 프레임이 절반 미만이면 roiLost</summary>

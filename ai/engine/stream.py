@@ -54,6 +54,16 @@ CFG = {
     # UBFC 6명 표시 오차 4.04 -> 3.40 (10bpm 초과 10% -> 7%), 4TU 21개 영상 평균 14.1 -> 11.7 (argmax 기준).
     # 약점: 4TU 고개 움직임 영상 1개(P1M2)는 나빠짐, 어두운 피부(P3)는 여전히 오차 큼.
     "roi_inner": 0.15,
+    # 얼굴 박스 다시 잡기(심박용 얼굴 크롭만): every_frames 프레임마다 얼굴을 다시 검출해, 지금 박스 중심에서
+    # 박스 너비의 dead 배 이상 벗어났을 때만 박스를 새 검출로 바꾼다. None 이면 끔. fixed_face_box 를 주면 쓰지 않는다.
+    # 4TU 움직임 영상 3개 평균 21.2 -> 12.3 (P1M1 8.9->4.1, P1M3 21.4->4.2), 나머지 10개 영상은 변화 없음(얼굴이 안 움직이면 박스를 안 건드림).
+    # 한계: P1M2(고개 돌림 등)는 33 -> 28 로 거의 그대로. 가슴 박스(호흡)는 처음 박스를 그대로 쓴다.
+    "retrack": {"every_frames": 30, "dead": 0.15},
+    # 심박 신호: POS 신호와 초록 채널 신호를 각각 대역통과·표준화해 더한다 (표시 심박 계산에만 사용, 파형·박동 카운터는 POS 그대로).
+    # 어두운 피부에서 POS 는 빨강·파랑의 잡음을 키우고, 초록 채널만 쓰면 움직임·조명 변화에 약하다. 둘을 더하면 양쪽 장점을 가져온다.
+    # 4TU 21개 영상 평균 10.52 -> 5.96 (P1 7.34->4.26, P2 11.36->6.03, P3 16.68->9.61), 선택에 쓰지 않은 8개 영상 10.85 -> 7.83,
+    # UBFC 6명 3.67 -> 3.74 (사실상 같음). 한계: 아주 어두운 조명(P3LC1 5.2럭스+어두운 피부 18.9 -> 25.2), 큰 움직임(P1M3). False 면 기존 POS.
+    "hr_fuse_green": True,
     "hr": {"band": [0.7, 3.0], "bpm_range": [40, 180], "peak_width": 0.15, "peak_ratio_min": 0.25},
     # RR 값은 실제 analyze.DEFAULT_CONFIG["rr"] 를 우선 사용 (아래 기본값은 앱 C# 설정과 같은 값: 대역 0.12~0.5Hz, 8~28, peak_weight 1.0)
     "rr": {"band": [0.12, 0.5], "bpm_range": [8, 28], "peak_width": 0.05, "peak_ratio_min": 0.25, "peak_weight": 1.0},
@@ -255,6 +265,8 @@ class StreamEngine:
         self.FACE = deque()             # 72x72 RGB
         self.FLOW = deque()             # 프레임 사이 세로 광류 중앙값 (T 와 같은 길이, 첫 값 0)
         self._prev_chest = None
+        self._rt_n = 0
+        self._flushing = False
         self._next_emit = 1.0
         self._next_rr = None
         self.hr_hist, self.rr_hist = [], []
@@ -366,10 +378,29 @@ class StreamEngine:
         self.state = "RUNNING"
         buf, self.lock_buf = self.lock_buf, []
         self.run_start = buf[0][0] if buf else t
+        self._flushing = True               # 고정 전에 쌓아 둔 프레임은 새 박스로만 처리(다시 잡기 없음)
         for (tt, ff) in buf:
             self._ingest(ff, tt)
+        self._flushing = False
+
+    def _retrack(self, f):
+        """얼굴을 다시 검출해 크게 벗어났을 때만 심박용 얼굴 박스를 바꾼다 (가슴 박스는 그대로)."""
+        rt = self.cfg.get("retrack")
+        if not rt or self._fixed is not None or self._flushing:
+            return
+        self._rt_n += 1
+        if self._rt_n % rt["every_frames"] != 0:
+            return
+        d = self._detect(f)
+        if d is None:
+            return
+        x, y, w, h = self.face_box
+        shift = float(np.hypot(d[0] + d[2] / 2 - (x + w / 2), d[1] + d[3] / 2 - (y + h / 2)) / max(w, 1))
+        if shift >= rt["dead"]:
+            self.face_box = _clip(d, f.shape[1], f.shape[0])
 
     def _ingest(self, f, t):
+        self._retrack(f)
         fx, fy, fw, fh = self.face_box
         m = self.cfg.get("roi_inner", 0.0)  # 0=박스 전체, 0.15=가장자리 15%씩 제외(중앙 70%)
         ix, iy = int(fw * m), int(fh * m)
@@ -402,6 +433,18 @@ class StreamEngine:
         fps = (n - 1) / max(T[-1] - T[i0], 1e-6)
         return i0, fps
 
+    def _fuse_green(self, bvp, face, fps):
+        """POS 신호(bvp)와 얼굴 평균 초록 채널을 각각 대역통과·표준화해 더한다."""
+        lo, hi = self.cfg["hr"]["band"]
+        n = face.shape[0]
+        g = face.reshape(n, -1, 3).mean(axis=1)[:, 1]
+        g = g / max(float(g.mean()), 1e-9) - 1.0
+        b, a = butter(3, [lo / (fps / 2), hi / (fps / 2)], btype="band")
+        def z(x):
+            x = filtfilt(b, a, np.asarray(x, dtype=np.float64))
+            return (x - x.mean()) / max(float(x.std()), 1e-9)
+        return z(bvp) + z(g)
+
     def _estimate_hr(self):
         w = self._window(self.cfg["hr_win_sec"])
         if w is None:
@@ -409,6 +452,8 @@ class StreamEngine:
         i0, fps = w
         face = np.asarray(list(self.FACE)[i0:], dtype=np.float32)
         bvp = self._pos(face, fps)
+        if self.cfg.get("hr_fuse_green"):
+            bvp = self._fuse_green(bvp, face, fps)
         bpm, ratio = self._est(bvp, fps, self.cfg["hr"])
         pick = self.cfg.get("hr_pick")
         if pick and bpm is not None and np.isfinite(bpm):

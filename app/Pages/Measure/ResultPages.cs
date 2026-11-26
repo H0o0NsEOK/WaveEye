@@ -174,6 +174,25 @@ public sealed class SavedPage : WePage
         var root = Ui.Screen(Ui.TopBar("저장 완료", () => { if (!share!.Close()) _ = MainTabsPage.GoHomeAsync(); }), content, bottom);
         share = new ShareSheet(root, record, Notify);
         Content = root;
+        Loaded += async (_, _) => await AskInactivityOnceAsync();
+    }
+
+    /// <summary>
+    /// 잊지 않게 알림(2026-11-25): 첫 결과 저장 뒤 한 번만, 알림 권한이 없으면 먼저 우리 말로 이유를 설명하고 허용을 묻는다
+    /// (안드로이드 13 이상은 권한이 없으면 예약해도 알림이 뜨지 않는다). [괜찮아요]를 고르면 이 알림을 끈다.
+    /// </summary>
+    async Task AskInactivityOnceAsync()
+    {
+        try
+        {
+            if (!await InactivityReminder.ShouldAskAsync()) return;
+            InactivityReminder.MarkAsked();
+            bool yes = await Dialog.ConfirmAsync(this, "측정을 잊지 않게 알려 드릴까요?",
+                "3일 넘게 측정을 쉬면 저녁 8시에 한 번 알려 드려요.\n마이페이지 → 측정 알림에서 언제든 끌 수 있어요.", "알림 받기", "괜찮아요");
+            if (!yes) { InactivityReminder.SetEnabled(false); return; }
+            await MeasureReminder.EnsurePermissionAsync();
+        }
+        catch (Exception ex) { AppLog.Warn($"inactivity ask failed: {ex.Message}"); }
     }
 
     static async Task OpenDetailAsync(MeasurementRecord record)
