@@ -46,6 +46,7 @@ public sealed class MainTabsPage : WePage
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             var icon = Icons.Get(icons[i], 26, C.Body);
             var label = Ui.Text(names[i], 12, C.Body, false, 1.1, TextAlignment.Center);
+            label.FontSize = LargeText.Size(12, 14);   // 큰 글씨 모드에서도 "마이페이지"가 한 줄에 들어가도록 14까지만
             var item = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center, Children = { icon, label } };
             int idx = i;
             var hit = new ContentView { Content = item, BackgroundColor = Colors.Transparent };
@@ -98,6 +99,7 @@ public sealed class MainTabsPage : WePage
         Instance = this;
         onScreen = true;
         HandleReminderTap();   // 측정 알림을 눌러 앱이 열렸으면 바로 측정 준비로
+        InactivityReminder.MarkUsed(AppServices.Auth.IsSignedIn);   // 로그인 직후에도 잊지 않게 알림을 바로 예약(앱을 다시 열 때까지 기다리지 않게)
         // 기록 상세 등에서 뒤로 돌아왔을 때 달력이 오늘로 튀지 않고 고른 날짜를 그대로 보여 준다(2026-11-25).
         // 처음 열 때는 고른 날짜가 없으므로 예전처럼 오늘(또는 가장 최근 기록 날)
         RefreshCurrent(keepDay: true);   // 가지고 있는 목록으로 먼저 그리고
@@ -196,6 +198,18 @@ public sealed class MainTabsPage : WePage
     }
 
     /// <summary>측정·기록 흐름을 마치고 홈 탭으로 돌아온다.</summary>
+    /// <summary>
+    /// 큰 글씨 모드를 바꾼다(홈 스위치·마이페이지 화면 설정). 글자 크기는 화면을 만들 때 정해지므로
+    /// 메인 화면을 새로 만들어 보던 탭을 다시 연다(2026-11-26).
+    /// </summary>
+    public static void ApplyLargeText(bool on)
+    {
+        if (LargeText.On == on) return;
+        LargeText.On = on;
+        int tab = Instance?.current ?? TabHome;
+        Nav.SetRoot(new MainTabsPage(tab));
+    }
+
     public static async Task GoHomeAsync(int tab = TabHome)
     {
         await Nav.PopToRoot();

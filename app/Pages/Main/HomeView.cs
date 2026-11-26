@@ -21,9 +21,11 @@ public sealed class HomeView : ContentView
         };
         SemanticProperties.SetDescription(profile, "마이페이지");
         Ui.OnTap(profile, () => MainTabsPage.Instance?.SelectTab(MainTabsPage.TabMy));
-        var header = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
-        header.Add(Ui.Logo(), 0, 0);
-        header.Add(profile, 1, 0);
+        // 로고 | [큰 글씨 ○] | 마이페이지. 큰 글씨 스위치는 은행 앱처럼 첫 화면에서 바로 보이게(2026-11-26)
+        var header = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
+        header.Add(Ui.Logo(36, 21), 0, 0);   // 스위치가 들어갈 자리를 위해 로고를 조금 작게(40·23 → 36·21)
+        header.Add(LargeTextSwitch.HomePill(), 1, 0);
+        header.Add(profile, 2, 0);
 
         var start = new ActionButton("측정 시작하기", true, "camera").OnClick(() => _ = MeasureFlow.StartAsync());
         var hero = Ui.Card(Ui.V(0,

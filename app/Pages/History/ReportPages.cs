@@ -6,8 +6,8 @@ namespace WaveEye.Pages;
 public sealed class ReportPage : WePage
 {
     readonly Segmented segment = new("주간", "월간", "직접 선택");
-    readonly DatePicker startPicker = new() { Format = "yyyy.MM.dd", TextColor = C.Ink, FontSize = 16 };
-    readonly DatePicker endPicker = new() { Format = "yyyy.MM.dd", TextColor = C.Ink, FontSize = 16 };
+    readonly DatePicker startPicker = new() { Format = "yyyy.MM.dd", TextColor = C.Ink, FontSize = LargeText.Size(16) };
+    readonly DatePicker endPicker = new() { Format = "yyyy.MM.dd", TextColor = C.Ink, FontSize = LargeText.Size(16) };
     readonly Label count = Ui.Text("", 32, C.Ink, true, 1.1);
     readonly Label daysLabel = Ui.Text("", 13, C.Body);
     readonly Label hrRange = Ui.Text("", 14, C.Ink);
