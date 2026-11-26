@@ -21,6 +21,7 @@ public sealed class MyPageView : ContentView
                                   C.Surface, C.Line, 24, new Thickness(18, 18, 18, 6));
 
         var reminder = Ui.Card(reminderRow, C.Surface, C.Line, 24, new Thickness(18, 6));
+        var display = Ui.Card(LargeTextSwitch.SettingRow(), C.Surface, C.Line, 24, new Thickness(18, 6));   // 화면 설정(큰 글씨, 2026-11-26)
         var service = Ui.Card(Ui.V(0,
                 Widgets.MenuRow("book", "앱 사용 가이드", null, () => _ = Nav.Push(new GuidePage())),
                 Widgets.MenuRow("shield", "개인정보 및 데이터 보호", "영상·측정 데이터·위치 처리 방식 안내", () => _ = Nav.Push(new PrivacyPage()))),
@@ -31,8 +32,9 @@ public sealed class MyPageView : ContentView
             C.Surface, C.Line, 24, new Thickness(18, 6));
 
         var stack = Ui.V(0,
-            Ui.Text("마이페이지", 17, C.Ink, true, 1.2, TextAlignment.Center),
+            Ui.Text("내 정보", 17, C.Ink, true, 1.2, TextAlignment.Center),
             Ui.Gap(22), profileCard,
+            Ui.Gap(26), Ui.Text("화면 설정", 12, C.Body, true), Ui.Gap(10), display,
             Ui.Gap(26), Ui.Text("알림 설정", 12, C.Body, true), Ui.Gap(10), reminder,
             Ui.Gap(26), Ui.Text("서비스 안내", 12, C.Body, true), Ui.Gap(10), service,
             Ui.Gap(26), Ui.Text("소식과 지원", 12, C.Body, true), Ui.Gap(10), support,

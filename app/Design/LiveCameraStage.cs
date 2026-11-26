@@ -27,7 +27,7 @@ public sealed class LiveCameraStage : ContentView, ICameraPrepPreview
 
     readonly Grid stage;
     readonly RoiGuideOverlay overlay = new(Guide);
-    readonly Label message = new() { TextColor = Colors.White, FontSize = 13, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Center, Margin = new Thickness(24, 0) };
+    readonly Label message = new() { TextColor = Colors.White, FontSize = LargeText.Size(13), HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Center, Margin = new Thickness(24, 0) };
 
     public FrameAnalysisCameraView Camera { get; } = new() { Roi = Guide };
     public bool IsRunning { get; private set; }

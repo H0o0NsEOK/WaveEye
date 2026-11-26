@@ -196,16 +196,20 @@ public sealed class PrepPage : WePage
             : new[] { "정면을 바라봐 주세요", "얼굴은 원 안에, 어깨·가슴은 아래 상자에 들어오도록 해 주세요", "휴대폰을 세워 고정하고, 몸을 편안하게 유지해 주세요" };
         for (int i = 0; i < tips.Length; i++)
         {
+            double box = LargeText.On ? 28 : 24;
             var num = new Border
             {
-                WidthRequest = 24, HeightRequest = 24, BackgroundColor = C.Chip, StrokeThickness = 0,
+                WidthRequest = box, HeightRequest = box, BackgroundColor = C.Chip, StrokeThickness = 0,
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.Ellipse(),
                 Content = Ui.Text((i + 1).ToString(), 12, C.Body, true, 1.0, TextAlignment.Center),
             };
             ((Label)num.Content).VerticalTextAlignment = TextAlignment.Center;
-            var label = Ui.Text(tips[i], 14, C.Ink);
+            var label = Ui.Text(tips[i], 14, C.Ink, false, 1.4);
             label.VerticalOptions = LayoutOptions.Center;
-            host.Add(Ui.H(12, num, label));
+            // 번호 | 글(남은 폭 안에서 줄바꿈). 예전 가로 스택(Ui.H)은 폭 제한이 없어 긴 문장이 화면 오른쪽 밖으로 나갔다(2026-11-26)
+            var line = Ui.IconLine(num, label, 12);
+            num.VerticalOptions = LayoutOptions.Center;
+            host.Add(line);
         }
     }
 

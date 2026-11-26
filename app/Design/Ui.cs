@@ -6,12 +6,13 @@ namespace WaveEye.Design;
 public static class Ui
 {
     // ───────── 텍스트 ─────────
+    /// <summary>앱 공통 글자. 큰 글씨 모드가 켜져 있으면 저절로 커진다(LargeText.Size).</summary>
     public static Label Text(string text, double size = 13, Color? color = null, bool bold = false,
                              double lineHeight = 1.3, TextAlignment align = TextAlignment.Start)
         => new()
         {
             Text = text,
-            FontSize = size,
+            FontSize = LargeText.Size(size),
             TextColor = color ?? C.Ink,
             FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None,
             LineHeight = lineHeight,
@@ -158,8 +159,8 @@ public static class Ui
     public static Label SplitLink(string lead, string action, Action onTap)
     {
         var fs = new FormattedString();
-        fs.Spans.Add(new Span { Text = lead + " ", TextColor = C.Body, FontSize = 14 });
-        fs.Spans.Add(new Span { Text = action, TextColor = C.Body, FontSize = 14, FontAttributes = FontAttributes.Bold });
+        fs.Spans.Add(new Span { Text = lead + " ", TextColor = C.Body, FontSize = LargeText.Size(14) });
+        fs.Spans.Add(new Span { Text = action, TextColor = C.Body, FontSize = LargeText.Size(14), FontAttributes = FontAttributes.Bold });
         var label = new Label { FormattedText = fs, HorizontalTextAlignment = TextAlignment.Center, Padding = new Thickness(0, 10) };
         Ui.OnTap(label, onTap);
         return label;
@@ -233,7 +234,9 @@ public static class Ui
 
     public static View Logo(double box = 40, double fontSize = 23)
     {
-        var row = H(10, LogoMark(box), Text("WaveEye", fontSize, C.Ink, true));
+        var name = Text("WaveEye", fontSize, C.Ink, true);
+        name.FontSize = fontSize;   // 로고 글자는 큰 글씨 모드에서도 그대로(홈 머리말에 큰 글씨 스위치가 함께 들어가도록)
+        var row = H(10, LogoMark(box), name);
         row.VerticalOptions = LayoutOptions.Center;
         ((Label)row.Children[1]).VerticalOptions = LayoutOptions.Center;
         AddHiddenTestEntry(row);
@@ -305,12 +308,12 @@ public class ActionButton : Border
     public ActionButton(string text, bool primary = true, string? iconName = null, double height = 54)
     {
         this.primary = primary;
-        HeightRequest = height;
+        HeightRequest = LargeText.Height(height);
         StrokeShape = new MShapes.RoundRectangle { CornerRadius = 16 };
         label = new Label
         {
             Text = text,
-            FontSize = 16,
+            FontSize = LargeText.Size(16),
             FontAttributes = FontAttributes.Bold,
             VerticalTextAlignment = TextAlignment.Center,
             VerticalOptions = LayoutOptions.Center,
@@ -369,9 +372,9 @@ public class ChoiceChip : Border
     public ChoiceChip(string text)
     {
         Value = text;
-        HeightRequest = 44;
+        HeightRequest = LargeText.Height(44);
         StrokeShape = new MShapes.RoundRectangle { CornerRadius = 12 };
-        label = new Label { Text = text, FontSize = 14, HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center };
+        label = new Label { Text = text, FontSize = LargeText.Size(14), HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center };
         Content = label;
         Ui.OnTap(this, () => Tapped?.Invoke(this, EventArgs.Empty));
         Apply();
@@ -427,12 +430,12 @@ public class Segmented : Border
         StrokeThickness = 0;
         StrokeShape = new MShapes.RoundRectangle { CornerRadius = 14 };
         Padding = 4;
-        HeightRequest = 48;
+        HeightRequest = LargeText.Height(48);
         var grid = new Grid { ColumnSpacing = 4 };
         for (int i = 0; i < labels.Length; i++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            var label = new Label { Text = labels[i], FontSize = 15, HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center };
+            var label = new Label { Text = labels[i], FontSize = LargeText.Size(15), HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center };
             var pill = new Border { Content = label, StrokeThickness = 0, StrokeShape = new MShapes.RoundRectangle { CornerRadius = 11 } };
             int idx = i;
             Ui.OnTap(pill, () => Select(idx, true));
@@ -478,7 +481,7 @@ public class InputField : VerticalStackLayout
             Placeholder = placeholder,
             PlaceholderColor = C.Hint,
             TextColor = C.Ink,
-            FontSize = 15,
+            FontSize = LargeText.Size(15),
             IsPassword = isPassword,
             Keyboard = keyboard ?? Keyboard.Default,
             BackgroundColor = Colors.Transparent,
@@ -492,7 +495,7 @@ public class InputField : VerticalStackLayout
         box = new Border
         {
             Content = row,
-            HeightRequest = 56,
+            HeightRequest = LargeText.Height(56),
             BackgroundColor = C.Surface,
             StrokeShape = new MShapes.RoundRectangle { CornerRadius = 16 },
             Padding = new Thickness(18, 0, 14, 0),
@@ -546,11 +549,12 @@ public class AgreeRow : Grid
     {
         ColumnDefinitions = new ColumnDefinitionCollection { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) };
         ColumnSpacing = 14;
-        HeightRequest = 48;
+        // 큰 글씨 모드에서는 문구가 두 줄이 될 수 있어 높이를 고정하지 않고 최소 높이만 둔다
+        if (LargeText.On) MinimumHeightRequest = 48; else HeightRequest = 48;
         box = new Border { WidthRequest = 24, HeightRequest = 24, StrokeShape = new MShapes.RoundRectangle { CornerRadius = 6 }, VerticalOptions = LayoutOptions.Center };
         var label = Ui.Text(text, 14, C.Ink);
         label.VerticalOptions = LayoutOptions.Center;
-        var view = new Label { Text = "내용 보기", FontSize = 13, TextColor = C.Body, TextDecorations = TextDecorations.Underline, VerticalOptions = LayoutOptions.Center, Padding = new Thickness(6, 8) };
+        var view = new Label { Text = "내용 보기", FontSize = LargeText.Size(13), TextColor = C.Body, TextDecorations = TextDecorations.Underline, VerticalOptions = LayoutOptions.Center, Padding = new Thickness(6, 8) };
         Ui.OnTap(view, onViewTerms);
         var hit = new ContentView { Content = Ui.H(14, box, label) };
         Ui.OnTap(hit, () => Checked = !Checked);

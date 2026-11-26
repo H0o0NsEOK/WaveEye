@@ -62,9 +62,9 @@ public sealed class ProfileSavedPage : WePage
         var content = Ui.V(0,
             Ui.Gap(48), check, Ui.Gap(36),
             Ui.Title("프로필을 저장했어요", 27), Ui.Gap(10), Ui.Body("변경한 정보가 프로필에 반영되었어요."),
-            Ui.Gap(28), Ui.StatusCard("check-circle", "저장 완료", "마이페이지에서 언제든 다시 수정할 수 있어요."),
+            Ui.Gap(28), Ui.StatusCard("check-circle", "저장 완료", "내 정보에서 언제든 다시 수정할 수 있어요."),
             Ui.Gap(16), saved);
-        var back = new ActionButton("마이페이지로").OnClick(() => _ = MainTabsPage.GoHomeAsync(MainTabsPage.TabMy));
+        var back = new ActionButton("내 정보로").OnClick(() => _ = MainTabsPage.GoHomeAsync(MainTabsPage.TabMy));
         Content = Ui.Screen(Ui.TopBar("프로필", () => _ = MainTabsPage.GoHomeAsync(MainTabsPage.TabMy)), content, back);
     }
 }
@@ -102,7 +102,7 @@ public sealed class GuidePage : WePage
             Ui.Body("작은 준비로 더 일관된 측정을 도와요."), Ui.Gap(22), list, Ui.Gap(18),
             Ui.Caption("WaveEye는 웰니스용 추정치를 제공해요. 의료 진단이나 치료 판단에 사용할 수 없어요."));
         Content = Ui.Screen(Ui.TopBar("앱 사용 가이드", () => _ = Nav.Pop()), content,
-            new ActionButton("마이페이지로 돌아가기", false).OnClick(() => _ = Nav.Pop()));
+            new ActionButton("내 정보로 돌아가기", false).OnClick(() => _ = Nav.Pop()));
     }
 }
 
@@ -138,7 +138,7 @@ public sealed class PrivacyPage : WePage
             Ui.Gap(16),
             Ui.Caption("이름, 생년월일 등 직접 식별 정보와 혈압·혈당·산소포화도는 수집하지 않아요."));
         Content = Ui.Screen(Ui.TopBar("개인정보 및 데이터 보호", () => _ = Nav.Pop()), content,
-            new ActionButton("마이페이지로 돌아가기", false).OnClick(() => _ = Nav.Pop()));
+            new ActionButton("내 정보로 돌아가기", false).OnClick(() => _ = Nav.Pop()));
     }
 }
 
@@ -202,6 +202,6 @@ public sealed class NoticePage : WePage
         ((View)empty.Children[0]).HorizontalOptions = LayoutOptions.Center;
         var content = Ui.V(0, Ui.Gap(8), Ui.Eyebrow("WaveEye 소식"), Ui.Gap(8), Ui.Title("새로운 소식을 전해요", 27), Ui.Gap(150), empty);
         Content = Ui.Screen(Ui.TopBar("공지사항", () => _ = Nav.Pop()), content,
-            new ActionButton("마이페이지로 돌아가기", false).OnClick(() => _ = Nav.Pop()));
+            new ActionButton("내 정보로 돌아가기", false).OnClick(() => _ = Nav.Pop()));
     }
 }

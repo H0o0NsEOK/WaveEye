@@ -9,7 +9,7 @@ public sealed class CameraPermissionPage : WePage
                             C.Mint, Colors.Transparent, 24, new Thickness(16, 20, 16, 18));
         var note = Ui.Card(Ui.V(12,
                 Ui.Text("권한을 허용하지 않아도 괜찮아요", 15, C.Ink, true),
-                Ui.Body("카메라를 이용한 측정은 시작할 수 없지만, 기록과 마이페이지는 확인할 수 있어요."),
+                Ui.Body("카메라를 이용한 측정은 시작할 수 없지만, 기록과 내 정보는 확인할 수 있어요."),
                 Ui.Body("나중에 기기 설정에서 WaveEye의 카메라 권한을 변경할 수 있어요.")),
             C.Surface, C.Line, 24, new Thickness(20));
 
@@ -59,7 +59,7 @@ public sealed class CameraDeniedPage : WePage
             Ui.Title("카메라 권한이 없어\n측정을 시작할 수 없어요", 27), Ui.Gap(12),
             Ui.Body("기기 설정에서 카메라 접근을 허용한 후 다시 확인해 주세요."),
             Ui.Gap(20), card, Ui.Gap(16), steps, Ui.Gap(16),
-            Ui.Body("카메라 권한 없이도 기록과 마이페이지는 열람할 수 있어요."));
+            Ui.Body("카메라 권한 없이도 기록과 내 정보는 열람할 수 있어요."));
 
         var bottom = new ActionButton("홈으로 돌아가기", false).OnClick(() => _ = MainTabsPage.GoHomeAsync());
         Content = Ui.Screen(Ui.TopBar("카메라 권한", () => _ = Nav.Pop()), content, bottom);

@@ -13,7 +13,7 @@ public sealed class CameraPreview : ContentView, ICameraPrepPreview
 {
     readonly Grid stage;
     readonly CameraGuideOverlay overlay = new();
-    readonly Label message = new() { TextColor = Colors.White, FontSize = 13, HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Center, Margin = new Thickness(24, 0) };
+    readonly Label message = new() { TextColor = Colors.White, FontSize = LargeText.Size(13), HorizontalTextAlignment = TextAlignment.Center, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Center, Margin = new Thickness(24, 0) };
     NativeCameraView? camera;
     bool recording;
 
@@ -26,7 +26,7 @@ public sealed class CameraPreview : ContentView, ICameraPrepPreview
         stage.Add(message);
         stage.Add(overlay);
         var band = new Grid { HeightRequest = 40, VerticalOptions = LayoutOptions.End, BackgroundColor = C.DarkBand };
-        band.Add(new Label { Text = bandText, TextColor = Colors.White, FontSize = 13, HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center });
+        band.Add(new Label { Text = bandText, TextColor = Colors.White, FontSize = LargeText.Size(13), HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center });
         stage.Add(band);
         Content = new Border
         {

@@ -81,8 +81,8 @@ public sealed class ShareSheet
         SemanticProperties.SetDescription(frame, "결과지 미리 보기");
 
         var actions = Ui.Columns(10,
-            new ActionButton("이미지 저장", false, "download", 50).OnClick(() => _ = SaveImageAsync()),
-            new ActionButton("공유하기", true, "share", 50).OnClick(() => _ = ShareImageAsync()));
+            new ActionButton("이미지 저장", false, LargeText.On ? null : "download", 50).OnClick(() => _ = SaveImageAsync()),
+            new ActionButton("공유하기", true, LargeText.On ? null : "share", 50).OnClick(() => _ = ShareImageAsync()));   // 큰 글씨 모드는 아이콘 없이
 
         var sheet = new Border
         {

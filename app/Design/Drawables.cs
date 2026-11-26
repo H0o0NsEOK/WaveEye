@@ -372,6 +372,12 @@ public sealed class MonthCalendar : VerticalStackLayout
     DateTime selected;
     HashSet<DateTime> recordDays = new();
     public event Action<DateTime>? DateSelected;
+    /// <summary>[오늘로 돌아가기]를 눌렀을 때(기록 탭이 오늘 기록까지 함께 보여 준다)</summary>
+    public event Action? TodayRequested;
+    Border? todayButton;
+    Label? todayLabel;
+    View? todayIcon;
+    bool todayEnabled;
 
     // ── 날짜 고르기 모드(기록 탭 "기간 별 AI리포트 보기", 2026-11-20) ──
     // 날짜를 누를 때마다 고르기/해제(하루씩). 1~2개는 연한 색, AI 리포트가 가능한 3개부터 진한 파란색.
@@ -393,6 +399,19 @@ public sealed class MonthCalendar : VerticalStackLayout
     View? legendRow;
     double RowHeight => pickMode ? 44 : 50;
     double CellSize => pickMode ? 42 : 46;
+
+    /// <summary>
+    /// 날짜 칸 너비: 기본 크기(46·42)와 "달력 폭 ÷ 7 − 좌우 2씩" 중 작은 값.
+    /// 예전에는 46으로 고정해, 달력 폭이 7 × 46보다 좁은 휴대폰에서 일·토요일 칸이 달력 밖으로 나가 잘렸다.
+    /// </summary>
+    double CellWidth => days.Width > 0 ? Math.Min(CellSize, Math.Floor(days.Width / 7) - 4) : CellSize;
+
+    void FitCells()
+    {
+        double w = CellWidth;
+        foreach (var child in days.Children)
+            if (child is Border cell && Math.Abs(cell.WidthRequest - w) > 0.5) cell.WidthRequest = w;
+    }
     void ApplyCompact()
     {
         Spacing = pickMode ? 10 : 14;
@@ -447,7 +466,17 @@ public sealed class MonthCalendar : VerticalStackLayout
         Add(week);
         for (int i = 0; i < 7; i++) days.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         Add(days);
-        legendRow = Ui.H(6, new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, legend);
+        // 화면 폭에 맞춰 날짜 칸 너비를 다시 정한다(좁은 휴대폰에서 양 끝 날짜의 파란 칸이 달력 밖으로 잘렸음, 2026-11-26)
+        days.SizeChanged += (_, _) => FitCells();
+        // 아래 줄: 왼쪽 "● 측정 기록이 있는 날" / 오른쪽 [오늘로 돌아가기](오늘이 아닌 날·달을 볼 때만 보임, 2026-11-26)
+        var legendLeft = Ui.H(6, new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = C.Teal, VerticalOptions = LayoutOptions.Center }, legend);
+        legendLeft.VerticalOptions = LayoutOptions.Center;
+        legend.VerticalOptions = LayoutOptions.Center;
+        var legendGrid = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 8 };
+        legendGrid.Add(legendLeft, 0, 0);
+        todayButton = TodayButton();
+        legendGrid.Add(todayButton, 1, 0);
+        legendRow = legendGrid;
         Add(legendRow);
         month = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         selected = DateTime.Today;
@@ -464,9 +493,63 @@ public sealed class MonthCalendar : VerticalStackLayout
         Render();
     }
 
+    /// <summary>
+    /// [오늘로 돌아가기] 알약 버튼. 큰 글씨 모드는 글자를 "오늘" 한 단어로 줄이고 아이콘을 뺀다(자리가 좁고 뜻만 분명하면 되므로).
+    /// 화면이 움직이지 않도록 늘 자리에 있고, 이미 오늘을 보고 있으면 회색(눌러도 반응 없음)으로 둔다(2026-11-26).
+    /// </summary>
+    Border TodayButton()
+    {
+        View content;
+        todayLabel = Ui.Text(LargeText.On ? "오늘" : "오늘로 돌아가기", 13, C.Teal, true, 1.0);
+        todayLabel.VerticalOptions = LayoutOptions.Center;
+        if (LargeText.On)
+        {
+            content = todayLabel;
+        }
+        else
+        {
+            todayIcon = Icons.Get("refresh", 15, C.Teal);
+            content = Ui.H(4, todayIcon, todayLabel);
+        }
+        content.VerticalOptions = LayoutOptions.Center;
+        content.HorizontalOptions = LayoutOptions.Center;
+        var pill = new Border
+        {
+            HeightRequest = LargeText.On ? 40 : 34,
+            Padding = new Thickness(LargeText.On ? 16 : 12, 0),
+            BackgroundColor = C.Mint,
+            Stroke = C.Teal,
+            StrokeThickness = 1,
+            StrokeShape = new MShapes.RoundRectangle { CornerRadius = LargeText.On ? 20 : 17 },
+            VerticalOptions = LayoutOptions.Center,
+            Content = content,
+        };
+        SemanticProperties.SetDescription(pill, "오늘 날짜로 돌아가기");
+        Ui.OnTap(pill, () => { if (todayEnabled) TodayRequested?.Invoke(); });
+        return pill;
+    }
+
+    /// <summary>켜짐: 연한 파랑 + 파란 글자 / 꺼짐(이미 오늘): 회색</summary>
+    void StyleTodayButton(bool enabled)
+    {
+        todayEnabled = enabled;
+        if (todayButton is null || todayLabel is null) return;
+        todayButton.BackgroundColor = enabled ? C.Mint : C.Disabled;
+        todayButton.Stroke = enabled ? C.Teal : C.Disabled;
+        todayLabel.TextColor = enabled ? C.Teal : C.DisabledText;
+        Icons.Tint(todayIcon, enabled ? C.Teal : C.DisabledText);
+        SemanticProperties.SetHint(todayButton, enabled ? "" : "지금 오늘 날짜를 보고 있어요");
+    }
+
     void Render()
     {
         title.Text = $"{month:yyyy}년 {month.Month}월";
+        if (todayButton is not null)
+        {
+            var today = DateTime.Today;
+            bool onToday = month.Year == today.Year && month.Month == today.Month && selected == today;
+            StyleTodayButton(!pickMode && !onToday);   // 자리는 그대로, 오늘이면 회색(기간 고르기 중에는 아래 줄째 숨김)
+        }
         days.Children.Clear();
         days.RowDefinitions.Clear();
         int offset = (int)month.DayOfWeek;
@@ -484,10 +567,12 @@ public sealed class MonthCalendar : VerticalStackLayout
             bool isLight = isPicked && !ready;
             bool has = recordDays.Contains(date);
             var number = Ui.Text(date.Day.ToString(), 16, isSel ? Colors.White : (inMonth ? C.Ink : C.Hint), isSel, 1.0, TextAlignment.Center);
-            var dot = new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = isSel ? Colors.White : C.Teal, IsVisible = has && inMonth, HorizontalOptions = LayoutOptions.Center };
+            // 점은 기록이 없는 날에도 투명하게 자리를 차지한다 → 모든 날짜 숫자가 같은 높이에 놓인다
+            // (예전에는 점을 숨겨 빈 날은 숫자만 가운데로 내려가, 기록 있는 날 숫자가 더 위에 보였음, 2026-11-26)
+            var dot = new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = isSel ? Colors.White : C.Teal, Opacity = has && inMonth ? 1 : 0, HorizontalOptions = LayoutOptions.Center };
             var cell = new Border
             {
-                WidthRequest = CellSize,
+                WidthRequest = CellWidth,
                 HeightRequest = CellSize,
                 HorizontalOptions = LayoutOptions.Center,
                 BackgroundColor = isSel ? C.Teal : (isLight && inMonth ? C.Mint : Colors.Transparent),

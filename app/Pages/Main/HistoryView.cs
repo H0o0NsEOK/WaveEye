@@ -39,6 +39,7 @@ public sealed class HistoryView : ContentView
         trendLink.Content = Ui.ArrowLink("추이 분석", () => _ = Nav.Push(new TrendPage()));
 
         calendar.DateSelected += d => RenderDay(d);
+        calendar.TodayRequested += GoToday;   // 달력 아래 [오늘로 돌아가기]
         calendar.PickedChanged += UpdatePick;
 
         // 달력 카드 안 위: 제목 + [이번 달 전체 선택](다시 누르면 해제)
@@ -55,12 +56,10 @@ public sealed class HistoryView : ContentView
         pickTop.Margin = new Thickness(0, 0, 0, 6);
 
         // 달력 카드 안 아래: 상태 줄 + [AI 리포트 보기](처음부터 자리를 잡고 3일부터 켜짐) + 해설
-        var actionRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
-        pickStatus.VerticalOptions = LayoutOptions.Center;
-        pickShow.WidthRequest = 140;
+        // 안내 문구는 카드 폭 전체에(문장마다 한 줄), [AI 리포트 보기]는 그 아래 한 줄 전체로.
+        // 예전에는 버튼을 오른쪽에 두어 문구 칸이 좁아 "…볼 수 / 있어요"처럼 끊겼다(일반·큰 글씨 모두, 2026-11-26)
         pickShow.OnClick(ShowAi);
-        actionRow.Add(pickStatus, 0, 0);
-        actionRow.Add(pickShow, 1, 0);
+        var actionRow = Ui.V(10, pickStatus, pickShow);
         pickBottom.Add(Ui.Gap(8));
         pickBottom.Add(Ui.Divider());
         pickBottom.Add(Ui.Gap(10));
@@ -152,6 +151,17 @@ public sealed class HistoryView : ContentView
         foreach (var d in dims) d.IsVisible = false;
         bottomWrap.MinimumHeightRequest = -1;
         aiHost.Content = null;
+        // 기간 고르기에서 다른 달로 넘겨 보다 닫으면 그 달에 머물지 않고 오늘로 돌아온다(2026-11-26).
+        // (기록 상세를 보고 돌아올 때 고른 날짜를 유지하는 것은 MainTabsPage keepDay 그대로)
+        GoToday();
+    }
+
+    /// <summary>달력을 오늘 날짜(이번 달)로 되돌리고 오늘 기록을 보여 준다</summary>
+    void GoToday()
+    {
+        var today = DateTime.Today;
+        calendar.Bind(records.Select(r => r.MeasuredAt.Date), today, records.Count > 0);
+        RenderDay(today);
     }
 
     /// <summary>이번 달 1일 ~ 이번 달에 기록이 있는 마지막 날의 모든 날짜. 기록이 없으면 빈 목록</summary>
@@ -181,7 +191,7 @@ public sealed class HistoryView : ContentView
     {
         int need = MonthCalendar.PickReadyCount;
         // 안내 글씨는 고르는 동안 바꾸지 않는다(사용자 결정 2026-11-20). 몇 개 골랐는지는 달력 색(1~2개 연한 색, 3개부터 파란색)과 버튼으로 보인다
-        pickStatus.Text = $"날짜를 눌러 골라 주세요. {need}일부터 리포트를 볼 수 있어요.";
+        pickStatus.Text = $"날짜를 눌러 골라 주세요.\n{need}일부터 리포트를 볼 수 있어요.";   // 문장마다 한 줄씩(일반·큰 글씨 같음, 2026-11-26)
         pickShow.Enabled = calendar.Picked.Count >= need;
         aiHost.Content = null;
 
@@ -290,16 +300,23 @@ public sealed class HistoryView : ContentView
         {
             // [피그마 7] 선택일 기록 없음
             var nearest = records.OrderBy(r => Math.Abs((r.MeasuredAt.Date - day.Date).TotalDays)).First().MeasuredAt.Date;
+            // 달력 아이콘 | 굵은 제목 + 설명 + [가까운 날 기록 보기]를 왼쪽 정렬로(가운데 정렬은 줄마다 시작점이 달라 읽기 불편했음, 2026-11-26).
+            // 설명은 억지 줄바꿈 없이 화면 폭에 맞춰 넘어간다
             var icon = Icons.Get("calendar", 30, C.Body);
-            daySection.Add(icon);
-            daySection.Add(Ui.Gap(12));
-            daySection.Add(Ui.Text("이 날짜에는 기록이 없어요", 18, C.Ink, true, 1.3, TextAlignment.Center));
-            daySection.Add(Ui.Gap(8));
-            daySection.Add(Ui.Text("기록이 있는 다른 날짜를 선택하거나\n지금 나의 리듬을 측정해 보세요.", 13, C.Body, false, 1.5, TextAlignment.Center));
+            icon.VerticalOptions = LayoutOptions.Start;
             var link = Ui.ArrowLink($"{nearest.Month}월 {nearest.Day}일 기록 보기", () => { calendar.Bind(records.Select(r => r.MeasuredAt.Date), nearest, true); RenderDay(nearest); });
-            link.HorizontalOptions = LayoutOptions.Center;
-            daySection.Add(Ui.Gap(6));
-            daySection.Add(link);
+            link.HorizontalOptions = LayoutOptions.Start;
+            link.Margin = new Thickness(-6, 0, 0, 0);   // 링크 안쪽 여백만큼 당겨 글자 시작을 제목과 맞춤
+            var texts = Ui.V(0,
+                Ui.Text("이 날짜에는 기록이 없어요", 18, C.Ink, true, 1.3),
+                Ui.Gap(6),
+                Ui.Text("기록이 있는 다른 날짜를 선택하거나 지금 나의 리듬을 측정해 보세요.", 13, C.Body, false, 1.5),
+                Ui.Gap(2),
+                link);
+            var empty = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 14 };
+            empty.Add(icon, 0, 0);
+            empty.Add(texts, 1, 0);
+            daySection.Add(empty);
             daySection.Add(Ui.Gap(14));
             daySection.Add(new ActionButton("측정 시작하기", true, "camera").OnClick(() => _ = MeasureFlow.StartAsync()));
             return;
@@ -309,14 +326,31 @@ public sealed class HistoryView : ContentView
         foreach (var r in dayRecords)
         {
             var row = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 8 };
-            var left = Ui.V(6,
-                Ui.Text($"{r.MeasuredAt:HH:mm}", 16, C.Ink, true),
-                Ui.Text($"심박수 {Value(r.HrBpm)} BPM     호흡수 {Value(r.RrPerMin)} 회/분", 13, C.Ink));
-            row.Add(left, 0, 0);
             var quality = Ui.Text(r.QualityGood ? "품질 양호" : "일부 판단 보류", 11, r.QualityGood ? C.Teal : C.Amber, true);
             quality.VerticalOptions = LayoutOptions.Start;
-            row.Add(quality, 1, 0);
-            row.Add(Icons.Get("chevron-right", 20, C.Body), 2, 0);
+            if (LargeText.On)
+            {
+                // 큰 글씨 모드(2026-11-26): "품질 양호"를 시각 줄 오른쪽에 붙이고, 값 줄은 카드 폭 전체를 쓰게 한다.
+                // 값은 짧게 "심박 84, 호흡 16회/분"(예전 "심박수 84 BPM     호흡수 16 회/분"은 두 줄로 쪼개졌음)
+                var top = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 8 };
+                top.Add(Ui.Text($"{r.MeasuredAt:HH:mm}", 16, C.Ink, true), 0, 0);
+                quality.VerticalOptions = LayoutOptions.Center;
+                top.Add(quality, 1, 0);
+                var left = Ui.V(6, top, Ui.Text($"심박 {Value(r.HrBpm)}, 호흡 {Value(r.RrPerMin)}회/분", 13, C.Ink));
+                row.Add(left, 0, 0);
+                Grid.SetColumnSpan(left, 2);
+            }
+            else
+            {
+                var left = Ui.V(6,
+                    Ui.Text($"{r.MeasuredAt:HH:mm}", 16, C.Ink, true),
+                    Ui.Text($"심박수 {Value(r.HrBpm)} BPM     호흡수 {Value(r.RrPerMin)} 회/분", 13, C.Ink));
+                row.Add(left, 0, 0);
+                row.Add(quality, 1, 0);
+            }
+            var chevron = Icons.Get("chevron-right", 20, C.Body);
+            if (LargeText.On) chevron.VerticalOptions = LayoutOptions.Center;
+            row.Add(chevron, 2, 0);
             var card = Ui.Card(row, C.Surface, C.Line, 20, new Thickness(18, 18, 14, 18));
             Ui.OnTap(card, () => _ = Nav.Push(new RecordDetailPage(r)));
             daySection.Add(card);

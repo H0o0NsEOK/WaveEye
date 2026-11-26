@@ -40,12 +40,13 @@ public sealed class MainTabsPage : WePage
     {
         var grid = new Grid { HeightRequest = 68, BackgroundColor = C.Surface, Padding = new Thickness(0, 6, 0, 4) };
         string[] icons = { "home", "scan", "map-pin", "chart", "user" };
-        string[] names = { "홈", "측정", "지도", "기록", "마이페이지" };
+        string[] names = { "홈", "측정", "지도", "기록", "내 정보" };   // 화면 이름만 "내 정보"(코드·탭 번호 TabMy는 그대로, 2026-11-26)
         for (int i = 0; i < icons.Length; i++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             var icon = Icons.Get(icons[i], 26, C.Body);
             var label = Ui.Text(names[i], 12, C.Body, false, 1.1, TextAlignment.Center);
+            label.FontSize = LargeText.Size(12, 15);   // 큰 글씨 모드에서도 탭 이름이 한 줄에 들어가도록 15까지만
             var item = new VerticalStackLayout { Spacing = 4, VerticalOptions = LayoutOptions.Center, Children = { icon, label } };
             int idx = i;
             var hit = new ContentView { Content = item, BackgroundColor = Colors.Transparent };
@@ -197,6 +198,18 @@ public sealed class MainTabsPage : WePage
     }
 
     /// <summary>측정·기록 흐름을 마치고 홈 탭으로 돌아온다.</summary>
+    /// <summary>
+    /// 큰 글씨 모드를 바꾼다(홈 스위치·마이페이지 화면 설정). 글자 크기는 화면을 만들 때 정해지므로
+    /// 메인 화면을 새로 만들어 보던 탭을 다시 연다(2026-11-26).
+    /// </summary>
+    public static void ApplyLargeText(bool on)
+    {
+        if (LargeText.On == on) return;
+        LargeText.On = on;
+        int tab = Instance?.current ?? TabHome;
+        Nav.SetRoot(new MainTabsPage(tab));
+    }
+
     public static async Task GoHomeAsync(int tab = TabHome)
     {
         await Nav.PopToRoot();

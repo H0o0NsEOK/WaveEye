@@ -15,7 +15,8 @@ public static class Widgets
     public static Border Metric(bool heart, MeasurementRecord? record, bool showSuffix, string unitText, string okStatus, string? metaText = null, bool showStability = false)
     {
         string label = heart ? "심박수" : "호흡수";
-        if (showSuffix) label += heart ? " · HR" : " · RR";
+        // 큰 글씨 모드는 카드 폭이 좁아 " · HR"이 잘리므로 뺀다(2026-11-26)
+        if (showSuffix && !LargeText.On) label += heart ? " · HR" : " · RR";
         var header = Ui.H(8, Icons.Get(heart ? "heart" : "wind", 24, heart ? C.Teal : C.RrBlue), Ui.Text(label, 15, C.Ink, true));
 
         var stack = Ui.V(0, header, Ui.Gap(18));
@@ -57,7 +58,8 @@ public static class Widgets
             }
             else stack.Add(value.HasValue ? Ui.StatusDot(okStatus, C.Teal) : Ui.StatusDot("신호 부족", C.Amber));
         }
-        return Ui.Card(stack, C.Surface, C.Line, 24, new Thickness(18, 20, 14, 22));
+        // 큰 글씨 모드는 글자가 들어갈 폭을 늘리려고 좌우 여백을 조금 줄인다
+        return Ui.Card(stack, C.Surface, C.Line, 24, LargeText.On ? new Thickness(14, 18, 10, 20) : new Thickness(18, 20, 14, 22));
     }
 
     public static Grid MetricPair(MeasurementRecord? record, bool showSuffix, string unitHr, string okStatus, string? meta = null, bool showStability = false)
@@ -104,12 +106,13 @@ public static class Widgets
                 VerticalOptions = LayoutOptions.Center,
             });
         }
-        var title = Ui.Text($"{StabilityTitle} {Word(level)}", 11, color, true, 1.25);
+        // 큰 글씨 모드: "측정 안정도 높음"이 두 줄로 나뉘어 "안정도 높음"으로 줄이고, 구간 개수 줄은 뺀다(2026-11-26)
+        var title = Ui.Text($"{(LargeText.On ? "안정도" : StabilityTitle)} {Word(level)}", 11, color, true, 1.25);
         title.VerticalOptions = LayoutOptions.Center;
         var row = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 6 };
         row.Add(dots, 0, 0);
         row.Add(title, 1, 0);
-        var view = Ui.V(4, row, Ui.Text($"구간 {total}개 중 {valid}개 유효", 11, C.Body));
+        var view = LargeText.On ? Ui.V(0, row) : Ui.V(4, row, Ui.Text($"구간 {total}개 중 {valid}개 유효", 11, C.Body));
         SemanticProperties.SetDescription(view, $"{StabilityTitle} {Word(level)}, 구간 {total}개 중 {valid}개 유효");
         return view;
     }
