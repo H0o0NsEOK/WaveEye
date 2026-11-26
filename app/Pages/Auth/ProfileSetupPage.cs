@@ -14,7 +14,7 @@ public sealed class ProfileSetupPage : WePage
         var info = Ui.Card(Ui.V(10,
                 Icons.Get("user", 28, C.Teal),
                 Ui.Text("필요한 만큼만 알려 주세요", 15, C.Ink, true),
-                Ui.Text("연령대와 성별은 선택 사항이에요. 마이페이지에서 언제든 수정할 수 있어요.", 13, C.Body, false, 1.5)),
+                Ui.Text("연령대와 성별은 선택 사항이에요. 내 정보에서 언제든 수정할 수 있어요.", 13, C.Body, false, 1.5)),
             C.Mint, Colors.Transparent, 24, new Thickness(20));
         ((View)((VerticalStackLayout)info.Content!).Children[0]).HorizontalOptions = LayoutOptions.Start;
 

@@ -44,7 +44,7 @@ public sealed class AiSummaryCard : ContentView
     Task<AiSummary> Fetch() => dates is { } d ? ApiClient.GetAiSummaryAsync(d, wholeMonth) : ApiClient.GetAiSummaryAsync(from, to);
 
     static View Frame(View body) => Ui.Card(Ui.V(10,
-            Ui.H(8, Icons.Get("info", 18, C.RrBlue), Ui.Text("AI 해설", 15, C.Ink, true)), body),
+            Ui.H(8, Icons.Get("info", 18, C.RrBlue), Ui.Text("AI 해설", LargeText.On ? 18 : 15, C.Ink, true)), body),   // 제목: 큰 글씨 모드는 조금 더(15+4 → 18+4)
         C.InfoBg, Colors.Transparent, 20, new Thickness(20, 16));
 
     void ShowIdle() =>

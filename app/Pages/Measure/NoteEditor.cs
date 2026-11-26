@@ -47,7 +47,7 @@ public sealed class NoteEditor : ContentView
         for (int i = 0; i < MeasurementNote.Tags.Length; i++)
         {
             var info = MeasurementNote.Tags[i];
-            var chip = new ChoiceChip(info.Label) { HeightRequest = 38, Selected = tags.Contains(info.Code) };
+            var chip = new ChoiceChip(info.Label) { HeightRequest = LargeText.Height(38), Selected = tags.Contains(info.Code) };
             chip.Tapped += (_, _) =>
             {
                 if (!tags.Remove(info.Code)) tags.Add(info.Code);
@@ -66,12 +66,13 @@ public sealed class NoteEditor : ContentView
         {
             condGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             int value = v;
-            var label = Ui.Text(MeasurementNote.ConditionLabel(value), 12, C.Ink, false, 1.15, TextAlignment.Center);
+            // 큰 글씨 모드: "아주 나쁨"·"아주 좋음"이 두 줄이 되므로 칸을 높이고 줄 간격을 줄여 아래가 잘리지 않게(2026-11-26)
+            var label = Ui.Text(MeasurementNote.ConditionLabel(value), 12, C.Ink, false, LargeText.On ? 1.05 : 1.15, TextAlignment.Center);
             label.VerticalTextAlignment = TextAlignment.Center;
             label.LineBreakMode = LineBreakMode.WordWrap;
             var pill = new Border
             {
-                HeightRequest = 44,
+                HeightRequest = LargeText.On ? 60 : 44,
                 Padding = new Thickness(2, 0),
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 },
                 Content = label,
@@ -88,7 +89,7 @@ public sealed class NoteEditor : ContentView
         StyleConditions();
 
         var stack = Ui.V(0,
-            Ui.H(8, Icons.Get("bookmark-plus", 20, C.Teal), Ui.Text(title, 15, C.Ink, true)),
+            Ui.H(8, Icons.Get("bookmark-plus", 20, C.Teal), Ui.Text(title, LargeText.On ? 17 : 15, C.Ink, true)),   // 큰 글씨 모드는 제목을 조금 더(15+4 → 17+4)
             Ui.Gap(4),
             Ui.Text("고르지 않아도 저장돼요. 기록이 쌓이면 상황별로 비교해 드려요.", 12, C.Body, false, 1.4),
             Ui.Gap(12), Ui.Text("지금 상황 (여러 개 선택)", 12, C.Body, true), Ui.Gap(8), tagGrid,

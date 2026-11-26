@@ -169,7 +169,8 @@ public sealed class SavedPage : WePage
         var bottom = Ui.V(10,
             Ui.Columns(10,
                 new ActionButton("상세 보기").OnClick(() => _ = OpenDetailAsync(record)),
-                new ActionButton("결과지 공유하기", true, "share").OnClick(() => _ = share!.OpenAsync())),
+                // 큰 글씨 모드는 아이콘 없이 짧게(반 칸에 글자가 잘렸음, 2026-11-26)
+                (LargeText.On ? new ActionButton("결과 공유하기") : new ActionButton("결과지 공유하기", true, "share")).OnClick(() => _ = share!.OpenAsync())),
             new ActionButton("홈으로 이동", false).OnClick(() => _ = MainTabsPage.GoHomeAsync()));
         var root = Ui.Screen(Ui.TopBar("저장 완료", () => { if (!share!.Close()) _ = MainTabsPage.GoHomeAsync(); }), content, bottom);
         share = new ShareSheet(root, record, Notify);
@@ -188,7 +189,7 @@ public sealed class SavedPage : WePage
             if (!await InactivityReminder.ShouldAskAsync()) return;
             InactivityReminder.MarkAsked();
             bool yes = await Dialog.ConfirmAsync(this, "측정을 잊지 않게 알려 드릴까요?",
-                "3일 넘게 측정을 쉬면 저녁 8시에 한 번 알려 드려요.\n마이페이지 → 측정 알림에서 언제든 끌 수 있어요.", "알림 받기", "괜찮아요");
+                "3일 넘게 측정을 쉬면 저녁 8시에 한 번 알려 드려요.\n내 정보 → 측정 알림에서 언제든 끌 수 있어요.", "알림 받기", "괜찮아요");
             if (!yes) { InactivityReminder.SetEnabled(false); return; }
             await MeasureReminder.EnsurePermissionAsync();
         }

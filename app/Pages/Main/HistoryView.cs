@@ -55,12 +55,22 @@ public sealed class HistoryView : ContentView
         pickTop.Margin = new Thickness(0, 0, 0, 6);
 
         // 달력 카드 안 아래: 상태 줄 + [AI 리포트 보기](처음부터 자리를 잡고 3일부터 켜짐) + 해설
-        var actionRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
-        pickStatus.VerticalOptions = LayoutOptions.Center;
-        pickShow.WidthRequest = 140;
         pickShow.OnClick(ShowAi);
-        actionRow.Add(pickStatus, 0, 0);
-        actionRow.Add(pickShow, 1, 0);
+        View actionRow;
+        if (LargeText.On)
+        {
+            // 큰 글씨 모드: 안내 문구는 카드 폭 전체에, [AI 리포트 보기]는 그 아래 한 줄 전체로(옆에 두면 문구가 4줄로 쪼개졌음, 2026-11-26)
+            actionRow = Ui.V(10, pickStatus, pickShow);
+        }
+        else
+        {
+            var g = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
+            pickStatus.VerticalOptions = LayoutOptions.Center;
+            pickShow.WidthRequest = 140;
+            g.Add(pickStatus, 0, 0);
+            g.Add(pickShow, 1, 0);
+            actionRow = g;
+        }
         pickBottom.Add(Ui.Gap(8));
         pickBottom.Add(Ui.Divider());
         pickBottom.Add(Ui.Gap(10));
@@ -181,7 +191,9 @@ public sealed class HistoryView : ContentView
     {
         int need = MonthCalendar.PickReadyCount;
         // 안내 글씨는 고르는 동안 바꾸지 않는다(사용자 결정 2026-11-20). 몇 개 골랐는지는 달력 색(1~2개 연한 색, 3개부터 파란색)과 버튼으로 보인다
-        pickStatus.Text = $"날짜를 눌러 골라 주세요. {need}일부터 리포트를 볼 수 있어요.";
+        pickStatus.Text = LargeText.On
+            ? $"날짜를 눌러 골라 주세요.\n{need}일부터 리포트를 볼 수 있어요."   // 큰 글씨 모드: 문장마다 한 줄씩
+            : $"날짜를 눌러 골라 주세요. {need}일부터 리포트를 볼 수 있어요.";
         pickShow.Enabled = calendar.Picked.Count >= need;
         aiHost.Content = null;
 
@@ -309,14 +321,31 @@ public sealed class HistoryView : ContentView
         foreach (var r in dayRecords)
         {
             var row = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 8 };
-            var left = Ui.V(6,
-                Ui.Text($"{r.MeasuredAt:HH:mm}", 16, C.Ink, true),
-                Ui.Text($"심박수 {Value(r.HrBpm)} BPM     호흡수 {Value(r.RrPerMin)} 회/분", 13, C.Ink));
-            row.Add(left, 0, 0);
             var quality = Ui.Text(r.QualityGood ? "품질 양호" : "일부 판단 보류", 11, r.QualityGood ? C.Teal : C.Amber, true);
             quality.VerticalOptions = LayoutOptions.Start;
-            row.Add(quality, 1, 0);
-            row.Add(Icons.Get("chevron-right", 20, C.Body), 2, 0);
+            if (LargeText.On)
+            {
+                // 큰 글씨 모드(2026-11-26): "품질 양호"를 시각 줄 오른쪽에 붙이고, 값 줄은 카드 폭 전체를 쓰게 한다.
+                // 값은 짧게 "심박 84, 호흡 16회/분"(예전 "심박수 84 BPM     호흡수 16 회/분"은 두 줄로 쪼개졌음)
+                var top = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 8 };
+                top.Add(Ui.Text($"{r.MeasuredAt:HH:mm}", 16, C.Ink, true), 0, 0);
+                quality.VerticalOptions = LayoutOptions.Center;
+                top.Add(quality, 1, 0);
+                var left = Ui.V(6, top, Ui.Text($"심박 {Value(r.HrBpm)}, 호흡 {Value(r.RrPerMin)}회/분", 13, C.Ink));
+                row.Add(left, 0, 0);
+                Grid.SetColumnSpan(left, 2);
+            }
+            else
+            {
+                var left = Ui.V(6,
+                    Ui.Text($"{r.MeasuredAt:HH:mm}", 16, C.Ink, true),
+                    Ui.Text($"심박수 {Value(r.HrBpm)} BPM     호흡수 {Value(r.RrPerMin)} 회/분", 13, C.Ink));
+                row.Add(left, 0, 0);
+                row.Add(quality, 1, 0);
+            }
+            var chevron = Icons.Get("chevron-right", 20, C.Body);
+            if (LargeText.On) chevron.VerticalOptions = LayoutOptions.Center;
+            row.Add(chevron, 2, 0);
             var card = Ui.Card(row, C.Surface, C.Line, 20, new Thickness(18, 18, 14, 18));
             Ui.OnTap(card, () => _ = Nav.Push(new RecordDetailPage(r)));
             daySection.Add(card);

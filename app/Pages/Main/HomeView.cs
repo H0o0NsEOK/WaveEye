@@ -19,7 +19,7 @@ public sealed class HomeView : ContentView
             Content = Icons.Get("user", 22, C.Ink),
             HorizontalOptions = LayoutOptions.End,
         };
-        SemanticProperties.SetDescription(profile, "마이페이지");
+        SemanticProperties.SetDescription(profile, "내 정보");
         Ui.OnTap(profile, () => MainTabsPage.Instance?.SelectTab(MainTabsPage.TabMy));
         // 로고 | [큰 글씨 ○] | 마이페이지. 큰 글씨 스위치는 은행 앱처럼 첫 화면에서 바로 보이게(2026-11-26)
         var header = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
@@ -63,6 +63,8 @@ public sealed class HomeView : ContentView
             recentNote.Text = string.Empty;
             tip.Content = TipCard("sun", "밝은 곳에서 편안하게 앉아 측정해 보세요.\n같은 환경에서 측정하면 비교하기 좋아요.");
         }
+        // 큰 글씨 모드: 문장 중간 줄바꿈을 띄어쓰기로(글자가 커져 저절로 줄이 바뀌므로 억지 줄바꿈이 어색함, 2026-11-26)
+        if (LargeText.On) heroBody.Text = heroBody.Text.Replace("\n", " ");
         metrics.Content = Widgets.MetricPair(latest, false, "bpm", "측정 완료");
         healthTip.Refresh();
     }
@@ -71,7 +73,7 @@ public sealed class HomeView : ContentView
     {
         var row = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 14 };
         row.Add(Icons.Get(icon, 24, C.RrBlue), 0, 0);
-        var label = Ui.Text(text, 12, C.Ink, false, 1.5);
+        var label = Ui.Text(LargeText.On ? text.Replace("\n", " ") : text, 12, C.Ink, false, 1.5);
         label.VerticalOptions = LayoutOptions.Center;
         row.Add(label, 1, 0);
         return Ui.Card(row, C.InfoBg, Colors.Transparent, 18, new Thickness(18, 16));

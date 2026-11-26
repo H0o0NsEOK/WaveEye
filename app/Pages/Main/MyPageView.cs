@@ -32,7 +32,7 @@ public sealed class MyPageView : ContentView
             C.Surface, C.Line, 24, new Thickness(18, 6));
 
         var stack = Ui.V(0,
-            Ui.Text("마이페이지", 17, C.Ink, true, 1.2, TextAlignment.Center),
+            Ui.Text("내 정보", 17, C.Ink, true, 1.2, TextAlignment.Center),
             Ui.Gap(22), profileCard,
             Ui.Gap(26), Ui.Text("화면 설정", 12, C.Body, true), Ui.Gap(10), display,
             Ui.Gap(26), Ui.Text("알림 설정", 12, C.Body, true), Ui.Gap(10), reminder,
