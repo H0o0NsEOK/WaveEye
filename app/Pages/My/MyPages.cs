@@ -1,9 +1,12 @@
 namespace WaveEye.Pages;
 
-/// <summary>[피그마 29] 프로필 수정.</summary>
+/// <summary>[피그마 29] 프로필 수정. 이메일 가입자는 이름(닉네임)도 고칠 수 있다(2026-12-01). 카카오 로그인은 카카오 닉네임을 보여 주기만 한다.</summary>
 public sealed class ProfileEditPage : WePage
 {
     readonly UserProfile profile;
+    readonly InputField? nameField;   // 이메일 가입자만
+    readonly ActionButton save = new("변경 내용 저장");
+    bool busy;
 
     public ProfileEditPage()
     {
@@ -18,23 +21,79 @@ public sealed class ProfileEditPage : WePage
                 Ui.Text("이메일은 이 화면에서 변경하지 않아요.", 12, C.Body)),
             C.Surface, C.Line, 24, new Thickness(20, 18));
 
+        // 이름: 이메일 가입자는 입력칸, 카카오는 카카오 닉네임 표시만
+        View? nameView = null;
+        if (AppConfig.UseServer && !SupabaseAuth.IsKakaoUser)
+        {
+            nameField = new InputField("이름 (닉네임)", "예: 홍길동", $"내 정보에 이 이름으로 보여요. {SupabaseAuth.NicknameMaxLength}자까지 쓸 수 있어요.");
+            nameField.Entry.MaxLength = SupabaseAuth.NicknameMaxLength;
+            nameField.Entry.Text = SupabaseAuth.Nickname ?? "";
+            nameField.Entry.TextChanged += (_, _) => nameField.SetState(FieldState.Normal);
+            nameView = nameField;
+        }
+        else if (AppConfig.UseServer && SupabaseAuth.Nickname is { } kakaoName)
+        {
+            nameView = Ui.Card(Ui.V(8,
+                    Ui.Text("이름", 12, C.Body),
+                    Ui.Text(kakaoName, 17, C.Ink, true),
+                    Ui.Text("카카오 계정의 이름을 사용해요.", 12, C.Body)),
+                C.Surface, C.Line, 24, new Thickness(20, 18));
+        }
+
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Title("나의 프로필", 27), Ui.Gap(10), Ui.Body("선택 정보를 확인하고 수정할 수 있어요."),
             Ui.Gap(20), emailCard,
             Ui.Gap(24), Ui.Text("연령대 (선택)", 15, C.Ink, true), Ui.Gap(10), ageGrid,
             Ui.Gap(24), Ui.Text("성별 (선택)", 15, C.Ink, true), Ui.Gap(10), genderGrid,
             Ui.Gap(18), Ui.Body("연령대와 성별은 모두 선택 사항이에요. 변경 내용은 저장을 눌러야 반영돼요."));
+        if (nameView is not null)
+        {
+            int at = content.Children.IndexOf(emailCard) + 1;
+            content.Children.Insert(at, Ui.Gap(20));
+            content.Children.Insert(at + 1, nameView);
+        }
 
+        save.OnClick(() => _ = SaveAsync(age, gender));
         var bottom = Ui.V(2,
-            new ActionButton("변경 내용 저장").OnClick(() =>
-            {
-                profile.AgeBand = age;
-                profile.Gender = gender;
-                AppServices.Profiles.Save(profile);
-                _ = Nav.Replace(new ProfileSavedPage(profile));
-            }),
+            save,
             Ui.Link("취소 · 저장하지 않고 돌아가기", () => _ = Nav.Pop()));
         Content = Ui.Screen(Ui.TopBar("프로필 수정", () => _ = Nav.Pop()), content, bottom);
+    }
+
+    async Task SaveAsync(string? age, string? gender)
+    {
+        if (busy) return;
+        string? name = null;
+        if (nameField is not null)
+        {
+            name = SupabaseAuth.NormalizeNickname(nameField.Entry.Text);
+            if (name is null)
+            {
+                nameField.SetState(FieldState.Error, $"이름을 1~{SupabaseAuth.NicknameMaxLength}자로 입력해 주세요");
+                return;
+            }
+        }
+        busy = true;
+        save.Enabled = false;
+        try
+        {
+            // 이름은 서버(Supabase Auth)에, 연령대·성별은 휴대폰에 저장한다. 이름 저장이 실패하면 화면에 머문다(다시 누를 수 있게)
+            if (name is not null && name != SupabaseAuth.Nickname)
+            {
+                try { await SupabaseAuth.UpdateNicknameAsync(name); }
+                catch (ApiException ex)
+                {
+                    AppLog.Warn($"nickname save failed: {ex.Code}");
+                    await Notify("이름을 저장하지 못했어요", ex.Code == "NETWORK_ERROR" ? "인터넷 연결을 확인한 뒤 다시 시도해 주세요." : ex.Message);
+                    return;
+                }
+            }
+            profile.AgeBand = age;
+            profile.Gender = gender;
+            AppServices.Profiles.Save(profile);
+            await Nav.Replace(new ProfileSavedPage(profile));
+        }
+        finally { busy = false; save.Enabled = true; }
     }
 }
 
@@ -55,6 +114,7 @@ public sealed class ProfileSavedPage : WePage
         var saved = Ui.Card(Ui.V(14,
                 Ui.Text("저장된 프로필", 12, C.Body),
                 Ui.Text(profile.Email, 17, C.Ink, true),
+                Row("이름", AppConfig.UseServer && SupabaseAuth.Nickname is { } nick ? nick : "입력 안 함"),
                 Row("연령대 (선택)", profile.AgeBand ?? "선택 안 함"),
                 Row("성별 (선택)", profile.Gender ?? "선택 안 함")),
             C.Surface, C.Line, 24, new Thickness(20, 18));

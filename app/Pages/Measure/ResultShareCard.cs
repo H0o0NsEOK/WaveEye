@@ -152,7 +152,10 @@ public static class ResultShareCard
     static void Draw(ICanvas c, MeasurementRecord r, Layout p, Microsoft.Maui.Graphics.IImage? logo)
     {
         float H = p.Height;
-        // 배경: 앱 히어로 카드와 같은 연한 파랑 → 흰색
+        // 배경: 앱 히어로 카드와 같은 연한 파랑 → 흰색.
+        // 그라데이션은 SaveState/RestoreState 안에서만 쓴다. 안드로이드에서는 그라데이션(셰이더)이 채우기 붓에 남아,
+        // 뒤에서 FillColor를 바꿔도 점(●)·칩·카드가 배경색으로 칠해지고 로고 주변에 네모가 생겼다(2026-12-01 결과지 확인)
+        c.SaveState();
         c.SetFillPaint(new LinearGradientPaint(new[]
             {
                 new PaintGradientStop(0f, C.Mint),
@@ -160,6 +163,7 @@ public static class ResultShareCard
                 new PaintGradientStop(1f, Colors.White),
             }, new Point(0, 0), new Point(0.35, 1)), new RectF(0, 0, W, H));
         c.FillRectangle(0, 0, W, H);
+        c.RestoreState();
 
         // 머리: 로고 + WaveEye / 오른쪽 "오늘의 리듬 결과지"
         float y = 18;
@@ -310,13 +314,17 @@ public static class ResultShareCard
 
     static void Icon(ICanvas c, string name, float x, float y, float size, Color color)
     {
+        // 경로 좌표를 직접 바꾸지 않고(안드로이드에서 아이콘이 그려지지 않았음) 캔버스를 옮기고 키워서 24×24 그대로 그린다
         var path = PathBuilder.Build(Icons.Raw(name));
-        path.Transform(Matrix3x2.CreateScale(size / 24f) * Matrix3x2.CreateTranslation(x, y));
+        c.SaveState();
+        c.Translate(x, y);
+        c.Scale(size / 24f, size / 24f);
         c.StrokeColor = color;
-        c.StrokeSize = 2f * size / 24f;
+        c.StrokeSize = 2f;
         c.StrokeLineCap = LineCap.Round;
         c.StrokeLineJoin = LineJoin.Round;
         c.DrawPath(path);
+        c.RestoreState();
     }
 
     static void Text(ICanvas c, string text, float x, float y, float w, float h, float size, Color color, bool bold,

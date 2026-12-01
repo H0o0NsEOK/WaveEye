@@ -18,6 +18,10 @@ public static class SupabaseAuth
     const string UserIdKey = "auth_user_id";
     const string EmailKey = "auth_email";
     const string NicknameKey = "auth_nickname";
+    const string ProviderKey = "auth_provider";
+
+    /// <summary>이름(닉네임) 최대 글자 수(이메일 가입자가 직접 입력, 2026-12-01)</summary>
+    public const int NicknameMaxLength = 12;
 
     /// <summary>카카오 로그인 후 앱으로 돌아오는 주소(Supabase Redirect URLs와 AuthCallbackActivity에 같은 값 등록)</summary>
     public const string KakaoCallbackUri = "waveeye://auth-callback";
@@ -30,8 +34,47 @@ public static class SupabaseAuth
     public static bool IsSignedIn => Preferences.Default.ContainsKey(UserIdKey);
     public static string? Email => Preferences.Default.Get<string?>(EmailKey, null);
 
-    /// <summary>카카오 닉네임(카카오 로그인 사용자만). 기기에만 보관하며 DB에는 저장하지 않는다.</summary>
+    /// <summary>
+    /// 화면에 보여 줄 이름(닉네임). 카카오 로그인은 카카오 닉네임, 이메일 가입은 사용자가 프로필 설정에서 직접 입력한 이름(2026-12-01).
+    /// 둘 다 Supabase Auth 사용자 정보(user_metadata)에 있고, 로그인할 때 읽어 기기에 기억해 둔다. WaveEye DB 테이블에는 저장하지 않는다.
+    /// </summary>
     public static string? Nickname => Preferences.Default.Get<string?>(NicknameKey, null);
+
+    /// <summary>카카오로 로그인한 사용자인지(이름은 카카오 닉네임을 쓰므로 앱에서 바꾸지 않는다)</summary>
+    public static bool IsKakaoUser => Preferences.Default.Get<string?>(ProviderKey, null) == "kakao";
+
+    /// <summary>이름 앞뒤 공백을 지우고, 비었거나 너무 길면 null</summary>
+    public static string? NormalizeNickname(string? text)
+    {
+        var t = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return t.Length is >= 1 and <= NicknameMaxLength ? t : null;
+    }
+
+    /// <summary>
+    /// 이름(닉네임) 저장: Supabase Auth 사용자 정보(user_metadata.nickname)를 본인 토큰으로 고친다(PUT /auth/v1/user).
+    /// 백엔드·DB 변경 없이 다른 기기에서 로그인해도 같은 이름이 보인다.
+    /// </summary>
+    public static async Task UpdateNicknameAsync(string nickname)
+    {
+        var name = NormalizeNickname(nickname) ?? throw new ApiException(400, "INVALID_NICKNAME", $"이름은 1~{NicknameMaxLength}자로 입력해 주세요.");
+        var token = await GetAccessTokenAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/auth/v1/user") { Content = JsonContent.Create(new { data = new { nickname = name } }) };
+        request.Headers.Add("apikey", AppConfig.SupabasePublishableKey);
+        request.Headers.Authorization = new("Bearer", token);
+        string body;
+        try
+        {
+            using var response = await Http.SendAsync(request);
+            body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode) throw ToAuthError(response, body);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new ApiException(0, "NETWORK_ERROR", "인터넷 연결을 확인해 주세요.");
+        }
+        SaveUserInfo(body, isUserJson: true);
+        if (Nickname is null) Preferences.Default.Set(NicknameKey, name);   // 응답에 이름이 없더라도 방금 저장한 이름을 보여 준다
+    }
 
     public static Task SignInAsync(string email, string password) =>
         RequestSessionAsync("/auth/v1/token?grant_type=password", new { email = email.Trim(), password });
@@ -53,6 +96,7 @@ public static class SupabaseAuth
         if (session?.AccessToken is null)
             throw new ApiException(400, "EMAIL_CONFIRMATION_REQUIRED", ConfirmationSentMessage);
         await SaveSessionAsync(session);
+        SaveUserInfo(body, isUserJson: false);
     }
 
     /// <summary>
@@ -86,6 +130,7 @@ public static class SupabaseAuth
         Preferences.Default.Remove(UserIdKey);
         Preferences.Default.Remove(EmailKey);
         Preferences.Default.Remove(NicknameKey);
+        Preferences.Default.Remove(ProviderKey);
         InactivityReminder.MarkUsed(false);   // 로그아웃·탈퇴하면 잊지 않게 알림 예약도 지운다
     }
 
@@ -163,24 +208,34 @@ public static class SupabaseAuth
         var user = JsonSerializer.Deserialize<AuthUser>(body, Json);
         await SaveSessionAsync(new AuthSession(access, refresh, expiresIn > 0 ? expiresIn : 3600, user));
 
-        var nickname = ReadNickname(body);
-        if (nickname is null) Preferences.Default.Remove(NicknameKey);
-        else Preferences.Default.Set(NicknameKey, nickname);
+        SaveUserInfo(body, isUserJson: true);
     }
 
-    /// <summary>Supabase 사용자 정보(user_metadata)에서 카카오 닉네임을 읽는다. 없으면 null.</summary>
-    static string? ReadNickname(string userJson)
+    /// <summary>
+    /// 사용자 정보에서 이름(user_metadata의 nickname 등)과 로그인 방식(app_metadata.provider: kakao / email)을 읽어 기기에 기억한다.
+    /// isUserJson: true면 body가 사용자 정보 자체, false면 로그인 응답(그 안의 "user")
+    /// </summary>
+    static void SaveUserInfo(string body, bool isUserJson)
     {
         try
         {
-            using var doc = JsonDocument.Parse(userJson);
-            if (!doc.RootElement.TryGetProperty("user_metadata", out var meta) || meta.ValueKind != JsonValueKind.Object) return null;
-            foreach (var key in new[] { "nickname", "name", "full_name", "preferred_username", "user_name" })
-                if (meta.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()))
-                    return v.GetString()!.Trim();
+            using var doc = JsonDocument.Parse(body);
+            var user = doc.RootElement;
+            if (!isUserJson && !(user.TryGetProperty("user", out user) && user.ValueKind == JsonValueKind.Object)) return;
+
+            string? nickname = null;
+            if (user.TryGetProperty("user_metadata", out var meta) && meta.ValueKind == JsonValueKind.Object)
+                foreach (var key in new[] { "nickname", "name", "full_name", "preferred_username", "user_name" })
+                    if (meta.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()))
+                    { nickname = v.GetString()!.Trim(); break; }
+            if (nickname is null) Preferences.Default.Remove(NicknameKey);
+            else Preferences.Default.Set(NicknameKey, nickname);
+
+            if (user.TryGetProperty("app_metadata", out var app) && app.ValueKind == JsonValueKind.Object
+                && app.TryGetProperty("provider", out var provider) && provider.ValueKind == JsonValueKind.String)
+                Preferences.Default.Set(ProviderKey, provider.GetString()!);
         }
         catch (JsonException) { }
-        return null;
     }
 
     static ApiException SessionExpired() => new(401, "SESSION_EXPIRED", "로그인이 만료됐어요. 다시 로그인해 주세요.");
@@ -192,6 +247,7 @@ public static class SupabaseAuth
         if (!response.IsSuccessStatusCode) throw ToAuthError(response, body);
         var session = JsonSerializer.Deserialize<AuthSession>(body, Json) ?? throw new ApiException(500, "AUTH_ERROR", "로그인 응답을 읽지 못했어요.");
         await SaveSessionAsync(session);
+        SaveUserInfo(body, isUserJson: false);   // 이메일 로그인·토큰 갱신 때도 이름을 읽는다(다른 기기에서 바꾼 이름도 반영)
     }
 
     static async Task SaveSessionAsync(AuthSession s)
