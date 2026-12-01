@@ -67,6 +67,9 @@ public sealed class HistoryView : ContentView
         pickBottom.Add(aiHost);
 
         var calCard = Ui.Card(Ui.V(0, pickTop, calendar, pickBottom), C.Surface, C.Line, 24, new Thickness(16, 18, 16, 16));
+        // 카드 안의 빈 곳(요일 줄, 칸 사이, 누를 수 없던 날짜 등)을 눌러도 뒤의 어두운 막으로 전달되어
+        // 날짜 고르기가 닫혀 버리지 않게, 카드가 누르기를 받아서 끝낸다(2026-12-01). 닫기는 카드 바깥 어두운 곳만
+        calCard.GestureRecognizers.Add(new TapGestureRecognizer());
 
         // 달력 줄: 고르는 동안 카드 뒤(양옆 여백 포함)를 어둡게 → 달력 카드만 떠 보인다
         var calRow = new Grid();
