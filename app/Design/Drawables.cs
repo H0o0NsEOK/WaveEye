@@ -569,7 +569,7 @@ public sealed class MonthCalendar : VerticalStackLayout
             var number = Ui.Text(date.Day.ToString(), 16, isSel ? Colors.White : (inMonth ? C.Ink : C.Hint), isSel, 1.0, TextAlignment.Center);
             // 점은 기록이 없는 날에도 투명하게 자리를 차지한다 → 모든 날짜 숫자가 같은 높이에 놓인다
             // (예전에는 점을 숨겨 빈 날은 숫자만 가운데로 내려가, 기록 있는 날 숫자가 더 위에 보였음, 2026-11-26)
-            var dot = new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = isSel ? Colors.White : C.Teal, Opacity = has && inMonth ? 1 : 0, HorizontalOptions = LayoutOptions.Center };
+            var dot = new MShapes.Ellipse { WidthRequest = 5, HeightRequest = 5, Fill = isSel ? Colors.White : C.Teal, Opacity = !has ? 0 : (inMonth || isSel ? 1 : 0.45), HorizontalOptions = LayoutOptions.Center };
             var cell = new Border
             {
                 WidthRequest = CellWidth,
@@ -580,8 +580,11 @@ public sealed class MonthCalendar : VerticalStackLayout
                 StrokeShape = new MShapes.RoundRectangle { CornerRadius = 12 },
                 Content = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center, Children = { number, dot } },
             };
-            if (inMonth) Ui.OnTap(cell, () =>
+            // 앞뒤 달의 흐린 날짜도 기록이 있으면 흐린 점을 보여 주고(예: 11월 화면의 12월 1일), 누르면 그 달로 넘어가 고른다(2026-12-01).
+            // 예전에는 이번 달 날짜만 점·누르기가 됐다
+            Ui.OnTap(cell, () =>
             {
+                if (!inMonth) month = new DateTime(date.Year, date.Month, 1);
                 if (pickMode) { TogglePick(date); return; }
                 selected = date; Render(); DateSelected?.Invoke(date);
             });
