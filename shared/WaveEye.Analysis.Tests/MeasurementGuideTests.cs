@@ -76,22 +76,51 @@ public class MeasurementGuideTests
         Assert.Equal(MeasurementIssue.Unstable, MeasurementGuide.Evaluate([V(70), V(75), V(81)], [V(15), V(15), V(15)]).Issue);
     }
 
+    /// <summary>2026-12-01 S948N 5분 측정의 실제 구간 값(보류 구간은 빼고 시간 순서)</summary>
+    private static readonly double[] RealHr5Min =
+    [
+        80.7, 80.2, 80.2, 79.8, 78.7, 79.4, 79.6, 79.2, 78.3, 78.5, 78.7, 79.2, 78.9, 79.2, 79.4, 80.7, 82.0, 82.6, 83.7, 83.3,
+        83.1, 83.1, 83.9, 85.0, 86.1, 85.4, 84.1, 84.1, 87.6, 88.7, 87.0, 86.7, 86.7, 86.7, 86.3, 85.4, 86.5, 87.8, 89.1, 89.5,
+        90.2, 90.2, 90.0, 88.9, 72.5, 84.4, 83.3, 84.6, 84.8, 86.1, 84.8, 108.6, 86.1, 86.1, 85.7, 86.1,
+    ];
+
+    private static readonly double[] RealRr5Min =
+    [
+        13.8, 9.5, 9.9, 11.2, 10.8, 10.4, 9.9, 9.1, 9.9, 11.9, 9.9, 16.0, 16.0, 8.4, 8.9, 9.7, 11.0, 9.9, 11.5, 9.9, 11.5, 8.4, 11.9,
+        15.1, 16.4, 17.5, 14.5, 14.1, 14.9, 17.1, 19.7, 21.8, 22.7, 13.4, 19.0, 11.2, 14.1, 15.1, 13.6, 12.1, 9.5, 13.4, 13.8, 15.6,
+        19.9, 19.9, 12.8, 9.7, 9.7, 12.3, 12.8, 11.7,
+    ];
+
+    [Fact]
+    public void 긴_측정은_서서히_변한_값이_아니라_옆_구간끼리_튄_횟수로_흔들림을_본다()
+    {
+        // 실제 5분: 심박은 78 → 90으로 서서히 오름(전체 폭 > 10)이지만 튄 곳은 4/55 → 안내 없음
+        Assert.True(RealHr5Min.Max() - RealHr5Min.Min() > MeasurementGuide.HrUnstableSpread);
+        Assert.Equal(4.0 / 55, MeasurementGuide.JumpRatio(RealHr5Min, MeasurementGuide.HrUnstableSpread), 6);
+        // 호흡은 9 → 16 → 8 → 22처럼 오감 20/51 → 흔들림 안내
+        Assert.Equal(20.0 / 51, MeasurementGuide.JumpRatio(RealRr5Min, MeasurementGuide.RrUnstableSpread), 6);
+
+        var g = MeasurementGuide.Evaluate(RealHr5Min.Select(v => V(v)).ToArray(), RealRr5Min.Select(v => V(v)).ToArray());
+        Assert.Equal(GuideLevel.Ok, g.Hr.Level);
+        Assert.Equal(GuideLevel.Caution, g.Rr.Level);
+        Assert.Equal(MeasurementIssue.Unstable, g.Issue);
+        Assert.Equal("RR", g.Signal);
+    }
+
     [Fact]
     public void 긴_측정은_한_번_튄_구간만으로_흔들림_안내를_하지_않는다()
     {
-        // 1분 측정(구간 9개): 한 구간만 95로 튐 → 위아래 1개씩 빼고 보면 차이 4 → 안내 없음
+        // 1분(구간 9개): 한 구간만 95로 튐 → 위·아래 2번(8쌍 중 25%) → 안내 없음
         var oneMinute = new[] { 72.0, 73, 74, 72, 95, 73, 75, 74, 73 }.Select(v => V(v)).ToArray();
         Assert.Equal(GuideLevel.Ok, MeasurementGuide.Evaluate(oneMinute, [V(15), V(15), V(15)]).Level);
 
-        // 값이 계속 크게 오가면(70대와 90대가 여러 번) 긴 측정도 흔들림 안내
+        // 값이 계속 크게 오가면 긴 측정도 흔들림 안내
         var shaky = new[] { 70.0, 92, 71, 93, 70, 94, 72, 91, 70 }.Select(v => V(v)).ToArray();
         Assert.Equal(MeasurementIssue.Unstable, MeasurementGuide.Evaluate(shaky, [V(15), V(15), V(15)]).Issue);
 
         // 30초 측정(3개)은 예전과 같이 최대 - 최소
-        Assert.Equal(11, MeasurementGuide.Spread([70, 75, 81]));
-        // 5분 측정(57개)은 위아래 5개씩 뺀다
-        var fiveMinutes = Enumerable.Range(0, 57).Select(i => 70.0 + (i % 5)).Concat([40.0, 180.0]).ToList();
-        Assert.Equal(4, MeasurementGuide.Spread(fiveMinutes));
+        Assert.True(MeasurementGuide.IsUnstable([70, 75, 81], MeasurementGuide.HrUnstableSpread));
+        Assert.False(MeasurementGuide.IsUnstable([70, 75, 80], MeasurementGuide.HrUnstableSpread));
     }
 
     [Fact]

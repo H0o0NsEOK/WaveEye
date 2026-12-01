@@ -60,8 +60,11 @@ public sealed record MeasurementGuideResult(
 ///     예) 2026-11-20 폴드7 분당 34회: 범위 밖 2 + 9.5 → "범위 밖" 안내(값은 보이지만 믿기 어렵다고 알림)
 ///   - 유효 구간끼리 차이가 큼(심박 10회/분, 호흡 4회/분 초과) → Caution "값이 구간마다 달랐어요"
 ///     예) 2026-11-20 S948N 분당 20회: 9.3 / 보류 / 22.8 → 흔들림 안내
-///     1·3·5분 측정(2026-12-01, 구간 9~57개)은 유효 값이 4개 이상이면 위아래 10%(적어도 1개씩)를 빼고 차이를 본다.
-///     구간이 많으면 한 번 튄 구간만으로 매번 흔들림 안내가 뜨기 때문(30초 측정의 3개 이하는 예전과 같음)
+///     1·3·5분 측정(2026-12-01, 구간 9~57개, 유효 값 4개 이상)은 전체 폭 대신 바로 옆 구간끼리 튄 횟수를 본다:
+///     옆 구간과 심박 5·호흡 2(위 기준의 절반)보다 많이 다르면 "튐", 튄 비율이 25%를 넘으면 흔들림.
+///     옆 구간은 5초 차이에 20초 중 15초가 겹쳐 몸이 실제로 변하면 조금씩만 달라지고, 측정이 흔들리면 크게 튄다.
+///     예) 2026-12-01 S948N 5분: 심박이 78 → 90으로 서서히 오름(전체 폭 11, 실제 변화) + 튄 곳 4/55 → 안내 없음,
+///         호흡은 9 → 16 → 8 → 22처럼 오감 20/51 → 흔들림 안내. 한 구간만 튀면 위·아래 2번이라 1분(8쌍)도 25% 이하로 안내 없음
 ///   - 그 밖(보류 0~1개, 값이 비슷함) → Ok. 3개 중 1개 보류는 흔하고 결과도 맞았다(11-20 16:55 측정 15.6·18.6)
 ///     → 안내를 너무 자주 띄우면 믿음이 떨어지므로 알리지 않는다
 /// 전체 판단: 두 신호 중 높은 단계, 같은 단계면 더 심각한 이유(<see cref="MeasurementIssue.Order"/>).
@@ -70,6 +73,12 @@ public static class MeasurementGuide
 {
     public const double HrUnstableSpread = 10.0;
     public const double RrUnstableSpread = 4.0;
+
+    /// <summary>긴 측정: 옆 구간과 이 비율(× 위 기준)보다 많이 다르면 튐</summary>
+    public const double LongJumpFraction = 0.5;
+
+    /// <summary>긴 측정: 튄 비율이 이보다 크면 흔들림</summary>
+    public const double LongJumpRatio = 0.25;
 
     public static MeasurementGuideResult Evaluate(IReadOnlyList<GuideSegment>? hr, IReadOnlyList<GuideSegment>? rr)
     {
@@ -96,16 +105,28 @@ public static class MeasurementGuide
         if (valid.Count == 0) return new(signal, GuideLevel.Hold, worstHold ?? MeasurementIssue.AnalysisError);
         if (holds.Count > valid.Count) return new(signal, GuideLevel.Caution, worstHold ?? MeasurementIssue.AnalysisError);
         double limit = signal == "HR" ? HrUnstableSpread : RrUnstableSpread;
-        if (valid.Count >= 2 && Spread(valid) > limit) return new(signal, GuideLevel.Caution, MeasurementIssue.Unstable);
+        if (IsUnstable(valid, limit)) return new(signal, GuideLevel.Caution, MeasurementIssue.Unstable);
         return new(signal, GuideLevel.Ok, null);
     }
 
-    /// <summary>유효 값의 차이. 3개 이하는 최대 - 최소, 4개 이상(1분 이상 측정)은 위아래 10%(적어도 1개씩)를 뺀 최대 - 최소</summary>
-    internal static double Spread(IReadOnlyList<double> values)
+    /// <summary>
+    /// 유효 값(시간 순서)이 흔들렸는지. 3개 이하(30초 측정)는 최대 - 최소가 기준을 넘으면,
+    /// 4개 이상(1분 이상 측정)은 옆 구간과 기준의 절반보다 많이 다른 곳이 25%를 넘으면 흔들림
+    /// </summary>
+    internal static bool IsUnstable(IReadOnlyList<double> values, double limit)
     {
-        var sorted = values.OrderBy(v => v).ToList();
-        int cut = sorted.Count <= 3 ? 0 : Math.Max(1, sorted.Count / 10);
-        return sorted[^(cut + 1)] - sorted[cut];
+        if (values.Count < 2) return false;
+        if (values.Count <= 3) return values.Max() - values.Min() > limit;
+        return JumpRatio(values, limit) > LongJumpRatio;
+    }
+
+    /// <summary>옆 구간과 limit × LongJumpFraction보다 많이 다른 쌍의 비율</summary>
+    internal static double JumpRatio(IReadOnlyList<double> values, double limit)
+    {
+        int jumps = 0;
+        for (int i = 1; i < values.Count; i++)
+            if (Math.Abs(values[i] - values[i - 1]) > limit * LongJumpFraction) jumps++;
+        return (double)jumps / (values.Count - 1);
     }
 
     /// <summary>구간 보류 이유(엔진 코드) → 문제 코드. ROI_LOST는 심박이면 얼굴, 호흡이면 가슴 상자</summary>
