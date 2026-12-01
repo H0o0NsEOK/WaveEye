@@ -118,6 +118,14 @@ public class MeasurementGuideTests
         var shaky = new[] { 70.0, 92, 71, 93, 70, 94, 72, 91, 70 }.Select(v => V(v)).ToArray();
         Assert.Equal(MeasurementIssue.Unstable, MeasurementGuide.Evaluate(shaky, [V(15), V(15), V(15)]).Issue);
 
+        // 1분 실측(2026-12-01, 끝 구간 보류로 유효 8개): 한 구간만 튐 → 7쌍 중 2번(29%)이지만 3번 미만이라 안내 없음
+        Assert.False(MeasurementGuide.IsUnstable([9.3, 9.5, 14.7, 10.6, 9.7, 8.7, 8.9, 9.1], MeasurementGuide.RrUnstableSpread));
+        Assert.False(MeasurementGuide.IsUnstable([76.7, 78.0, 78.9, 80.2, 81.5, 71.9, 74.5, 68.7], MeasurementGuide.HrUnstableSpread));
+        // 3분 실측: 45~115초에 5초마다 크게 튐 → 흔들림
+        Assert.True(MeasurementGuide.IsUnstable(
+            [84.2, 83.6, 82.3, 82.1, 82.3, 82.3, 81.9, 82.1, 82.7, 91.6, 90.5, 75.8, 89.7, 79.5, 73.8, 98.1, 73.8, 95.3, 86.2, 96.6,
+             98.5, 115.9, 116.9, 84.7, 84.7, 85.3, 87.5, 87.1, 79.0, 79.0, 79.0, 84.2], MeasurementGuide.HrUnstableSpread));
+
         // 30초 측정(3개)은 예전과 같이 최대 - 최소
         Assert.True(MeasurementGuide.IsUnstable([70, 75, 81], MeasurementGuide.HrUnstableSpread));
         Assert.False(MeasurementGuide.IsUnstable([70, 75, 80], MeasurementGuide.HrUnstableSpread));
