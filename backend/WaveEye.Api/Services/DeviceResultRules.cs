@@ -10,7 +10,8 @@ namespace WaveEye.Api.Services;
 ///
 /// 규칙 (서버 엔진·DB 제약과 같게)
 ///   - 분석 버전: 등록된 휴대폰 모델 버전과 같아야 함                                   → 400 UNKNOWN_ENGINE
-///   - 촬영 정보: fps·길이는 영상 검사와 같은 범위(Measurement 설정), 프레임 수가 fps × 길이와 비슷 → 400 INVALID_CAPTURE
+///   - 촬영 정보: fps는 영상 검사와 같은 범위(Measurement 설정), 길이는 휴대폰 분석 범위(DeviceAnalysis 설정, 30초~5분),
+///                프레임 수가 fps × 길이와 비슷                                         → 400 INVALID_CAPTURE
 ///   - 구간: 종류 HR/RR, 판정 VALID/HOLD, 0 ≤ 시작 < 끝 ≤ 길이, 같은 종류·시작 중복 없음, 종류마다 개수 제한,
 ///           VALID는 값이 범위 안(HR 40~180, RR 8~28)이고 이유 없음, HOLD는 값 없이 정해진 이유 코드,
 ///           signal_quality는 0~1, 심박 구간은 1개 이상                                → 400 INVALID_SEGMENTS
@@ -54,8 +55,9 @@ internal static class DeviceResultRules
         double fps = request.Fps ?? double.NaN, duration = request.DurationSec ?? double.NaN;
         if (!double.IsFinite(fps) || fps < (double)capture.MinFps || fps > (double)capture.MaxFps)
             captureErrors.Add($"fps는 {capture.MinFps}~{capture.MaxFps}여야 합니다.");
-        if (!double.IsFinite(duration) || duration < (double)capture.MinDurationSec || duration > (double)capture.MaxDurationSec)
-            captureErrors.Add($"측정 길이는 {capture.MinDurationSec}~{capture.MaxDurationSec}초여야 합니다.");
+        // 길이는 휴대폰 분석 범위(DeviceAnalysis 설정, 30초~5분)로 본다. 서버 분석의 25~35초는 영상 업로드 용량 때문
+        if (!double.IsFinite(duration) || duration < (double)device.MinDurationSec || duration > (double)device.MaxDurationSec)
+            captureErrors.Add($"측정 길이는 {device.MinDurationSec}~{device.MaxDurationSec}초여야 합니다.");
         if (request.FrameCount is not { } frames || frames <= 0)
         {
             captureErrors.Add("프레임 수가 필요합니다.");

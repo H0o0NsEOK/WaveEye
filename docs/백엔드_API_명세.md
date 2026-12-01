@@ -167,7 +167,7 @@
 ```
 - `analysisMode: "DEVICE"`로 만든 측정에만 보낼 수 있습니다. 저장되면 측정이 바로 `COMPLETED`가 됩니다.
 - `engineVersion`: 휴대폰 분석 계산의 버전. 지금 서버는 `analysis-0.2`만 받습니다(계산이 바뀌면 함께 올림).
-- `fps`·`durationSec`: 영상 검사와 같은 범위(24~65, 25~35초). `frameCount`는 fps × 길이와 비슷해야 합니다(±25%). `droppedFrames`·`processingMs`는 선택.
+- `fps`: 영상 검사와 같은 범위(24~65). `durationSec`: 휴대폰 분석 측정 길이 25~305초(앱에서 30초·1분·3분·5분 선택, 서버 분석 영상의 25~35초와 따로). `frameCount`는 fps × 길이와 비슷해야 합니다(±25%). `droppedFrames`·`processingMs`는 선택. 구간은 신호마다 최대 60개(5분을 20초 구간·5초 간격으로 자르면 57개).
 - `segments`: 구간마다 1개. `status`가 `VALID`면 `value`(HR 40~180, RR 8~28)만, `HOLD`면 `holdReason`(`ROI_LOST`·`LOW_PERIODICITY`·`OUT_OF_RANGE`·`ANALYSIS_ERROR`)만 넣습니다. `signalQuality`(0~1)는 선택. 심박 구간은 1개 이상 필요하고, 호흡 구간이 없으면 결과의 `rr`은 0/0으로 저장됩니다.
 - **평균(`meanValue`)·유효 개수는 서버가 구간 값으로 계산합니다**(앱이 평균을 보내지 않음).
 - 같은 요청을 다시 보내면(응답을 못 받은 경우) 저장된 결과를 그대로 돌려줍니다.

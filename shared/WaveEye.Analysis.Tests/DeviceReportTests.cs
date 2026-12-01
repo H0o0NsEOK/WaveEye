@@ -98,18 +98,18 @@ public class DeviceReportTests
 
     // ── 서버로 보낼 결과 ─────────────────────────────────────
 
-    /// <summary>정답을 아는 가짜 30초 측정. dropEvery를 주면 그 간격마다 1장씩 빠뜨린다(끊김 흉내)</summary>
-    private static OnDeviceCaptureData FakeCapture(double hr = 72, double rr = 15, int dropEvery = 0, Func<int, bool>? chestAt = null)
+    /// <summary>정답을 아는 가짜 측정(기본 30초). dropEvery를 주면 그 간격마다 1장씩 빠뜨린다(끊김 흉내)</summary>
+    private static OnDeviceCaptureData FakeCapture(double hr = 72, double rr = 15, int dropEvery = 0, Func<int, bool>? chestAt = null, int seconds = 30)
     {
         const double fps = 60;
-        var face = AnalyzerTests.FakeFace(fps, 30.5, hr);
-        var chest = AnalyzerTests.FakeChest(fps, 30.5, rr);
+        var face = AnalyzerTests.FakeFace(fps, seconds + 0.5, hr);
+        var chest = AnalyzerTests.FakeChest(fps, seconds + 0.5, rr);
         var t = new List<long>(); var rgb = new List<Rgb>(); var present = new List<bool>(); var motion = new List<double>();
         for (int i = 0; i < face.Length; i++)
         {
             if (dropEvery > 0 && i % dropEvery == dropEvery - 1) continue;
             long ns = (long)Math.Round(i * 1e9 / fps);
-            if (ns > 30_000_000_000L) break;
+            if (ns > seconds * 1_000_000_000L) break;
             if (t.Count > 0) motion.Add(i - 1 < chest.Length ? chest[i - 1] : 0);
             t.Add(ns); rgb.Add(face[i]); present.Add(chestAt?.Invoke(i) ?? true);
         }
@@ -134,6 +134,41 @@ public class DeviceReportTests
         Assert.All(report.Segments.Where(s => s.SignalType == "HR"), s => Assert.InRange(s.Value!.Value, 71, 73));
         Assert.All(report.Segments.Where(s => s.SignalType == "RR"), s => Assert.InRange(s.Value!.Value, 14, 16));
         Assert.Equal(result.Segments.Count, report.Segments.Count);
+    }
+
+    /// <summary>측정 길이 선택(2026-12-01 멘토링): 1·3·5분도 20초 구간·5초 간격으로 끝까지 계산하고, 서버 한도(구간 60개·계산 60초) 안에 든다</summary>
+    [Theory]
+    [InlineData(60, 9)]
+    [InlineData(180, 33)]
+    [InlineData(300, 57)]
+    public void 긴_측정도_구간을_끝까지_계산한다(int seconds, int segmentsPerSignal)
+    {
+        var (_, report) = DeviceReport.Build(FakeCapture(seconds: seconds));
+
+        Assert.NotNull(report);
+        Assert.Equal(seconds, report.DurationSec, 1);
+        Assert.Equal(report.FrameCount, report.Fps * report.DurationSec, 1);
+        Assert.Equal(segmentsPerSignal, report.Segments.Count(s => s.SignalType == "HR"));
+        Assert.Equal(segmentsPerSignal, report.Segments.Count(s => s.SignalType == "RR"));
+        Assert.True(segmentsPerSignal <= 60);   // 백엔드 DeviceAnalysis:MaxSegmentsPerSignal
+        Assert.InRange(report.ProcessingMs, 0, 60_000);
+        Assert.All(report.Segments.Where(s => s.SignalType == "HR"), s => Assert.InRange(s.Value!.Value, 71, 73));
+        Assert.All(report.Segments.Where(s => s.SignalType == "RR"), s => Assert.InRange(s.Value!.Value, 14, 16));
+    }
+
+    [Fact]
+    public async Task 기록기는_고른_길이가_차면_스스로_멈춘다()
+    {
+        var recorder = new OnDeviceRecorder(FakeFlow, durationSeconds: 60);
+        int completed = 0;
+        recorder.Completed += () => completed++;
+        recorder.Start(60);
+        for (int i = 0; i <= 60 * 61; i++) recorder.Add((long)Math.Round(i * 1e9 / 60), new Rgb(100, 100, 100), Chest((byte)(i % 7)));
+        var data = await recorder.FinishAsync();
+
+        Assert.Equal(1, completed);
+        Assert.NotNull(data);
+        Assert.InRange(data.TimesSec()[^1], 59.9, 60.01);
     }
 
     [Fact]

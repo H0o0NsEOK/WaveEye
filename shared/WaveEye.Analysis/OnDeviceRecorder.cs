@@ -3,7 +3,7 @@ using System.Threading.Channels;
 namespace WaveEye.Analysis;
 
 /// <summary>
-/// 휴대폰 측정 30초 동안 모은 것. 분석(<see cref="DeviceReport.Build"/>)의 입력.
+/// 휴대폰 측정(30초·1분·3분·5분) 동안 모은 것. 분석(<see cref="DeviceReport.Build"/>)의 입력.
 /// </summary>
 /// <param name="StartedAt">측정 시작 시각(기기 시계)</param>
 /// <param name="TimestampsNs">프레임마다 카메라 센서 시각(ns)</param>
@@ -26,7 +26,7 @@ public sealed record OnDeviceCaptureData(
 }
 
 /// <summary>
-/// 30초 측정 기록기. 카메라가 프레임을 줄 때마다 <see cref="Add"/>를 부르면
+/// 측정 기록기(길이는 만들 때 정함, 기본 30초. 1·3·5분은 2026-12-01 멘토링). 카메라가 프레임을 줄 때마다 <see cref="Add"/>를 부르면
 ///   - 얼굴 원 평균 색과 시각을 모으고
 ///   - 가슴 상자 흑백 이미지(96×48)는 "바로 앞 프레임과의 움직임"만 계산해 숫자 하나로 남긴다.
 ///

@@ -49,18 +49,45 @@ public sealed class PrepPage : WePage
         {
             if (useServer) { await Nav.Push(new ServerMeasuringPage()); return; }
             if (!IsLiveReady()) return;
-            if (!await Dialog.ConfirmAsync(this, "정확하게 재려면", TipsText, "측정 시작", "다시 맞추기")) return;
+            int seconds = SelectedSeconds;
+            if (!await Dialog.ConfirmAsync(this, "정확하게 재려면", TipsText(seconds), "측정 시작", "다시 맞추기")) return;
             // 팝업을 읽는 동안 자세가 바뀌었을 수 있다 → 한 번 더 확인하고, 벗어났으면 시작하지 않고 안내를 보여 준다
             if (!IsLiveReady()) return;
-            await Nav.Push(new MeasuringPage());
+            await Nav.Push(new MeasuringPage(seconds));
         };
         start.Enabled = false;
         var content = Ui.V(0,
             Ui.Gap(8), Ui.Eyebrow(useServer ? "01 / 환경 확인 · 서버 분석" : "01 / 환경 확인"), Ui.Gap(8), title, Ui.Gap(8), subtitle,
             Ui.Gap(18), visual, Ui.Gap(16), status);
-        Content = Ui.Screen(Ui.TopBar(useServer ? "측정 준비 (서버 분석)" : "측정 준비", () => _ = Nav.Pop()), content, Ui.V(10, start, foot));
+        // 측정 시간 선택은 실시간 측정만(서버 분석은 업로드 용량 때문에 30초 고정). [측정 시작] 바로 위에 두어 누르기 전에 보이게 한다
+        var bottom = useServer ? Ui.V(10, start, foot) : Ui.V(10, DurationRow(), start, foot);
+        Content = Ui.Screen(Ui.TopBar(useServer ? "측정 준비 (서버 분석)" : "측정 준비", () => _ = Nav.Pop()), content, bottom);
         visual.Content = previewView;
     }
+
+    /// <summary>
+    /// 측정 시간 선택(2026-12-01 멘토링: 30초·1분·3분·5분). 마지막 선택을 기억한다.
+    /// 최종 결과는 20초 구간을 5초씩 옮기며 계산하므로 길게 잴수록 구간이 많아진다(30초 3개, 5분 57개).
+    /// </summary>
+    View DurationRow()
+    {
+        var choices = MeasurementConfig.DeviceDurationChoices;
+        durations = new Segmented(choices.Select(MeasurementConfig.DurationLabel).ToArray());
+        durations.Select(Math.Max(0, Array.IndexOf(choices, MeasurementConfig.DeviceDurationSeconds)), false);
+        durations.Changed += (_, i) => MeasurementConfig.DeviceDurationSeconds = choices[i];
+        var label = Ui.Text("측정 시간", 14, C.Ink, true);
+        label.VerticalOptions = LayoutOptions.Center;
+        var row = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 12 };
+        row.Add(label, 0, 0);
+        row.Add(durations, 1, 0);
+        return row;
+    }
+
+    Segmented? durations;
+
+    int SelectedSeconds => durations is null
+        ? MeasurementConfig.DurationSeconds
+        : MeasurementConfig.DeviceDurationChoices[durations.Index];
 
     /// <summary>준비 중·완료 화면의 부제목. 실시간 측정은 휴대폰을 세워 고정하라는 말을 함께 한다</summary>
     string ReadySubtitle => useServer
@@ -69,11 +96,13 @@ public sealed class PrepPage : WePage
 
     /// <summary>
     /// 실시간 측정 시작 직전 팝업 내용. 결과를 가장 크게 바꾸는 촬영 습관 3가지(휴대폰 흔들림, 상자 안 팔·배경, 말·움직임).
+    /// 3분 이상은 오래 같은 자세로 있어야 하므로 등을 기대라는 말을 더한다.
     /// </summary>
-    const string TipsText =
+    static string TipsText(int seconds) =>
         "• 휴대폰은 바닥이나 거치대에 세워 고정해 주세요. 손에 들면 흔들려서 호흡이 틀리게 나와요.\n\n" +
         "• 아래 상자에는 어깨·가슴만 들어오게 해 주세요. 팔이나 배경이 많으면 정확도가 떨어져요.\n\n" +
-        "• 30초 동안 말하거나 움직이지 말고, 평소처럼 숨 쉬어 주세요.";
+        $"• {MeasurementConfig.DurationLabel(seconds)} 동안 말하거나 움직이지 말고, 평소처럼 숨 쉬어 주세요." +
+        (seconds >= 180 ? "\n\n• 오래 재는 동안 자세가 흐트러지지 않게 등을 기대고 편하게 앉아 주세요." : "");
 
     /// <summary>준비 완료 안내: 실시간 측정은 원·상자, 서버 분석은 가이드·어깨에 맞추라고 안내한다.</summary>
     string FitHint => useServer ? "얼굴과 양쪽 어깨를 가이드에 맞춰 주세요" : "얼굴은 원에, 어깨·가슴은 아래 상자에 맞춰 주세요";

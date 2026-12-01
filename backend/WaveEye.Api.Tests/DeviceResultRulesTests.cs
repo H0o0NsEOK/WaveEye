@@ -94,7 +94,7 @@ public class DeviceResultRulesTests
     [InlineData(20.0, 30.0, 600)]     // fps가 너무 낮음
     [InlineData(70.0, 30.0, 2100)]    // fps가 너무 높음
     [InlineData(60.0, 15.0, 900)]     // 너무 짧음
-    [InlineData(60.0, 40.0, 2400)]    // 너무 김
+    [InlineData(60.0, 320.0, 19200)]  // 너무 김(5분 + 여유 5초 초과)
     [InlineData(60.0, 30.0, 900)]     // 프레임 수가 fps × 길이(1800)의 절반
     [InlineData(60.0, 30.0, 0)]       // 프레임 수 없음
     public void 촬영_정보가_범위를_벗어나면_INVALID_CAPTURE(double fps, double duration, int frames)
@@ -150,6 +150,48 @@ public class DeviceResultRulesTests
         var many = Enumerable.Range(0, Device.MaxSegmentsPerSignal + 1)
             .Select(i => new DeviceSegmentDto("HR", i * 100, i * 100 + 20000 > 30000 ? 30000 : i * 100 + 20000, "VALID", 72, null)).ToList();
         Assert.Equal("INVALID_SEGMENTS", Code(Good(many)));
+    }
+
+    // ── 측정 길이 선택(30초·1분·3분·5분, 2026-12-01 멘토링) ─────────
+
+    /// <summary>앱과 같은 방식(20초 창·5초 간격)으로 측정 길이 전체를 자른 구간</summary>
+    private static List<DeviceSegmentDto> FullSegments(int durationSec)
+    {
+        var list = new List<DeviceSegmentDto>();
+        for (int start = 0; start + 20 <= durationSec; start += 5)
+        {
+            list.Add(Valid("HR", start, 72));
+            list.Add(Valid("RR", start, 15));
+        }
+        return list;
+    }
+
+    [Theory]
+    [InlineData(30, 3)]
+    [InlineData(60, 9)]
+    [InlineData(180, 33)]
+    [InlineData(300, 57)]
+    public void 고를_수_있는_측정_길이는_모두_통과한다(int durationSec, int segmentsPerSignal)
+    {
+        var segments = FullSegments(durationSec);
+        var result = DeviceResultRules.Validate(
+            Good(segments, fps: 59.4, duration: durationSec, frames: (int)Math.Round(59.4 * durationSec)), Capture, Device);
+
+        var hr = result.Summaries.Single(s => s.SignalType == "HR");
+        Assert.Equal((short)segmentsPerSignal, hr.TotalCount);
+        Assert.Equal(72m, hr.MeanValue);
+    }
+
+    [Fact]
+    public void 휴대폰_분석_길이_범위는_서버_분석과_따로다()
+    {
+        // 서버 분석(영상 업로드)은 50MB 업로드 한도 때문에 30초(25~35초) 그대로
+        Assert.Equal(25m, Capture.MinDurationSec);
+        Assert.Equal(35m, Capture.MaxDurationSec);
+        // 휴대폰 분석은 30초~5분(+여유 5초), 5분 구간 57개를 받아야 함
+        Assert.Equal(25m, Device.MinDurationSec);
+        Assert.Equal(305m, Device.MaxDurationSec);
+        Assert.True(Device.MaxSegmentsPerSignal >= FullSegments(300).Count / 2);
     }
 
     [Fact]

@@ -17,7 +17,7 @@ namespace WaveEye.Pages;
 ///   ① 얼굴 맞춤 원 안의 평균 색(심박수용)
 ///   ② 원 아래 어깨·가슴 상자를 흑백 96×48로 줄인 이미지(호흡수용, 서버 엔진과 같은 크기)
 /// 를 기록기(OnDeviceRecorder)에 넣는다. 기록기는 ②를 녹화하면서 바로 가슴 움직임 숫자로 바꿔 둔다.
-/// 30초가 차면 AppServices.Analysis(DeviceAnalysisService)가 분석 라이브러리(shared/WaveEye.Analysis)로 계산하고
+/// 고른 측정 길이(30초·1분·3분·5분, 2026-12-01 멘토링)가 차면 AppServices.Analysis(DeviceAnalysisService)가 분석 라이브러리(shared/WaveEye.Analysis)로 계산하고
 /// 서버에 결과를 저장한다(POST /measurements DEVICE → device-result). 그래서 기록·추이에 서버 분석 결과와 똑같이 남는다.
 /// 측정 중에는 재홍의 스트리밍 엔진(ai/engine/stream.py, PR #33)을 옮긴 StreamRateMonitor로 1초마다 심박수(10초부터)·
 /// 호흡수(13·15·20·25·30초에 계산)를 보여 주고, 0.2초마다 맥박(최근 6초)·호흡(최근 15초) 파형을 그린다(StreamWave).
@@ -30,14 +30,15 @@ public sealed class MeasuringPage : WePage
 {
     const int NoFrameWarnMs = 1000;           // 이 시간 동안 프레임이 없으면 "카메라 화면이 보이지 않아요"
     const int FirstFrameTimeoutSec = 6;        // 카메라를 켠 뒤 이 시간 안에 첫 프레임이 없으면 준비 화면으로
-    const int StallExtraSec = 10;              // 30초 + 이 시간이 지나도 끝나지 않으면(프레임이 멈춤) 모은 값으로 계산
+    const int StallExtraSec = 10;              // 측정 길이 + 이 시간이 지나도 끝나지 않으면(프레임이 멈춤) 모은 값으로 계산
     const int LiveEveryMs = 1000;              // 실시간 심박수·호흡수 계산 간격
     const int WaveEveryMs = 200;               // 실시간 파형 갱신 간격(초당 5번, 계산 수 ms)
 
     // 카메라 화면 + 얼굴 원·가슴 상자: 측정 준비 화면(PrepPage)과 같은 부품이라 크기·보조선이 똑같다
     readonly LiveCameraStage stage = new();
     FrameAnalysisCameraView camera => stage.Camera;
-    readonly OnDeviceRecorder recorder = OnDeviceSetup.CreateRecorder();   // 가슴 움직임 = OpenCV Farneback, 녹화하면서 계산
+    readonly int durationSec;                  // 이번 측정 길이(준비 화면에서 고름)
+    readonly OnDeviceRecorder recorder;        // 가슴 움직임 = OpenCV Farneback, 녹화하면서 계산
     readonly Label progressText = Ui.Text("측정 진행 0%", 15, C.Ink, true);
     readonly Label remainText = Ui.Text("", 24, C.Teal, true);
     readonly ColumnDefinition doneCol = new(new GridLength(0, GridUnitType.Star));
@@ -66,8 +67,10 @@ public sealed class MeasuringPage : WePage
     bool finished;
     bool? signalShown;
 
-    public MeasuringPage()
+    public MeasuringPage(int durationSeconds = MeasurementConfig.DurationSeconds)
     {
+        durationSec = durationSeconds;
+        recorder = OnDeviceSetup.CreateRecorder(durationSeconds);
         warning = Ui.AmberCard("alert", "카메라 화면이 보이지 않아요", "얼굴이 카메라에 보이도록 정면을 바라봐 주세요.");
         warning.IsVisible = false;
 
@@ -276,10 +279,9 @@ public sealed class MeasuringPage : WePage
 
     void UpdateProgress(double ratio)
     {
-        int total = MeasurementConfig.DurationSeconds;
-        int remain = (int)Math.Ceiling(total * (1 - ratio));
+        int remain = (int)Math.Ceiling(durationSec * (1 - ratio));
         progressText.Text = $"측정 진행 {(int)(ratio * 100)}%";
-        remainText.Text = $"{remain}초 남음";
+        remainText.Text = $"{MeasurementConfig.RemainLabel(remain)} 남음";
         doneCol.Width = new GridLength(Math.Max(ratio, 0.0001), GridUnitType.Star);
         leftCol.Width = new GridLength(Math.Max(1 - ratio, 0.0001), GridUnitType.Star);
     }
@@ -298,6 +300,14 @@ public sealed class MeasuringPage : WePage
         uiTimer?.Stop();
         if (!finished) recorder.Cancel();
         camera.Stop();
+        KeepScreenOn(false);
+    }
+
+    /// <summary>측정 중에는 화면이 꺼지지 않게 한다. 휴대폰 화면 꺼짐 시간이 30초~1분이면 1·3·5분 측정 도중 화면이 꺼져 카메라가 멈춘다</summary>
+    static void KeepScreenOn(bool on)
+    {
+        try { DeviceDisplay.Current.KeepScreenOn = on; }
+        catch (Exception ex) { AppLog.Warn($"keep screen on failed: {ex.Message}"); }
     }
 
     /// <summary>카메라 분석 스레드에서 호출: 프레임 수 세기 + 기록기에 넘기기.</summary>
@@ -321,6 +331,7 @@ public sealed class MeasuringPage : WePage
             if (permission != PermissionStatus.Granted) throw new InvalidOperationException("카메라 권한이 필요해요.");
             await Task.Delay(300);   // 카메라 화면이 배치될 시간
             await camera.StartAsync();
+            KeepScreenOn(true);
         }
         catch (Exception ex)
         {
@@ -329,7 +340,7 @@ public sealed class MeasuringPage : WePage
             return;
         }
 
-        // 첫 프레임이 들어오면 30초 기록 시작(시간은 카메라 센서 시각 기준이라 화면이 잠깐 멈춰도 값은 이어서 쌓인다)
+        // 첫 프레임이 들어오면 기록 시작(시간은 카메라 센서 시각 기준이라 화면이 잠깐 멈춰도 값은 이어서 쌓인다)
         var waitUntil = clock.ElapsedMilliseconds + FirstFrameTimeoutSec * 1000;
         while (Interlocked.Read(ref lastFrameMs) < 0)
         {
@@ -371,17 +382,17 @@ public sealed class MeasuringPage : WePage
 
         if (recorder.IsRecording)
         {
-            UpdateProgress(Math.Clamp(recorder.ElapsedSeconds / MeasurementConfig.DurationSeconds, 0, 1));
+            UpdateProgress(Math.Clamp(recorder.ElapsedSeconds / durationSec, 0, 1));
             RequestLive(now);
             RequestWave(now);
             // 프레임이 멈춰 기록기가 스스로 끝나지 못하면, 모은 값으로 끝낸다(25초 미만이면 분석 서비스가 "끊김" 안내)
             // FinishAsync가 기록기를 멈추고 모은 값을 꺼낸다(Cancel은 모은 값을 버리므로 여기서 쓰지 않는다)
-            if (now - recordStartMs > (MeasurementConfig.DurationSeconds + StallExtraSec) * 1000L)
+            if (now - recordStartMs > (durationSec + StallExtraSec) * 1000L)
                 _ = FinishAsync();
         }
     }
 
-    /// <summary>30초 끝: 카메라 끄기 → 휴대폰에서 계산 → 서버에 결과 저장 → 결과 또는 품질 확인 화면.</summary>
+    /// <summary>측정 끝: 카메라 끄기 → 휴대폰에서 계산 → 서버에 결과 저장 → 결과 또는 품질 확인 화면.</summary>
     async Task FinishAsync()
     {
         if (finished) return;
@@ -389,6 +400,7 @@ public sealed class MeasuringPage : WePage
         uiTimer?.Stop();
         UpdateProgress(1);
         camera.Stop();
+        KeepScreenOn(false);
         analyzing.IsVisible = true;
 
         // 기록기를 멈추고 남은 가슴 움직임 계산을 기다린 뒤(보통 수 ms) 모은 값을 꺼낸다
@@ -398,7 +410,7 @@ public sealed class MeasuringPage : WePage
         var capture = new MeasurementCapture
         {
             StartedAt = startedAt,
-            PlannedDurationSec = MeasurementConfig.DurationSeconds,
+            PlannedDurationSec = durationSec,
             OnDevice = data,                                   // 값이 있으면 AppServices.Analysis가 휴대폰 분석으로 처리
             PreviewRunning = (data?.FrameCount ?? 0) > 0,
             OnStatus = text => MainThread.BeginInvokeOnMainThread(() => analyzingText.Text = text),
@@ -478,10 +490,10 @@ public sealed class MeasuringPage : WePage
     async Task ConfirmStopAsync()
     {
         if (finished) return;
-        // 고르는 동안에도 측정은 멈추지 않는다(멈췄다 이으면 중간이 빈다). 30초가 끝나면 결과 화면으로 넘어가므로 미리 알려 준다
-        var choice = await Dialog.ChooseAsync(this, "측정을 중단할까요?", "고르는 동안에도 측정은 계속돼요. 30초가 끝나면 결과 화면으로 넘어가요.",
+        // 고르는 동안에도 측정은 멈추지 않는다(멈췄다 이으면 중간이 빈다). 측정 시간이 끝나면 결과 화면으로 넘어가므로 미리 알려 준다
+        var choice = await Dialog.ChooseAsync(this, "측정을 중단할까요?", "고르는 동안에도 측정은 계속돼요. 측정 시간이 끝나면 결과 화면으로 넘어가요.",
             "계속 측정하기", "처음부터 다시 측정", "홈으로 이동");
-        if (finished) return;   // 고르는 동안 30초가 끝났으면 결과 화면으로 가는 중
+        if (finished) return;   // 고르는 동안 측정 시간이 끝났으면 결과 화면으로 가는 중
         if (choice == "처음부터 다시 측정") { Abort(); await Nav.Replace(new PrepPage()); }
         else if (choice == "홈으로 이동") { Abort(); await MainTabsPage.GoHomeAsync(); }
     }

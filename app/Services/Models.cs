@@ -117,6 +117,34 @@ public static class ProfileOptions
 
 public static class MeasurementConfig
 {
-    /// <summary>촬영 길이. 팀 결정(2026-11-09): 30초(60초에서 변경, 업로드 용량 때문). 서버는 25~35초 영상만 받는다.</summary>
+    /// <summary>
+    /// 서버 분석(로고 7번, 영상 업로드) 촬영 길이. 팀 결정(2026-11-09): 30초(60초에서 변경, 업로드 용량 때문).
+    /// 서버는 25~35초 영상만 받는다. 휴대폰 분석은 아래 선택 길이를 쓴다.
+    /// </summary>
     public const int DurationSeconds = 30;
+
+    /// <summary>
+    /// 휴대폰 분석 측정 길이 선택(2026-12-01 멘토링: 30초·1분·3분·5분).
+    /// 영상을 올리지 않으므로 업로드 용량 제한이 없다. 서버는 25~305초를 받는다(백엔드 DeviceAnalysis:MaxDurationSec).
+    /// </summary>
+    public static readonly int[] DeviceDurationChoices = [30, 60, 180, 300];
+
+    const string DurationKey = "measure.durationSec";
+
+    /// <summary>마지막으로 고른 휴대폰 분석 측정 길이(처음은 30초). 목록에 없는 값이 저장돼 있으면 30초</summary>
+    public static int DeviceDurationSeconds
+    {
+        get
+        {
+            int sec = Preferences.Default.Get(DurationKey, DurationSeconds);
+            return DeviceDurationChoices.Contains(sec) ? sec : DurationSeconds;
+        }
+        set => Preferences.Default.Set(DurationKey, value);
+    }
+
+    /// <summary>30 → "30초", 60 → "1분", 300 → "5분"</summary>
+    public static string DurationLabel(int seconds) => seconds < 60 || seconds % 60 != 0 ? $"{seconds}초" : $"{seconds / 60}분";
+
+    /// <summary>남은 시간 표시: 59 → "59초", 125 → "2분 5초"</summary>
+    public static string RemainLabel(int seconds) => seconds < 60 ? $"{seconds}초" : seconds % 60 == 0 ? $"{seconds / 60}분" : $"{seconds / 60}분 {seconds % 60}초";
 }

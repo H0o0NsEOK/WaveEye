@@ -77,6 +77,24 @@ public class MeasurementGuideTests
     }
 
     [Fact]
+    public void 긴_측정은_한_번_튄_구간만으로_흔들림_안내를_하지_않는다()
+    {
+        // 1분 측정(구간 9개): 한 구간만 95로 튐 → 위아래 1개씩 빼고 보면 차이 4 → 안내 없음
+        var oneMinute = new[] { 72.0, 73, 74, 72, 95, 73, 75, 74, 73 }.Select(v => V(v)).ToArray();
+        Assert.Equal(GuideLevel.Ok, MeasurementGuide.Evaluate(oneMinute, [V(15), V(15), V(15)]).Level);
+
+        // 값이 계속 크게 오가면(70대와 90대가 여러 번) 긴 측정도 흔들림 안내
+        var shaky = new[] { 70.0, 92, 71, 93, 70, 94, 72, 91, 70 }.Select(v => V(v)).ToArray();
+        Assert.Equal(MeasurementIssue.Unstable, MeasurementGuide.Evaluate(shaky, [V(15), V(15), V(15)]).Issue);
+
+        // 30초 측정(3개)은 예전과 같이 최대 - 최소
+        Assert.Equal(11, MeasurementGuide.Spread([70, 75, 81]));
+        // 5분 측정(57개)은 위아래 5개씩 뺀다
+        var fiveMinutes = Enumerable.Range(0, 57).Select(i => 70.0 + (i % 5)).Concat([40.0, 180.0]).ToList();
+        Assert.Equal(4, MeasurementGuide.Spread(fiveMinutes));
+    }
+
+    [Fact]
     public void 전부_보류면_재지_못했다고_안내하고_ROI는_신호에_따라_얼굴과_가슴으로_나눈다()
     {
         var chest = MeasurementGuide.Evaluate(GoodHr, [H(HoldReason.RoiLost), H(HoldReason.RoiLost), H(HoldReason.LowPeriodicity)]);

@@ -19,7 +19,7 @@ public sealed class DeviceAnalysisService : IAnalysisService
     public const string AnalysisMode = "DEVICE";
     const string LogTag = "WaveEye/ondevice";
 
-    /// <summary>서버가 받는 측정 길이의 최솟값(백엔드 Measurement:MinDurationSec = 25초)</summary>
+    /// <summary>서버가 받는 측정 길이의 최솟값(백엔드 DeviceAnalysis:MinDurationSec = 25초, 최대 305초)</summary>
     const double MinSeconds = 25;
 
     public async Task<AnalysisOutcome> AnalyzeAsync(MeasurementCapture capture, CancellationToken ct = default)
@@ -28,7 +28,8 @@ public sealed class DeviceAnalysisService : IAnalysisService
         if (data is null || data.FrameCount < 2)
             return new AnalysisOutcome { HoldReason = HoldReason.LowSnr };   // 카메라 프레임이 들어오지 않음 → 신호 부족 안내
 
-        // 카메라 프레임이 중간에 끊겨 30초를 다 못 모은 기록: 서버는 25~35초만 받으므로 보내지 않고 "끊김" 안내
+        // 카메라 프레임이 중간에 끊겨 25초도 못 모은 기록: 서버는 25초 이상만 받으므로 보내지 않고 "끊김" 안내
+        // (1·3·5분 측정이 중간에 끊겨도 25초 이상 모였으면 모은 만큼 계산해 저장한다)
         double seconds = data.TimesSec()[^1];
         if (seconds < MinSeconds)
         {

@@ -51,7 +51,7 @@ public sealed record MeasurementGuideResult(
     GuideLevel Level, string? Issue, string? Signal, string? Title, string? Tip, SignalGuide Hr, SignalGuide Rr);
 
 /// <summary>
-/// 측정 결과 "왜 이렇게 나왔는지" 안내 규칙(2026-11-23). 최종 결과의 구간(심박·호흡 각 20초 구간 3개)만 보고 정하므로
+/// 측정 결과 "왜 이렇게 나왔는지" 안내 규칙(2026-11-23). 최종 결과의 구간(심박·호흡 각 20초 구간, 30초 측정이면 3개)만 보고 정하므로
 /// 측정 직후 결과 화면과 나중에 여는 기록 상세(서버에 저장된 구간)가 같은 안내를 보여 준다.
 ///
 /// 신호 하나의 판단
@@ -60,6 +60,8 @@ public sealed record MeasurementGuideResult(
 ///     예) 2026-11-20 폴드7 분당 34회: 범위 밖 2 + 9.5 → "범위 밖" 안내(값은 보이지만 믿기 어렵다고 알림)
 ///   - 유효 구간끼리 차이가 큼(심박 10회/분, 호흡 4회/분 초과) → Caution "값이 구간마다 달랐어요"
 ///     예) 2026-11-20 S948N 분당 20회: 9.3 / 보류 / 22.8 → 흔들림 안내
+///     1·3·5분 측정(2026-12-01, 구간 9~57개)은 유효 값이 4개 이상이면 위아래 10%(적어도 1개씩)를 빼고 차이를 본다.
+///     구간이 많으면 한 번 튄 구간만으로 매번 흔들림 안내가 뜨기 때문(30초 측정의 3개 이하는 예전과 같음)
 ///   - 그 밖(보류 0~1개, 값이 비슷함) → Ok. 3개 중 1개 보류는 흔하고 결과도 맞았다(11-20 16:55 측정 15.6·18.6)
 ///     → 안내를 너무 자주 띄우면 믿음이 떨어지므로 알리지 않는다
 /// 전체 판단: 두 신호 중 높은 단계, 같은 단계면 더 심각한 이유(<see cref="MeasurementIssue.Order"/>).
@@ -94,8 +96,16 @@ public static class MeasurementGuide
         if (valid.Count == 0) return new(signal, GuideLevel.Hold, worstHold ?? MeasurementIssue.AnalysisError);
         if (holds.Count > valid.Count) return new(signal, GuideLevel.Caution, worstHold ?? MeasurementIssue.AnalysisError);
         double limit = signal == "HR" ? HrUnstableSpread : RrUnstableSpread;
-        if (valid.Count >= 2 && valid.Max() - valid.Min() > limit) return new(signal, GuideLevel.Caution, MeasurementIssue.Unstable);
+        if (valid.Count >= 2 && Spread(valid) > limit) return new(signal, GuideLevel.Caution, MeasurementIssue.Unstable);
         return new(signal, GuideLevel.Ok, null);
+    }
+
+    /// <summary>유효 값의 차이. 3개 이하는 최대 - 최소, 4개 이상(1분 이상 측정)은 위아래 10%(적어도 1개씩)를 뺀 최대 - 최소</summary>
+    internal static double Spread(IReadOnlyList<double> values)
+    {
+        var sorted = values.OrderBy(v => v).ToList();
+        int cut = sorted.Count <= 3 ? 0 : Math.Max(1, sorted.Count / 10);
+        return sorted[^(cut + 1)] - sorted[cut];
     }
 
     /// <summary>구간 보류 이유(엔진 코드) → 문제 코드. ROI_LOST는 심박이면 얼굴, 호흡이면 가슴 상자</summary>
@@ -123,8 +133,8 @@ public static class MeasurementGuide
                 ? "심박수는 분당 40~180회 사이만 잴 수 있어요. 1분쯤 편히 앉아 쉰 뒤 다시 재 주세요."
                 : "호흡수는 분당 8~28회 사이만 잴 수 있어요. 평소처럼 편하게 숨 쉬며 다시 재 주세요."),
             MeasurementIssue.LowPeriodicity => (head, signal == "HR"
-                ? "30초 동안 말하거나 움직이지 말고, 밝은 곳에서 얼굴을 가리지 않게 해 주세요."
-                : "30초 동안 말하거나 움직이지 말고, 평소처럼 일정하게 숨 쉬어 주세요."),
+                ? "측정하는 동안 말하거나 움직이지 말고, 밝은 곳에서 얼굴을 가리지 않게 해 주세요."
+                : "측정하는 동안 말하거나 움직이지 말고, 평소처럼 일정하게 숨 쉬어 주세요."),
             MeasurementIssue.Unstable => (head, "측정하는 동안 값이 많이 달라졌어요. 휴대폰을 고정하고 몸을 편하게 기댄 채 다시 재 보세요."),
             _ => (head, "잠시 후 다시 측정해 주세요. 계속 같으면 앱을 다시 켜 주세요."),
         };
