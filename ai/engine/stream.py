@@ -29,6 +29,8 @@ CFG = {
     "hr_smooth_n": 5,         # 표시값 = 최근 N개 심박 추정값의 중앙값
     # 표시값 보호 (None = 끔). jump_bpm: 새 중앙값이 표시값과 이만큼 넘게 다르면 바로 바꾸지 않고,
     # 같은 방향으로 hold_sec 초 계속 유지될 때만 바꾼다. ratio_min: peak_ratio 가 이보다 낮은 순간의 값은 중앙값 계산에서 뺀다.
+    # 11/27 엔진 전체 검증(저장된 얼굴 신호를 엔진에 그대로 넣음): ratio_min 0.3 은 UBFC 3.75 -> 3.75(변화 없음), 4TU 21개 5.93 -> 6.17(나빠짐, 값 표시 90%).
+    # 영상별로는 좋아진 것(P2LC2, P3LC4)과 나빠진 것(P3LC3, P2LC1)이 섞여 있어 채택하지 않음. 그래서 기본은 끔(None).
     "hr_gate": {"jump_bpm": 15.0, "hold_sec": 5.0, "ratio_min": None},
     # 실시간 호흡은 움직임을 누적합(위치 신호)해서 쓴다. 누적합은 이미 저주파가 커지므로 peak_weight(주파수로 나눔)를
     # 또 걸면 대역 아래쪽 가장자리(분당 7~10)로 쏠린다. VRWi 4명(실제 앱 설정 0.12~0.5Hz, 8~28): 20초 오차 0.96 -> 0.36.
@@ -50,6 +52,12 @@ CFG = {
     # 오히려 나빠져서(앱 표시 기준 영상평균 9.69 -> 끄면 8.11; P2 9.7 -> 5.1, P3 18.0 -> 14.7, UBFC 3.36 -> 3.67) 끔.
     # 켜려면 {"frac": 0.7} 로 설정.
     "hr_pick": None,
+    # 밝기 조건부 봉우리 선택(기본 켜짐): 얼굴이 충분히 밝을 때(얼굴 영역 평균 밝기 >= min_brightness, 0~255)만 위의 hr_pick 방식(frac)을 쓴다.
+    # 어두우면 지금까지와 똑같이 가장 센 봉우리를 쓴다. hr_pick 이 이미 켜져 있으면 그쪽이 우선. None 이면 끔.
+    # 근거(밝기 기준 110을 UBFC 30명 + 4TU 21개로 정하고, 새 UBFC 12명으로 확인): UBFC 42명 평균 3.69 -> 2.83, 4TU 21개 5.93 -> 5.92(어두운 영상은 변화 없음),
+    # 자체 폰 영상 9개(밝기 142~170, 조정에 쓰지 않음) 25.3 -> 18.9, 나빠진 영상 없음. 한계: 폰의 어두운 장면은 아직 검증 못 함, 움직임·운동 직후는 여전히 크게 틀림.
+    # 밝기는 얼굴 크롭 평균의 시간 상수 60초 이동평균(사용 중 조명이 바뀌어도 서서히 따라감).
+    "hr_pick_bright": {"frac": 0.7, "min_brightness": 110.0},
     # 얼굴 박스 가장자리를 제외하는 비율 (0=전체, 0.15=중앙 70%, 기본). 머리카락·배경이 섞이는 것을 줄인다.
     # UBFC 6명 표시 오차 4.04 -> 3.40 (10bpm 초과 10% -> 7%), 4TU 21개 영상 평균 14.1 -> 11.7 (argmax 기준).
     # 약점: 4TU 고개 움직임 영상 1개(P1M2)는 나빠짐, 어두운 피부(P3)는 여전히 오차 큼.
@@ -265,6 +273,7 @@ class StreamEngine:
         self.FACE = deque()             # 72x72 RGB
         self.FLOW = deque()             # 프레임 사이 세로 광류 중앙값 (T 와 같은 길이, 첫 값 0)
         self._prev_chest = None
+        self._bright, self._bright_t = None, None   # 얼굴 평균 밝기(이동평균)와 그 시각
         self._rt_n = 0
         self._flushing = False
         self._next_emit = 1.0
@@ -412,6 +421,12 @@ class StreamEngine:
             if self._prev_chest is not None:
                 step = _flow_step_fb(self._prev_chest, g)
             self._prev_chest = g
+        b = float(face.mean())
+        if self._bright is None:
+            self._bright = b
+        else:
+            self._bright += (b - self._bright) * min(1.0, max(t - self._bright_t, 0.0) / 60.0)
+        self._bright_t = t
         self.T.append(t)
         self.FACE.append(face)
         self.FLOW.append(step)
@@ -456,6 +471,9 @@ class StreamEngine:
             bvp = self._fuse_green(bvp, face, fps)
         bpm, ratio = self._est(bvp, fps, self.cfg["hr"])
         pick = self.cfg.get("hr_pick")
+        pb = self.cfg.get("hr_pick_bright")
+        if not pick and pb and self._bright is not None and self._bright >= pb["min_brightness"]:
+            pick = {"frac": pb["frac"]}
         if pick and bpm is not None and np.isfinite(bpm):
             hb = _pick_high_peak(bvp, fps, self.cfg["hr"], pick["frac"])
             if hb is not None:
