@@ -34,6 +34,24 @@ public static class PlaceTypes
     public static readonly string[] All = { Hospital, Pharmacy, Emergency };
     public static readonly string[] Labels = { "병원", "약국", "응급실" };
 
+    // 병원 목록에서 뺄 곳(2026-12-02): 심박·호흡 측정 앱과 관계가 적은 진료 분야.
+    // 공공 API의 기관 종류(dutyDivName: 치과의원·한의원·요양병원 등)와 기관 이름(OO피부과의원 등)을 함께 본다.
+    // 내과·가정의학과·흉부외과, 진료과가 이름에 없는 일반 의원·병원·종합병원·보건소는 남긴다.
+    static readonly string[] ExcludedKinds = { "치과", "한의원", "한방", "요양", "정신", "조산" };
+    static readonly string[] ExcludedNames =
+    {
+        "치과", "한의원", "한방", "한의", "피부과", "성형외과", "안과", "산부인과", "여성의원", "비뇨", "정형외과", "신경외과",
+        "마취통증", "통증의학", "재활의학", "정신건강", "소아청소년과", "소아과", "요양", "탈모", "모발", "에스테틱",
+    };
+
+    /// <summary>병원 목록에 보여 줄 곳인지(치과·한의원·피부과 등은 false)</summary>
+    public static bool IsRelevant(PlaceItem p)
+    {
+        var kind = p.Kind ?? "";
+        var name = p.Name ?? "";
+        return !ExcludedKinds.Any(kind.Contains) && !ExcludedNames.Any(name.Contains);
+    }
+
     /// <summary>지도 마커 색(종류별). 병원은 앱 주 색상, 약국은 초록, 응급실은 빨강</summary>
     public static string MarkerColor(string type) => type switch
     {
