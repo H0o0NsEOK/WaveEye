@@ -333,10 +333,17 @@ public sealed class MapView : ContentView
 
     // ── 목록 ────────────────────────────────────────────
 
-    IEnumerable<PlaceItem> Visible()
+    /// <summary>이 종류로 보여 줄 곳(병원은 심박·호흡과 관계가 적은 진료과를 뺀다, PlaceTypes.IsRelevant)</summary>
+    IEnumerable<PlaceItem> Relevant()
     {
         if (!loaded.TryGetValue(CurrentType, out var result)) return Array.Empty<PlaceItem>();
-        return openOnly && CurrentType != PlaceTypes.Emergency ? result.Items.Where(p => p.IsOpenNow) : result.Items;
+        return CurrentType == PlaceTypes.Hospital ? result.Items.Where(PlaceTypes.IsRelevant) : result.Items;
+    }
+
+    IEnumerable<PlaceItem> Visible()
+    {
+        var items = Relevant();
+        return openOnly && CurrentType != PlaceTypes.Emergency ? items.Where(p => p.IsOpenNow) : items;
     }
 
     /// <param name="pushMap">true면 지도 마커도 다시 그린다(종류·필터가 바뀐 경우). 한 곳을 고른 경우는 false(지도 확대 상태 유지)</param>
@@ -355,19 +362,22 @@ public sealed class MapView : ContentView
         }
 
         var label = PlaceTypes.Labels[typeTabs.Index];
-        if (result.Items.Count == 0)
+        int relevantCount = Relevant().Count();
+        if (relevantCount == 0)
         {
             list.Add(EmptyCard($"근처에서 {label}을 찾지 못했어요", "다른 종류를 고르거나, 위치를 옮긴 뒤 '내 위치 다시 찾기'를 눌러 주세요."));
         }
         else if (items.Count == 0)
         {
-            var showAll = new ActionButton($"전체 {label} {result.Items.Count}곳 보기", false, null, 46)
+            var showAll = new ActionButton($"전체 {label} {relevantCount}곳 보기", false, null, 46)
                 .OnClick(() => { openOnly = false; StyleOpenOnly(); RenderList(pushMap: true); });
             list.Add(EmptyCard($"지금 영업 중으로 확인된 {label}이 없어요", "영업시간 정보가 없는 곳은 '영업 중'으로 표시하지 않아요.", showAll));
         }
         else
         {
             list.Add(Ui.Text($"가까운 순 · {items.Count}곳", 13, C.Body, true));
+            if (CurrentType == PlaceTypes.Hospital)
+                list.Add(Ui.Caption("치과·한의원·피부과처럼 심박·호흡과 관계가 적은 진료과는 빼고 보여 드려요."));
             foreach (var p in items) list.Add(PlaceCard(p));
         }
         sourceLabel.Text = $"자료: {result.Source} · {result.CheckedAt:HH:mm} 기준. 영업시간은 기관 사정에 따라 다를 수 있으니 방문 전 전화로 확인해 주세요.";
