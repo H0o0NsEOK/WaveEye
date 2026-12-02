@@ -36,6 +36,13 @@ namespace WaveEye.Analysis;
 /// 재홍 VRWi 4명 시험: 20초 오차 0.96 → 0.36. null이면 엔진 설정(Rr.PeakWeight)을 그대로 쓴다. 30초 최종 결과와는 무관.
 /// </param>
 /// <param name="BreathDistSec">호흡 카운터: 봉우리 사이 최소 간격(초)</param>
+/// <param name="HrPickBrightFrac">
+/// 밝기 조건부 봉우리 고르기(재홍 PR #101, 2026-12-02 stream.py hr_pick_bright, 기본 켜짐): 얼굴이 충분히 밝을 때(<see cref="HrPickBrightMin"/> 이상)만
+/// <see cref="HrPickFrac"/>와 같은 방식(가장 센 것의 이 비율 이상인 봉우리 중 가장 빠른 것)을 쓴다. 어두우면 예전처럼 가장 센 봉우리.
+/// HrPickFrac이 켜져 있으면 그쪽이 우선. null = 끔. 재홍 UBFC 42명 평균 오차 3.69 → 2.83, 4TU 21개 5.93 → 5.93(어두운 영상은 그대로),
+/// 자체 휴대폰 영상 9개 25.3 → 18.9, 나빠진 영상 없음. 한계: 휴대폰의 어두운 장면은 아직 검증 못 함, 움직임·운동 직후는 여전히 크게 틀림.
+/// </param>
+/// <param name="HrPickBrightMin">위 기능을 쓰는 얼굴 밝기 기준(0~255, 얼굴 평균 색의 R·G·B 평균을 60초 이동평균한 값)</param>
 public sealed record StreamOptions(
     double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 10.0,
     double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null, double? HrPickFrac = null,
@@ -44,7 +51,8 @@ public sealed record StreamOptions(
     double BeatF = 0.7, double BeatDistMinSec = 0.3, double BeatDistMaxSec = 1.2, double BeatProm = 0.05, double BeatLowHz = 0.7, double BeatHighHz = 3.0,
     double BreathDistSec = 1.5, double BreathProm = 0.3, double BreathLowHz = 0.1, double BreathHighHz = 0.7,
     double HrWaveSec = 6.0, double RrWaveSec = 15.0, double WaveStdSec = 10.0,
-    bool HrFuseGreen = true)
+    bool HrFuseGreen = true,
+    double? HrPickBrightFrac = 0.7, double HrPickBrightMin = 110.0)
 {
     public static StreamOptions Default { get; } = new();
 
@@ -70,8 +78,9 @@ public sealed record StreamOptions(
 /// <param name="HrHeld">점프 제한으로 화면 심박을 직전 값에 붙잡아 둔 상태인지(로그용)</param>
 /// <param name="HrIssue">이번 계산의 심박 문제 코드(<see cref="MeasurementIssue"/>, 없으면 null). stream.py 이벤트의 hr.issue</param>
 /// <param name="RrIssue">이번 계산의 호흡 문제 코드. stream.py 이벤트의 rr.issue</param>
+/// <param name="Brightness">얼굴 밝기(0~255, 60초 이동평균, 로그용). 밝기 조건부 봉우리 고르기(<see cref="StreamOptions.HrPickBrightFrac"/>) 판단에 쓴다</param>
 public sealed record StreamReading(LiveValue Hr, LiveValue Rr, int Beats, int Breaths, double? HrSpread, double? RrSpread, double? RrWindowSec,
-    double? HrMedian = null, bool HrHeld = false, string? HrIssue = null, string? RrIssue = null);
+    double? HrMedian = null, bool HrHeld = false, string? HrIssue = null, string? RrIssue = null, double? Brightness = null);
 
 /// <summary>
 /// 측정 중 나온 문제 코드 요약(stream.py finish()의 issues, PR #44). Main = 마지막 상태에서 가장 심각한 문제(없으면 null),
@@ -87,6 +96,7 @@ public sealed record StreamIssues(string? Main, string? LastHr, string? LastRr,
 /// 규칙(stream.py와 같음)
 ///   - 심박: 최근 10초 창, 9.5초부터 1초마다 계산(POS). 화면 값 = 최근 5번 계산값의 중앙값.
 ///           계산값은 가장 센 봉우리(PR #45의 "높은 봉우리 고르기"는 PR #73으로 기본 꺼짐, <see cref="StreamOptions.HrPickFrac"/>).
+///           단, 얼굴 밝기가 110 이상이면 센 봉우리(70% 이상) 중 가장 빠른 것(PR #101, <see cref="StreamOptions.HrPickBrightFrac"/>).
 ///           단, 중앙값이 화면 값과 15회/분 넘게 다르면 같은 방향으로 5초 계속될 때만 바꾼다(<see cref="HrDisplay"/>, PR #38, 2026-11-20).
 ///           최근 5번의 퍼짐이 5회/분 이하면 "안정"(진한 숫자), 아니면 흐린 숫자("추정 중").
 ///   - 호흡: 13초 첫 값(창 13초) → 15초(창 15초) → 20·25초(창 20초) → 30초(창 30초). 사이에는 마지막 값을 유지.
@@ -140,6 +150,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         double span = times[^1];
         if (!(span > 0)) { NoteIssue(null, null); return new(waitHr, waitRr, _beats, _breaths, null, null, null); }
         double fps = (all.FrameCount - 1) / span;
+        double brightness = FaceBrightness(times, all.Rgb);
 
         // ---- 심박: 10초가 차면 1초마다
         LiveValue hr;
@@ -152,7 +163,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
         }
         else
         {
-            var est = EstimateHr(all, times, fps);
+            var est = EstimateHr(all, times, fps, brightness);
             if (est?.Rate is not { } raw)
             {
                 hr = LiveValue.Unclear(HoldReason.AnalysisError);
@@ -235,7 +246,23 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
 
         NoteIssue(hrIssue, rrIssue);
         UpdateCounters(all, times, fps);
-        return new StreamReading(hr, rr, _beats, _breaths, hrSpread, rrSpread, rrWin, hrMedian, hrHeld, hrIssue, rrIssue);
+        return new StreamReading(hr, rr, _beats, _breaths, hrSpread, rrSpread, rrWin, hrMedian, hrHeld, hrIssue, rrIssue, brightness);
+    }
+
+    /// <summary>
+    /// 얼굴 밝기(stream.py PR #101): 프레임마다 얼굴 평균 색의 R·G·B 평균(stream.py는 얼굴 크롭 전체 평균 = 같은 값)을
+    /// 시간 상수 60초로 이동평균한다(첫 프레임은 그 값 그대로, 이후 b += (새 값 - b) × min(1, 지난 시간/60)).
+    /// 측정 시작부터의 기록을 받아 처음부터 다시 계산한다(30초면 수천 프레임이라 가볍다).
+    /// </summary>
+    internal static double FaceBrightness(double[] times, Rgb[] rgb)
+    {
+        double b = (rgb[0].R + rgb[0].G + rgb[0].B) / 3.0;
+        for (int i = 1; i < rgb.Length; i++)
+        {
+            double v = (rgb[i].R + rgb[i].G + rgb[i].B) / 3.0;
+            b += (v - b) * Math.Min(1.0, Math.Max(times[i] - times[i - 1], 0.0) / 60.0);
+        }
+        return b;
     }
 
     /// <summary>이번 계산의 문제 코드를 기록한다(마지막 값, 횟수). stream.py _note_issue</summary>
@@ -286,8 +313,11 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
     }
 
     /// <summary>심박: 최근 HrWinSec초의 얼굴 색 → 일정 간격으로 다시 채움 → POS → 주파수 분석</summary>
-    private RateEstimator.Estimate? EstimateHr(OnDeviceCaptureData data, double[] times, double fps)
+    private RateEstimator.Estimate? EstimateHr(OnDeviceCaptureData data, double[] times, double fps, double brightness)
     {
+        // stream.py와 같음: hr_pick이 꺼져 있고 얼굴이 충분히 밝으면 hr_pick_bright의 비율을 쓴다
+        double? pickFrac = _opt.HrPickFrac
+            ?? (_opt.HrPickBrightFrac is { } bf && brightness >= _opt.HrPickBrightMin ? bf : null);
         int i0 = FirstIndexFrom(times, times[^1] - _opt.HrWinSec);
         int count = times.Length - i0;
         if (count < 3) return null;
@@ -298,7 +328,7 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
             if (_opt.HrFuseGreen) bvp = FuseGreen(bvp, rgb, fps, _cfg.Hr.BandLowHz, _cfg.Hr.BandHighHz);
             var est = RateEstimator.Run(bvp, fps, _cfg.Hr);
             // stream.py와 같음: 값은 센 봉우리 중 가장 빠른 것으로 바꾸고, 뚜렷함은 그대로(판정은 바꾼 값으로)
-            if (_opt.HrPickFrac is { } frac && est.Rate is { } r && double.IsFinite(r) && RateEstimator.HighPeakRate(est, frac) is { } high)
+            if (pickFrac is { } frac && est.Rate is { } r && double.IsFinite(r) && RateEstimator.HighPeakRate(est, frac) is { } high)
                 est = est with { Rate = high, PeakFreqHz = high / 60.0 };
             return est;
         }
