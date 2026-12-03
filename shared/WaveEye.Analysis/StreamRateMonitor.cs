@@ -43,6 +43,13 @@ namespace WaveEye.Analysis;
 /// 자체 휴대폰 영상 9개 25.3 → 18.9, 나빠진 영상 없음. 한계: 휴대폰의 어두운 장면은 아직 검증 못 함, 움직임·운동 직후는 여전히 크게 틀림.
 /// </param>
 /// <param name="HrPickBrightMin">위 기능을 쓰는 얼굴 밝기 기준(0~255, 얼굴 평균 색의 R·G·B 평균을 60초 이동평균한 값)</param>
+/// <param name="HrPostExercise">
+/// 운동 직후 모드(재홍 PR #118, 2026-12-03 stream.py hr_post_exercise, **기본 꺼짐 null**): 사용자가 "방금 운동했다"를 고른 경우에만 켠다
+/// (<see cref="StreamRateMonitor.SetPostExercise"/>). 스펙트럼 상위 5개 봉우리 중 Floor(회/분) 미만을 빼고, 남은 것 중 가장 센 것의 Frac배 이상인
+/// 봉우리 중 가장 빠른 것을 쓴다(다 빠지면 원래 값). 켜져 있으면 밝기 조건부 고르기보다 우선. 뚜렷함은 가장 센 봉우리 기준 그대로.
+/// 근거: 운동 직후 영상에서 틀린 1등의 54%가 분당 50~70에 몰려 있었음. 재홍 MCD-rPPG 운동 직후 40명 평균 오차 29.2 → 10.6(±10 이내 30% → 62%),
+/// 팀 운동 직후 3개 33.2 → 15.9. 위험: 가만히 있을 때 켜면 크게 나빠짐(운동 전 ±10 이내 64% → 27%) — 그래서 기본 꺼짐. 30초 최종 결과와는 무관.
+/// </param>
 public sealed record StreamOptions(
     double HrWinSec = 10.0, int HrSmoothCount = 5, int HrSpreadCount = 5, double HrSpreadOk = 10.0,
     double? HrJumpBpm = 15.0, double HrHoldSec = 5.0, double? HrRatioMin = null, double? HrPickFrac = null,
@@ -52,7 +59,8 @@ public sealed record StreamOptions(
     double BreathDistSec = 1.5, double BreathProm = 0.3, double BreathLowHz = 0.1, double BreathHighHz = 0.7,
     double HrWaveSec = 6.0, double RrWaveSec = 15.0, double WaveStdSec = 10.0,
     bool HrFuseGreen = true,
-    double? HrPickBrightFrac = 0.7, double HrPickBrightMin = 110.0)
+    double? HrPickBrightFrac = 0.7, double HrPickBrightMin = 110.0,
+    PostExerciseOptions? HrPostExercise = null)
 {
     public static StreamOptions Default { get; } = new();
 
@@ -67,6 +75,11 @@ public sealed record StreamOptions(
     /// <summary>기록기에서 꺼낼 구간(초). 박동·호흡 카운터와 파형은 측정 시작부터 전부 쓰므로 측정 전체(30초)보다 길게</summary>
     public double SnapshotSec => 40;
 }
+
+/// <summary>운동 직후 모드 설정. stream.py hr_post_exercise를 켤 때 값 {"floor": 80.0, "frac": 0.7}과 같다</summary>
+/// <param name="Floor">이 값(회/분) 미만인 봉우리는 뺀다</param>
+/// <param name="Frac">남은 봉우리 중 가장 센 것의 이 비율 이상인 것 중 가장 빠른 것을 쓴다</param>
+public sealed record PostExerciseOptions(double Floor = 80.0, double Frac = 0.7);
 
 /// <summary>실시간 읽기 한 번의 결과(스트리밍 엔진). 퍼짐·창은 로그용</summary>
 /// <param name="Beats">측정 중 센 박동 수(첫 심박 값이 나온 뒤부터)</param>
@@ -97,6 +110,7 @@ public sealed record StreamIssues(string? Main, string? LastHr, string? LastRr,
 ///   - 심박: 최근 10초 창, 9.5초부터 1초마다 계산(POS). 화면 값 = 최근 5번 계산값의 중앙값.
 ///           계산값은 가장 센 봉우리(PR #45의 "높은 봉우리 고르기"는 PR #73으로 기본 꺼짐, <see cref="StreamOptions.HrPickFrac"/>).
 ///           단, 얼굴 밝기가 110 이상이면 센 봉우리(70% 이상) 중 가장 빠른 것(PR #101, <see cref="StreamOptions.HrPickBrightFrac"/>).
+///           운동 직후 모드(PR #118, 기본 꺼짐, <see cref="SetPostExercise"/>)를 켜면 상위 5개 봉우리 중 80 미만을 빼고 고른다(밝기 조건보다 우선).
 ///           단, 중앙값이 화면 값과 15회/분 넘게 다르면 같은 방향으로 5초 계속될 때만 바꾼다(<see cref="HrDisplay"/>, PR #38, 2026-11-20).
 ///           최근 5번의 퍼짐이 5회/분 이하면 "안정"(진한 숫자), 아니면 흐린 숫자("추정 중").
 ///   - 호흡: 13초 첫 값(창 13초) → 15초(창 15초) → 20·25초(창 20초) → 30초(창 30초). 사이에는 마지막 값을 유지.
@@ -136,6 +150,18 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
     private readonly Dictionary<string, int> _issueCountHr = new(), _issueCountRr = new();
 
     public StreamOptions Options => _opt;
+
+    private PostExerciseOptions? _postExercise = (options ?? StreamOptions.Default).HrPostExercise;
+
+    /// <summary>지금 운동 직후 모드가 켜져 있으면 그 설정(꺼져 있으면 null)</summary>
+    public PostExerciseOptions? PostExercise => _postExercise;
+
+    /// <summary>
+    /// 운동 직후 모드를 켜고 끈다(stream.py set_post_exercise, PR #118). 사용자가 직접 골랐을 때만 켠다.
+    /// 다음 심박 계산부터 적용되고, 끄면 원래 고르기(밝기 조건부 등)로 돌아간다.
+    /// </summary>
+    public void SetPostExercise(bool on = true, double floor = 80.0, double frac = 0.7) =>
+        _postExercise = on ? new PostExerciseOptions(floor, frac) : null;
 
     /// <summary>
     /// 한 번 계산한다. all = 측정 시작부터의 기록(SnapshotRecent(Options.SnapshotSec)), elapsedSec = 측정 시작부터 지난 시간.
@@ -327,8 +353,14 @@ public sealed class StreamRateMonitor(StreamOptions? options = null, AnalysisCon
             var bvp = Pos.Compute(rgb, fps);
             if (_opt.HrFuseGreen) bvp = FuseGreen(bvp, rgb, fps, _cfg.Hr.BandLowHz, _cfg.Hr.BandHighHz);
             var est = RateEstimator.Run(bvp, fps, _cfg.Hr);
-            // stream.py와 같음: 값은 센 봉우리 중 가장 빠른 것으로 바꾸고, 뚜렷함은 그대로(판정은 바꾼 값으로)
-            if (pickFrac is { } frac && est.Rate is { } r && double.IsFinite(r) && RateEstimator.HighPeakRate(est, frac) is { } high)
+            // stream.py와 같음: 운동 직후 모드가 켜져 있으면 그것만 쓴다(못 고르면 가장 센 봉우리 그대로, 밝기 조건부로 넘어가지 않음)
+            if (_postExercise is { } pe)
+            {
+                if (est.Rate is { } r0 && double.IsFinite(r0) && RateEstimator.PostExerciseRate(est, pe.Floor, pe.Frac) is { } pick)
+                    est = est with { Rate = pick, PeakFreqHz = pick / 60.0 };
+            }
+            // 값은 센 봉우리 중 가장 빠른 것으로 바꾸고, 뚜렷함은 그대로(판정은 바꾼 값으로)
+            else if (pickFrac is { } frac && est.Rate is { } r && double.IsFinite(r) && RateEstimator.HighPeakRate(est, frac) is { } high)
                 est = est with { Rate = high, PeakFreqHz = high / 60.0 };
             return est;
         }

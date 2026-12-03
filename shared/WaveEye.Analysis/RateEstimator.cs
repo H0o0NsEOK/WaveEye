@@ -117,4 +117,24 @@ public static class RateEstimator
             if (pm[i] > pm[i - 1] && pm[i] >= pm[i + 1] && pm[i] >= frac * max) pick = i;   // 뒤로 갈수록 높은 주파수 → 마지막 것
         return pick < 0 ? null : fm[pick] * 60.0;
     }
+
+    /// <summary>
+    /// 운동 직후 모드(분당). 재홍 stream.py _pick_post_exercise(PR #118, 2026-12-03)와 같은 규칙:
+    /// 같은 스펙트럼의 봉우리("양옆보다 크고, 오른쪽과 같아도 됨")를 센 순서로 k개 고른 뒤 floor(회/분) 미만을 빼고,
+    /// 남은 것 중 가장 센 것의 frac배 이상인 봉우리 중 가장 빠른 것. 남는 봉우리가 없으면 null(가장 센 봉우리를 그대로 쓴다).
+    /// 왜: 운동 직후 영상에서 틀린 1등이 분당 50~70 구간(호흡·움직임 추정)에 몰려 있었다.
+    /// </summary>
+    public static double? PostExerciseRate(Estimate est, double floor, double frac, int k = 5)
+    {
+        if (est.Freqs is not { } fm || est.Power is not { } pm || pm.Length < 3) return null;
+        if (!(pm.Max() > 0)) return null;
+        var peaks = new List<int>();
+        for (int i = 1; i < pm.Length - 1; i++)
+            if (pm[i] > pm[i - 1] && pm[i] >= pm[i + 1]) peaks.Add(i);
+        // Python sort(key=-힘)는 같은 값이면 원래 순서(낮은 주파수 먼저)를 지킨다 → OrderBy도 안정 정렬
+        var cand = peaks.OrderByDescending(i => pm[i]).Take(k).Where(i => fm[i] * 60.0 >= floor).ToList();
+        if (cand.Count == 0) return null;
+        double max = cand.Max(i => pm[i]);
+        return cand.Where(i => pm[i] >= frac * max).Max(i => fm[i] * 60.0);
+    }
 }
