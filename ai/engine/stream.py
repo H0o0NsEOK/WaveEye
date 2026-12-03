@@ -58,6 +58,14 @@ CFG = {
     # 자체 폰 영상 9개(밝기 142~170, 조정에 쓰지 않음) 25.3 -> 18.9, 나빠진 영상 없음. 한계: 폰의 어두운 장면은 아직 검증 못 함, 움직임·운동 직후는 여전히 크게 틀림.
     # 밝기는 얼굴 크롭 평균의 시간 상수 60초 이동평균(사용 중 조명이 바뀌어도 서서히 따라감).
     "hr_pick_bright": {"frac": 0.7, "min_brightness": 110.0},
+    # 운동 직후 모드(기본 꺼짐 None): 사용자가 "방금 운동했다"를 직접 선택했을 때만 켠다(e.set_post_exercise(True)).
+    # 스펙트럼 상위 5개 봉우리 중 floor(bpm) 미만을 빼고, 남은 것 중 가장 센 것의 frac 배 이상 중 가장 높은 것을 고른다(다 빠지면 원래 선택).
+    # 이유: 운동 직후 영상에서 틀린 1등의 54%가 분당 50~70 구간에 정답과 무관하게 몰려 있었다(상관 +0.17, 호흡·움직임 추정).
+    # 근거(MCD-rPPG 폰 영상, 정답=동기 PPG 심박): 개발용 20명 ±10이내 27%->51%, 하한을 고른 뒤 처음 쓰는 검증용 20명 42%->68%(오차 24.3->9.4),
+    # 팀 운동 직후 3개 평균 오차 33.2->15.9. 하한 80/90/100 중 80이 이득 최대·손해 최소.
+    # 위험(반드시 알 것): 가만히 있을 때 켜면 크게 나빠진다(검증용 운동 전 ±10이내 67%->28%, 팀 가만히 4개 평균오차 1.9->25.2). 심박 80 미만 값을 지운다.
+    # 운동 직후라도 심박이 80 미만으로 내려간 구간은 못 맞춘다. 기본값은 반드시 꺼짐. 켜면 hr_pick_bright 보다 우선.
+    "hr_post_exercise": None,           # 켤 때 값: {"floor": 80.0, "frac": 0.7}
     # 얼굴 박스 가장자리를 제외하는 비율 (0=전체, 0.15=중앙 70%, 기본). 머리카락·배경이 섞이는 것을 줄인다.
     # UBFC 6명 표시 오차 4.04 -> 3.40 (10bpm 초과 10% -> 7%), 4TU 21개 영상 평균 14.1 -> 11.7 (argmax 기준).
     # 약점: 4TU 고개 움직임 영상 1개(P1M2)는 나빠짐, 어두운 피부(P3)는 여전히 오차 큼.
@@ -108,6 +116,27 @@ def _pick_high_peak(sig, fs, p, frac):
         return None
     pk = [i for i in range(1, len(pm) - 1) if pm[i] > pm[i - 1] and pm[i] >= pm[i + 1] and pm[i] >= frac * pm.max()]
     return float(fm[max(pk)] * 60.0) if pk else None
+
+
+def _pick_post_exercise(sig, fs, p, floor, frac, k=5):
+    """운동 직후 모드: 상위 k개 봉우리 중 floor(bpm) 미만을 빼고, 남은 것 중 가장 센 것의 frac 이상인 봉우리 중 가장 높은 주파수(bpm).
+    남는 봉우리가 없으면 None (호출한 쪽이 원래 선택을 쓴다)."""
+    arr = np.asarray(sig, dtype=np.float64).flatten()
+    lo, hi = p["band"]
+    b, a = butter(3, [lo / (fs / 2), hi / (fs / 2)], btype="band")
+    x = filtfilt(b, a, arr - np.mean(arr))
+    f, pw = periodogram(x, fs=fs, nfft=16384)
+    m = (f >= lo) & (f <= hi)
+    fm, pm = f[m], pw[m]
+    if pm.size < 3 or pm.max() <= 0:
+        return None
+    idx = [i for i in range(1, len(pm) - 1) if pm[i] > pm[i - 1] and pm[i] >= pm[i + 1]]
+    idx.sort(key=lambda i: -pm[i])
+    cand = [(float(fm[i] * 60.0), float(pm[i])) for i in idx[:k] if fm[i] * 60.0 >= floor]
+    if not cand:
+        return None
+    mx = max(pw_ for _, pw_ in cand)
+    return max(b_ for b_, pw_ in cand if pw_ >= frac * mx)
 
 
 def _judge_fb(bpm, ratio, p):
@@ -261,6 +290,10 @@ class StreamEngine:
         self.reset()
 
     # ------------------------------------------------------------------ 상태
+    def set_post_exercise(self, on=True, floor=80.0, frac=0.7):
+        """운동 직후 모드를 켜고 끈다(사용자가 선택했을 때만 켠다). 켜진 뒤 다음 심박 계산부터 적용된다. 끄면 원래 선택(hr_pick_bright 등)으로 돌아간다."""
+        self.cfg["hr_post_exercise"] = {"floor": float(floor), "frac": float(frac)} if on else None
+
     def reset(self):
         self.t0 = None
         self.state = "LOCKING"          # LOCKING -> RUNNING (또는 NO_FACE)
@@ -470,14 +503,20 @@ class StreamEngine:
         if self.cfg.get("hr_fuse_green"):
             bvp = self._fuse_green(bvp, face, fps)
         bpm, ratio = self._est(bvp, fps, self.cfg["hr"])
-        pick = self.cfg.get("hr_pick")
-        pb = self.cfg.get("hr_pick_bright")
-        if not pick and pb and self._bright is not None and self._bright >= pb["min_brightness"]:
-            pick = {"frac": pb["frac"]}
-        if pick and bpm is not None and np.isfinite(bpm):
-            hb = _pick_high_peak(bvp, fps, self.cfg["hr"], pick["frac"])
+        pe = self.cfg.get("hr_post_exercise")
+        if pe and bpm is not None and np.isfinite(bpm):
+            hb = _pick_post_exercise(bvp, fps, self.cfg["hr"], pe["floor"], pe["frac"])
             if hb is not None:
-                bpm = hb                 # 주기성(ratio) 판단은 가장 센 봉우리 기준 그대로 둔다
+                bpm = hb                 # 운동 직후 모드가 우선. 주기성(ratio) 판단은 가장 센 봉우리 기준 그대로 둔다
+        else:
+            pick = self.cfg.get("hr_pick")
+            pb = self.cfg.get("hr_pick_bright")
+            if not pick and pb and self._bright is not None and self._bright >= pb["min_brightness"]:
+                pick = {"frac": pb["frac"]}
+            if pick and bpm is not None and np.isfinite(bpm):
+                hb = _pick_high_peak(bvp, fps, self.cfg["hr"], pick["frac"])
+                if hb is not None:
+                    bpm = hb                 # 주기성(ratio) 판단은 가장 센 봉우리 기준 그대로 둔다
         st, why = self._jdg(bpm, ratio, self.cfg["hr"])
         return {"bpm": bpm, "ratio": ratio, "status": st, "why": why}
 
